@@ -1,5 +1,10 @@
 package com.projectos.discover;
 
+import java.util.List;
+
+import com.projectos.apps.AppOwnershipAction;
+import com.projectos.apps.AppOwnershipState;
+import com.projectos.host.ExternalService;
 import com.projectos.host.HostInventoryResource;
 import com.projectos.marketplace.model.ApplicationManifest;
 
@@ -14,13 +19,18 @@ public record DiscoverAppView(
         String serviceKindLabel,
         String estimatedInstallTime,
         String difficulty,
-        String state,
+        AppOwnershipState state,
         String stateLabel,
         String stateDescription,
-        String primaryAction,
-        String primaryActionLabel,
+        String statusTone,
         boolean installed,
+        boolean ownedByCurrentInstance,
+        boolean installCopyWarningRequired,
+        String reviewExistingHref,
+        AppOwnershipAction primaryAction,
+        List<AppOwnershipAction> availableActions,
         DiscoverInstalledAppSummary installedApp,
         HostInventoryResource foundResource,
+        ExternalService linkedService,
         DiscoverSetupSchema setupSchema) {
 }
