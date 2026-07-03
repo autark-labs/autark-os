@@ -19,5 +19,10 @@ public record NetworkDevice(
         boolean claimed,
         boolean ignored,
         boolean suspicious,
-        String notes) {
+        String notes,
+        String cloudDependencyRisk,
+        boolean replacementCandidate,
+        String replacementSummary,
+        String replacementStatus,
+        Instant updatedAt) {
 }

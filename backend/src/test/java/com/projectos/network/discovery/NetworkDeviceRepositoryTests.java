@@ -14,6 +14,8 @@ import com.projectos.marketplace.runtime.RuntimeLayout;
 import com.projectos.network.discovery.model.DeviceIdentityHint;
 import com.projectos.network.discovery.model.NetworkObservationFinding;
 import com.projectos.network.discovery.repository.NetworkDeviceRepository;
+import com.projectos.network.discovery.dto.DeviceClaimRequest;
+import com.projectos.network.discovery.dto.DeviceRenameRequest;
 
 class NetworkDeviceRepositoryTests {
 
@@ -79,6 +81,63 @@ class NetworkDeviceRepositoryTests {
             assertThat(hint.deviceType()).isEqualTo("DOORBELL");
             assertThat(hint.reason()).contains("Hostname contains ring");
         });
+    }
+
+    @Test
+    void claimDeviceStoresUserIdentityAndPreservesClassifierHints() {
+        NetworkDeviceRepository repository = new NetworkDeviceRepository(runtimeLayout());
+        NetworkObservationFinding finding = finding("192.168.1.30", "aa:bb:cc:dd:ee:11", "front-door-ring", Instant.parse("2026-07-03T12:00:00Z"));
+        String deviceId = repository.upsertDevice(finding, "scan-1");
+        repository.replaceIdentityHints(deviceId, List.of(new DeviceIdentityHint(
+                "",
+                deviceId,
+                "Ring",
+                "DOORBELL",
+                "Likely Ring doorbell",
+                0.78,
+                "Hostname contains ring",
+                Instant.parse("2026-07-03T12:00:01Z"))));
+
+        repository.claimDevice(deviceId, new DeviceClaimRequest("Front Door", "CAMERA", "Reolink", "Porch camera"), Instant.parse("2026-07-03T12:01:00Z"));
+
+        assertThat(repository.findById(deviceId)).get().satisfies(device -> {
+            assertThat(device.displayName()).isEqualTo("Front Door");
+            assertThat(device.deviceType()).isEqualTo("CAMERA");
+            assertThat(device.brand()).isEqualTo("Reolink");
+            assertThat(device.notes()).isEqualTo("Porch camera");
+            assertThat(device.claimed()).isTrue();
+        });
+        assertThat(repository.identityHintsForDevice(deviceId)).singleElement()
+                .satisfies(hint -> assertThat(hint.brand()).isEqualTo("Ring"));
+    }
+
+    @Test
+    void renameDeviceUpdatesUserFacingFieldsOnly() {
+        NetworkDeviceRepository repository = new NetworkDeviceRepository(runtimeLayout());
+        String deviceId = repository.upsertDevice(finding("192.168.1.31", "aa:bb:cc:dd:ee:12", "unknown-camera", Instant.parse("2026-07-03T12:00:00Z")), "scan-1");
+        repository.claimDevice(deviceId, new DeviceClaimRequest("Old Name", "CAMERA", "Reolink", "Old notes"), Instant.parse("2026-07-03T12:01:00Z"));
+
+        repository.renameDevice(deviceId, new DeviceRenameRequest("Driveway Camera", "Watches the driveway"), Instant.parse("2026-07-03T12:02:00Z"));
+
+        assertThat(repository.findById(deviceId)).get().satisfies(device -> {
+            assertThat(device.displayName()).isEqualTo("Driveway Camera");
+            assertThat(device.deviceType()).isEqualTo("CAMERA");
+            assertThat(device.brand()).isEqualTo("Reolink");
+            assertThat(device.notes()).isEqualTo("Watches the driveway");
+        });
+    }
+
+    @Test
+    void ignoredDevicesAreHiddenFromDefaultInventoryButStillAvailableToInternals() {
+        NetworkDeviceRepository repository = new NetworkDeviceRepository(runtimeLayout());
+        String deviceId = repository.upsertDevice(finding("192.168.1.32", "aa:bb:cc:dd:ee:13", "ignored-device", Instant.parse("2026-07-03T12:00:00Z")), "scan-1");
+
+        repository.setIgnored(deviceId, true, Instant.parse("2026-07-03T12:01:00Z"));
+
+        assertThat(repository.findAll()).isEmpty();
+        assertThat(repository.findAllIncludingIgnored()).singleElement()
+                .satisfies(device -> assertThat(device.ignored()).isTrue());
+        assertThat(repository.knownIpsInSubnet("192.168.1.0/24")).containsExactly("192.168.1.32");
     }
 
     private NetworkObservationFinding finding(String ip, String macAddress, String hostname, Instant observedAt) {

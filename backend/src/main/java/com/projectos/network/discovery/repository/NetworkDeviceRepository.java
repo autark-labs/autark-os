@@ -21,6 +21,8 @@ import com.projectos.network.discovery.model.DeviceObservation;
 import com.projectos.network.discovery.model.DeviceIdentityHint;
 import com.projectos.network.discovery.model.NetworkDevice;
 import com.projectos.network.discovery.model.NetworkObservationFinding;
+import com.projectos.network.discovery.dto.DeviceClaimRequest;
+import com.projectos.network.discovery.dto.DeviceRenameRequest;
 
 @Repository
 public class NetworkDeviceRepository extends DatabaseBackedRepository {
@@ -91,9 +93,18 @@ public class NetworkDeviceRepository extends DatabaseBackedRepository {
     }
 
     public List<NetworkDevice> findAll() {
+        return findAll(false);
+    }
+
+    public List<NetworkDevice> findAllIncludingIgnored() {
+        return findAll(true);
+    }
+
+    private List<NetworkDevice> findAll(boolean includeIgnored) {
         migrate();
+        String ignoredClause = includeIgnored ? "" : " where ignored = 0";
         try (Connection connection = connection();
-             PreparedStatement statement = connection.prepareStatement("select * from network_devices order by last_seen_at desc, display_name")) {
+             PreparedStatement statement = connection.prepareStatement("select * from network_devices" + ignoredClause + " order by last_seen_at desc, display_name")) {
             ResultSet resultSet = statement.executeQuery();
             List<NetworkDevice> devices = new ArrayList<>();
             while (resultSet.next()) {
@@ -106,7 +117,7 @@ public class NetworkDeviceRepository extends DatabaseBackedRepository {
     }
 
     public List<String> knownIpsInSubnet(String subnet) {
-        return findAll().stream()
+        return findAllIncludingIgnored().stream()
                 .map(NetworkDevice::primaryIp)
                 .filter(ip -> ip != null && !ip.isBlank())
                 .filter(ip -> subnet == null || subnet.isBlank() || subnetContains(subnet, ip))
@@ -194,6 +205,97 @@ public class NetworkDeviceRepository extends DatabaseBackedRepository {
         }
     }
 
+    public void claimDevice(String deviceId, DeviceClaimRequest request, Instant now) {
+        migrate();
+        String sql = """
+                update network_devices
+                set display_name = ?,
+                    device_type = ?,
+                    brand = ?,
+                    notes = ?,
+                    claimed = 1,
+                    ignored = 0,
+                    updated_at = ?
+                where id = ?
+                """;
+        try (Connection connection = connection(); PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, clean(request.displayName(), "Network device"));
+            statement.setString(2, clean(request.deviceType(), "UNKNOWN").toUpperCase(java.util.Locale.ROOT));
+            statement.setString(3, cleanToNull(request.brand()));
+            statement.setString(4, clean(request.notes(), ""));
+            statement.setString(5, now.toString());
+            statement.setString(6, deviceId);
+            if (statement.executeUpdate() == 0) {
+                throw new IllegalArgumentException("Network device was not found.");
+            }
+        } catch (SQLException exception) {
+            throw new InstallationException("Unable to claim network device.", exception);
+        }
+    }
+
+    public void renameDevice(String deviceId, DeviceRenameRequest request, Instant now) {
+        migrate();
+        String sql = """
+                update network_devices
+                set display_name = ?,
+                    notes = ?,
+                    updated_at = ?
+                where id = ?
+                """;
+        try (Connection connection = connection(); PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, clean(request.displayName(), "Network device"));
+            statement.setString(2, clean(request.notes(), ""));
+            statement.setString(3, now.toString());
+            statement.setString(4, deviceId);
+            if (statement.executeUpdate() == 0) {
+                throw new IllegalArgumentException("Network device was not found.");
+            }
+        } catch (SQLException exception) {
+            throw new InstallationException("Unable to rename network device.", exception);
+        }
+    }
+
+    public void setIgnored(String deviceId, boolean ignored, Instant now) {
+        migrate();
+        String sql = "update network_devices set ignored = ?, updated_at = ? where id = ?";
+        try (Connection connection = connection(); PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setInt(1, ignored ? 1 : 0);
+            statement.setString(2, now.toString());
+            statement.setString(3, deviceId);
+            if (statement.executeUpdate() == 0) {
+                throw new IllegalArgumentException("Network device was not found.");
+            }
+        } catch (SQLException exception) {
+            throw new InstallationException("Unable to update network device visibility.", exception);
+        }
+    }
+
+    public void updateReplacementLabels(String deviceId, String risk, boolean candidate, String summary, String status, Instant now) {
+        migrate();
+        String sql = """
+                update network_devices
+                set cloud_dependency_risk = ?,
+                    replacement_candidate = ?,
+                    replacement_summary = ?,
+                    replacement_status = ?,
+                    updated_at = ?
+                where id = ?
+                """;
+        try (Connection connection = connection(); PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, clean(risk, "UNKNOWN"));
+            statement.setInt(2, candidate ? 1 : 0);
+            statement.setString(3, clean(summary, ""));
+            statement.setString(4, clean(status, "NOT_REVIEWED"));
+            statement.setString(5, now.toString());
+            statement.setString(6, deviceId);
+            if (statement.executeUpdate() == 0) {
+                throw new IllegalArgumentException("Network device was not found.");
+            }
+        } catch (SQLException exception) {
+            throw new InstallationException("Unable to update network device replacement labels.", exception);
+        }
+    }
+
     private Optional<NetworkDevice> findMatch(NetworkObservationFinding finding) {
         String macAddress = normalizedMac(finding.macAddress());
         if (macAddress != null) {
@@ -263,7 +365,7 @@ public class NetworkDeviceRepository extends DatabaseBackedRepository {
     private void updateDevice(NetworkDevice device, NetworkObservationFinding finding, String scanRunId) {
         String sql = """
                 update network_devices
-                set display_name = ?,
+                set display_name = case when claimed = 1 then display_name else ? end,
                     primary_ip = ?,
                     primary_mac_address = coalesce(?, primary_mac_address),
                     mac_vendor = coalesce(?, mac_vendor),
@@ -317,7 +419,12 @@ public class NetworkDeviceRepository extends DatabaseBackedRepository {
                 resultSet.getInt("claimed") == 1,
                 resultSet.getInt("ignored") == 1,
                 resultSet.getInt("suspicious") == 1,
-                resultSet.getString("notes"));
+                resultSet.getString("notes"),
+                resultSet.getString("cloud_dependency_risk"),
+                resultSet.getInt("replacement_candidate") == 1,
+                resultSet.getString("replacement_summary"),
+                resultSet.getString("replacement_status"),
+                instantOrNull(resultSet.getString("updated_at")));
     }
 
     private DeviceObservation observation(ResultSet resultSet) throws SQLException {
@@ -365,6 +472,14 @@ public class NetworkDeviceRepository extends DatabaseBackedRepository {
 
     private String cleanToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private String clean(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value.trim();
+    }
+
+    private Instant instantOrNull(String value) {
+        return value == null || value.isBlank() ? null : Instant.parse(value);
     }
 
     private boolean subnetContains(String subnet, String ip) {
