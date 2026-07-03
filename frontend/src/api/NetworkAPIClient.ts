@@ -1,5 +1,22 @@
 import { httpClient } from './httpClient';
-import type { DeviceAccessReport, DeviceTrustMetadata, DeviceTrustUpdateRequest, NetworkDiagnosticsReport, PrivateAccessReconciliationReport, SystemSetupStatus, TailscaleConnectGuide, TailscaleDevice, TailscaleServeResult, TailscaleStatus } from '@/types/network';
+import type {
+  DeviceAccessReport,
+  DeviceTrustMetadata,
+  DeviceTrustUpdateRequest,
+  MyStackItem,
+  NetworkActionResult,
+  NetworkDeviceClaimRequest,
+  NetworkDeviceRenameRequest,
+  NetworkDiagnosticsReport,
+  NetworkDiscoveredDevice,
+  PrivateAccessReconciliationReport,
+  ReplacementStatus,
+  SystemSetupStatus,
+  TailscaleConnectGuide,
+  TailscaleDevice,
+  TailscaleServeResult,
+  TailscaleStatus,
+} from '@/types/network';
 
 export const NetworkAPIClient = {
   async tailscaleStatus() {
@@ -44,6 +61,43 @@ export const NetworkAPIClient = {
 
   async setupStatus() {
     const response = await httpClient.get<SystemSetupStatus>('/api/system/setup-status');
+    return response.data;
+  },
+
+  async discoveryDevices(options?: { includeIgnored?: boolean }) {
+    const response = await httpClient.get<NetworkDiscoveredDevice[]>('/api/network/discovery/devices', {
+      params: options?.includeIgnored ? { includeIgnored: true } : undefined,
+    });
+    return response.data;
+  },
+
+  async claimNetworkDevice(deviceId: string, request: NetworkDeviceClaimRequest) {
+    const response = await httpClient.post<NetworkActionResult>(`/api/network/discovery/devices/${encodeURIComponent(deviceId)}/claim`, request);
+    return response.data;
+  },
+
+  async renameNetworkDevice(deviceId: string, request: NetworkDeviceRenameRequest) {
+    const response = await httpClient.post<NetworkActionResult>(`/api/network/discovery/devices/${encodeURIComponent(deviceId)}/rename`, request);
+    return response.data;
+  },
+
+  async ignoreNetworkDevice(deviceId: string) {
+    const response = await httpClient.post<NetworkActionResult>(`/api/network/discovery/devices/${encodeURIComponent(deviceId)}/ignore`);
+    return response.data;
+  },
+
+  async unignoreNetworkDevice(deviceId: string) {
+    const response = await httpClient.post<NetworkActionResult>(`/api/network/discovery/devices/${encodeURIComponent(deviceId)}/unignore`);
+    return response.data;
+  },
+
+  async myStackItems() {
+    const response = await httpClient.get<MyStackItem[]>('/api/my-stack/items');
+    return response.data;
+  },
+
+  async updateReplacementStatus(itemId: string, replacementStatus: ReplacementStatus) {
+    const response = await httpClient.post<NetworkActionResult>(`/api/my-stack/items/${encodeURIComponent(itemId)}/replacement-status`, { replacementStatus });
     return response.data;
   },
 };

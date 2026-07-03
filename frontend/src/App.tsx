@@ -14,6 +14,7 @@ import { ApplicationsPage } from './pages/ApplicationsPage/ApplicationsPage';
 const BackupsPage = lazy(() => import('./pages/BackupsPage/BackupsPage'));
 const MarketplacePage = lazy(() => import('./pages/MarketplacePage/MarketplacePage'));
 const MonitoringPage = lazy(() => import('./pages/MonitoringPage/MonitoringPage'));
+const MyStackPage = lazy(() => import('./pages/MyStackPage/MyStackPage'));
 const NetworkPage = lazy(() => import('./pages/NetworkPage/NetworkPage'));
 const OverviewPage = lazy(() => import('./pages/OverviewPage/OverviewPage'));
 const ResolveExistingAppsPage = lazy(() => import('./pages/ResolveExistingAppsPage/ResolveExistingAppsPage'));
@@ -80,6 +81,7 @@ function AppContent() {
         <Route path="/resolve-existing-apps" element={<Navigate replace to="/apps/found" />} />
         <Route path="/discover" element={<Suspense fallback={<PageFallback />}><MarketplacePage /></Suspense>} />
         <Route path="/access" element={<Suspense fallback={<PageFallback />}><NetworkPage /></Suspense>} />
+        <Route path="/my-stack" element={<Suspense fallback={<PageFallback />}><MyStackPage /></Suspense>} />
         <Route path="/storage" element={<Suspense fallback={<PageFallback />}><StoragePage /></Suspense>} />
         <Route path="/backups" element={<Suspense fallback={<PageFallback />}><BackupsPage /></Suspense>} />
         <Route path="/activity" element={<Suspense fallback={<PageFallback />}><MonitoringPage /></Suspense>} />

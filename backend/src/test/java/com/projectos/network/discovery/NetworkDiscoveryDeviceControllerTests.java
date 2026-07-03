@@ -54,7 +54,7 @@ class NetworkDiscoveryDeviceControllerTests {
                 Instant.parse("2026-07-03T12:00:01Z"))));
         NetworkDiscoveryDeviceController controller = controller(repository);
 
-        assertThat(controller.devices()).singleElement().satisfies(device -> assertThat(device.id()).isEqualTo(deviceId));
+        assertThat(controller.devices(false)).singleElement().satisfies(device -> assertThat(device.id()).isEqualTo(deviceId));
         assertThat(controller.device(deviceId).observations()).singleElement()
                 .satisfies(observation -> assertThat(observation.source()).isEqualTo("NMAP_HOST"));
         assertThat(controller.device(deviceId).identityHints()).singleElement()
@@ -82,10 +82,12 @@ class NetworkDiscoveryDeviceControllerTests {
         assertThat(controller.device(deviceId).device().displayName()).isEqualTo("Driveway Camera");
 
         assertThat(controller.ignore(deviceId).ok()).isTrue();
-        assertThat(controller.devices()).isEmpty();
+        assertThat(controller.devices(false)).isEmpty();
+        assertThat(controller.devices(true)).singleElement()
+                .satisfies(device -> assertThat(device.ignored()).isTrue());
 
         assertThat(controller.unignore(deviceId).ok()).isTrue();
-        assertThat(controller.devices()).singleElement()
+        assertThat(controller.devices(false)).singleElement()
                 .satisfies(device -> assertThat(device.ignored()).isFalse());
     }
 

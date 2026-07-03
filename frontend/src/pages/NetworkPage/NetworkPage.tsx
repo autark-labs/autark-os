@@ -19,12 +19,18 @@ import { syncCanonicalAppMutationResult } from '@/repositories/canonicalAppMutat
 import {
   invalidateNetworkQueries,
   useAccessNetworkRepository,
+  useClaimNetworkDeviceMutation,
+  useIgnoreNetworkDeviceMutation,
   useRemoveStalePrivateAccessMutation,
+  useRenameNetworkDeviceMutation,
+  useUnignoreNetworkDeviceMutation,
 } from '@/repositories/networkRepository';
 import type { AppRuntimeView } from '@/types/app';
+import type { NetworkDeviceClaimRequest, NetworkDeviceRenameRequest } from '@/types/network';
 import type { PrivateAccessReconciliationReport, SystemSetupStatus, TailscaleStatus } from '@/types/network';
 import { HostSetupPanel } from './HostSetupPanel';
 import { NetworkAdvancedPanel } from './NetworkAdvancedPanel';
+import { NetworkDiscoveredDevicesPanel } from './NetworkDiscoveredDevicesPanel';
 import { NetworkDevicesPanel } from './NetworkDevicesPanel';
 import { NetworkIssuesPanel } from './NetworkIssuesPanel';
 import { PrivateAccessManager } from './PrivateAccessManager';
@@ -45,9 +51,14 @@ function NetworkPage() {
   const appState = useApplicationStateRepository();
   const network = useAccessNetworkRepository();
   const removeStalePrivateAccess = useRemoveStalePrivateAccessMutation();
+  const claimNetworkDevice = useClaimNetworkDeviceMutation();
+  const renameNetworkDevice = useRenameNetworkDeviceMutation();
+  const ignoreNetworkDevice = useIgnoreNetworkDeviceMutation();
+  const unignoreNetworkDevice = useUnignoreNetworkDeviceMutation();
   const [actionError, setActionError] = useState<string | null>(null);
   const [copiedAppId, setCopiedAppId] = useState<string | null>(null);
   const [appActionLoading, setAppActionLoading] = useState<string | null>(null);
+  const [deviceActionLoading, setDeviceActionLoading] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<string | null>(null);
 
   const apps = appState.apps;
@@ -123,6 +134,66 @@ function NetworkPage() {
     }
   }, [refreshAll, removeStalePrivateAccess]);
 
+  const claimDiscoveredDevice = useCallback(async (deviceId: string, request: NetworkDeviceClaimRequest) => {
+    setDeviceActionLoading(deviceId);
+    setActionError(null);
+    try {
+      const result = await claimNetworkDevice.mutateAsync({ deviceId, request });
+      showActionNotification(result, 'Device claimed');
+    } catch (err) {
+      const message = apiErrorMessage(err, 'Unable to claim this network device.');
+      setActionError(message);
+      showActionErrorNotification(err, 'Device claim failed');
+    } finally {
+      setDeviceActionLoading(null);
+    }
+  }, [claimNetworkDevice]);
+
+  const renameDiscoveredDevice = useCallback(async (deviceId: string, request: NetworkDeviceRenameRequest) => {
+    setDeviceActionLoading(deviceId);
+    setActionError(null);
+    try {
+      const result = await renameNetworkDevice.mutateAsync({ deviceId, request });
+      showActionNotification(result, 'Device renamed');
+    } catch (err) {
+      const message = apiErrorMessage(err, 'Unable to rename this network device.');
+      setActionError(message);
+      showActionErrorNotification(err, 'Device rename failed');
+    } finally {
+      setDeviceActionLoading(null);
+    }
+  }, [renameNetworkDevice]);
+
+  const ignoreDiscoveredDevice = useCallback(async (deviceId: string) => {
+    setDeviceActionLoading(deviceId);
+    setActionError(null);
+    try {
+      const result = await ignoreNetworkDevice.mutateAsync(deviceId);
+      showActionNotification(result, 'Device hidden');
+    } catch (err) {
+      const message = apiErrorMessage(err, 'Unable to hide this network device.');
+      setActionError(message);
+      showActionErrorNotification(err, 'Device hide failed');
+    } finally {
+      setDeviceActionLoading(null);
+    }
+  }, [ignoreNetworkDevice]);
+
+  const unignoreDiscoveredDevice = useCallback(async (deviceId: string) => {
+    setDeviceActionLoading(deviceId);
+    setActionError(null);
+    try {
+      const result = await unignoreNetworkDevice.mutateAsync(deviceId);
+      showActionNotification(result, 'Device visible');
+    } catch (err) {
+      const message = apiErrorMessage(err, 'Unable to show this network device.');
+      setActionError(message);
+      showActionErrorNotification(err, 'Device show failed');
+    } finally {
+      setDeviceActionLoading(null);
+    }
+  }, [unignoreNetworkDevice]);
+
   return (
     <PageShell>
       <header className="flex flex-wrap items-center justify-between gap-4">
@@ -150,6 +221,7 @@ function NetworkPage() {
             <TabsList className="sticky top-0 z-10 w-full justify-start overflow-x-auto border-b border-sky-400/20 bg-slate-900/95 p-0 py-2 backdrop-blur" variant="line">
               <TabsTrigger className="px-3 py-2 text-sky-100/60 data-active:text-cyan-100" value="private-apps">Private app links</TabsTrigger>
               <TabsTrigger className="px-3 py-2 text-sky-100/60 data-active:text-cyan-100" value="issues">Issues</TabsTrigger>
+              {showAdvancedMetrics && <TabsTrigger className="px-3 py-2 text-sky-100/60 data-active:text-cyan-100" value="found-devices">Found devices</TabsTrigger>}
               {showAdvancedMetrics && <TabsTrigger className="px-3 py-2 text-sky-100/60 data-active:text-cyan-100" value="devices">Trusted devices</TabsTrigger>}
               {showAdvancedMetrics && <TabsTrigger className="px-3 py-2 text-sky-100/60 data-active:text-cyan-100" value="advanced">Map and diagnostics</TabsTrigger>}
             </TabsList>
@@ -171,6 +243,17 @@ function NetworkPage() {
             <TabsContent className="min-h-[560px]" value="issues">
               <NetworkIssuesPanel issues={issues} />
             </TabsContent>
+            {showAdvancedMetrics && <TabsContent className="min-h-[560px]" value="found-devices">
+              <NetworkDiscoveredDevicesPanel
+                actionDeviceId={deviceActionLoading}
+                devices={network.discoveryDevices}
+                ignoredDevices={network.ignoredDiscoveryDevices}
+                onClaim={claimDiscoveredDevice}
+                onIgnore={ignoreDiscoveredDevice}
+                onRename={renameDiscoveredDevice}
+                onUnignore={unignoreDiscoveredDevice}
+              />
+            </TabsContent>}
             {showAdvancedMetrics && <TabsContent className="min-h-[560px]" value="devices">
               <NetworkDevicesPanel devices={devices} />
             </TabsContent>}

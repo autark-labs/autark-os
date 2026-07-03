@@ -22,8 +22,8 @@ test('advanced navigation keeps operational pages reachable outside basic mode',
 
   assert.equal(groups.length, 2);
   assert.deepEqual(groups[0].items.map((item) => item.label), ['Home', 'My Apps', 'Discover', 'Access', 'Backups']);
-  assert.deepEqual(groups[1].items.map((item) => item.label), ['Storage', 'Settings', 'Diagnostics', 'Activity Log']);
-  assert.deepEqual(advancedNavigation.map((item) => item.to), ['/storage', '/settings', '/diagnostics', '/activity']);
+  assert.deepEqual(groups[1].items.map((item) => item.label), ['My Stack', 'Storage', 'Settings', 'Diagnostics', 'Activity Log']);
+  assert.deepEqual(advancedNavigation.map((item) => item.to), ['/my-stack', '/storage', '/settings', '/diagnostics', '/activity']);
 });
 
 test('old active concepts have intentional aliases to MVP routes', () => {

@@ -171,3 +171,77 @@ export type SystemSetupStatus = {
   checks: SystemSetupCheck[];
   checkedAt: string;
 };
+
+export type NetworkActionResult = {
+  ok: boolean;
+  severity: 'success' | 'info' | 'warning' | 'error' | string;
+  title: string;
+  message: string;
+  resourceId: string | null;
+  nextAction: string | null;
+};
+
+export type NetworkDiscoveredDevice = {
+  id: string;
+  displayName: string;
+  deviceType: string;
+  brand: string | null;
+  model: string | null;
+  primaryIp: string | null;
+  primaryMacAddress: string | null;
+  macVendor: string | null;
+  hostname: string | null;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  lastScanRunId: string | null;
+  confidenceScore: number;
+  claimed: boolean;
+  ignored: boolean;
+  suspicious: boolean;
+  notes: string;
+  cloudDependencyRisk: 'LOW' | 'MEDIUM' | 'HIGH' | 'UNKNOWN' | string;
+  replacementCandidate: boolean;
+  replacementSummary: string;
+  replacementStatus: ReplacementStatus;
+  updatedAt: string | null;
+};
+
+export type NetworkDeviceClaimRequest = {
+  displayName: string;
+  deviceType: string;
+  brand: string;
+  notes: string;
+};
+
+export type NetworkDeviceRenameRequest = {
+  displayName: string;
+  notes: string;
+};
+
+export type ReplacementStatus =
+  | 'NOT_REVIEWED'
+  | 'KEEP'
+  | 'REPLACE_LATER'
+  | 'REPLACEMENT_AVAILABLE'
+  | 'IN_PROGRESS'
+  | 'REPLACED'
+  | 'DO_NOT_REPLACE'
+  | string;
+
+export type MyStackItem = {
+  id: string;
+  stackItemType: 'DEVICE' | string;
+  linkedDeviceId: string | null;
+  displayName: string;
+  category: 'SMART_HOME' | 'CAMERA' | 'MEDIA' | 'NETWORK' | 'SERVER' | 'UNKNOWN' | string;
+  brand: string | null;
+  deviceType: string | null;
+  lastSeenAt: string | null;
+  cloudDependencyRisk: 'LOW' | 'MEDIUM' | 'HIGH' | 'UNKNOWN' | string;
+  replacementCandidate: boolean;
+  replacementSummary: string;
+  replacementStatus: ReplacementStatus;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+};

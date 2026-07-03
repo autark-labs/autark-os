@@ -38,3 +38,19 @@ test('Access page private access mutations consume action results without local 
   assert.doesNotMatch(networkPage, /repairPrivateAccess\(app\.appId\)/);
   assert.doesNotMatch(networkPage, /queryClient\.setQueryData<ApplicationState/);
 });
+
+test('Access page discovery devices and My Stack are owned by repository contracts', () => {
+  const networkPage = source('src/pages/NetworkPage/NetworkPage.tsx');
+  const networkRepository = source('src/repositories/networkRepository.ts');
+  const networkClient = source('src/api/NetworkAPIClient.ts');
+
+  assert.match(networkPage, /useAccessNetworkRepository/);
+  assert.doesNotMatch(networkPage, /NetworkAPIClient/);
+  assert.match(networkRepository, /discoveryDevices:/);
+  assert.match(networkRepository, /myStackItems:/);
+  assert.match(networkRepository, /useClaimNetworkDeviceMutation/);
+  assert.match(networkRepository, /useIgnoreNetworkDeviceMutation/);
+  assert.match(networkRepository, /useUpdateReplacementStatusMutation/);
+  assert.match(networkClient, /\/api\/network\/discovery\/devices/);
+  assert.match(networkClient, /\/api\/my-stack\/items/);
+});

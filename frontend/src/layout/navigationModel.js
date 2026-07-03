@@ -7,6 +7,7 @@ export const primaryNavigation = [
 ];
 
 export const advancedNavigation = [
+  { id: 'my-stack', label: 'My Stack', to: '/my-stack', icon: 'storage', activePaths: ['/my-stack'] },
   { id: 'storage', label: 'Storage', to: '/storage', icon: 'storage', activePaths: ['/storage', '/files-storage'] },
   { id: 'settings', label: 'Settings', to: '/settings', icon: 'settings', activePaths: ['/settings'] },
   { id: 'diagnostics', label: 'Diagnostics', to: '/diagnostics', icon: 'diagnostics', activePaths: ['/diagnostics', '/terminal', '/safe-diagnostics'] },
