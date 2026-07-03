@@ -1149,7 +1149,7 @@ install_dependencies_apt() {
   log "Installing missing supported host dependencies with apt."
   local packages=()
   local package
-  for package in ca-certificates curl gnupg git nmap; do
+  for package in ca-certificates curl gnupg git nmap avahi-utils; do
     apt_package_installed "${package}" || packages+=("${package}")
   done
   java_21_available || packages+=(openjdk-21-jre-headless)

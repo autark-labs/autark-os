@@ -431,7 +431,7 @@ contract = {
             ],
         },
         "advancedDetails": {
-            "packages": ["ca-certificates", "curl", "gnupg", "git", "nmap", "Java 21", "Docker", "Docker Compose", "Tailscale"],
+            "packages": ["ca-certificates", "curl", "gnupg", "git", "nmap", "avahi-utils", "Java 21", "Docker", "Docker Compose", "Tailscale"],
             "commands": [
                 "bootstrap-project-os.sh --auto-install-deps",
                 "bootstrap-project-os.sh --plan --json",

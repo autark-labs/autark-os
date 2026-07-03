@@ -85,6 +85,37 @@ class NetworkScanServiceTests {
         assertThat(run.errorMessage()).contains("Scanner unavailable");
     }
 
+    @Test
+    void lightServiceScanUsesKnownDeviceIpsInSelectedSubnet() {
+        NetworkDeviceRepository deviceRepository = new NetworkDeviceRepository(runtimeLayout());
+        NetworkObservationFinding host = new NetworkObservationFinding(
+                null,
+                "NMAP_HOST",
+                "192.168.1.20",
+                "aa:bb:cc:dd:ee:ff",
+                "Example Vendor",
+                "phone",
+                "wlan0",
+                "up",
+                "{}",
+                Instant.parse("2026-07-03T12:00:00Z"),
+                0.8);
+        deviceRepository.upsertDevice(host, "scan-1");
+        CapturingScanner scanner = new CapturingScanner();
+        NetworkScanService service = new NetworkScanService(
+                new NetworkScanRunRepository(runtimeLayout()),
+                deviceRepository,
+                List.of(scanner));
+
+        var run = service.start(new NetworkScanRequest("wlan0", "192.168.1.0/24", "NMAP_LIGHT_SERVICE"));
+
+        assertThat(run.status()).isEqualTo("COMPLETED");
+        assertThat(scanner.knownIps).containsExactly("192.168.1.20");
+        assertThat(deviceRepository.findAll()).singleElement().satisfies(device -> assertThat(device.id()).isNotBlank());
+        assertThat(deviceRepository.observationsForDevice(deviceRepository.findAll().getFirst().id()))
+                .anySatisfy(observation -> assertThat(observation.serviceName()).isEqualTo("http"));
+    }
+
     private RuntimeLayout runtimeLayout() {
         ProjectOsRuntimeProperties properties = new ProjectOsRuntimeProperties();
         properties.setRuntimeRoot(runtimeRoot.toString());
@@ -135,6 +166,42 @@ class NetworkScanServiceTests {
         @Override
         public List<NetworkObservationFinding> scan(String interfaceName, String subnet) {
             throw new IllegalStateException("Scanner unavailable because nmap is missing.");
+        }
+    }
+
+    private static final class CapturingScanner implements NetworkDiscoveryScanner {
+        private List<String> knownIps = List.of();
+
+        @Override
+        public String mode() {
+            return "NMAP_LIGHT_SERVICE";
+        }
+
+        @Override
+        public List<NetworkObservationFinding> scan(String interfaceName, String subnet) {
+            return List.of();
+        }
+
+        @Override
+        public List<NetworkObservationFinding> scan(com.projectos.network.discovery.model.NetworkScanContext context) {
+            knownIps = context.knownIps();
+            return List.of(new NetworkObservationFinding(
+                    null,
+                    "NMAP_SERVICE",
+                    "192.168.1.20",
+                    null,
+                    null,
+                    null,
+                    context.interfaceName(),
+                    "open",
+                    80,
+                    "tcp",
+                    "http",
+                    "nginx",
+                    null,
+                    "{}",
+                    Instant.parse("2026-07-03T12:01:00Z"),
+                    0.45));
         }
     }
 }

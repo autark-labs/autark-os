@@ -55,7 +55,7 @@ public class NetworkDeviceRepository extends DatabaseBackedRepository {
                     service_product, service_version, raw_evidence_json, observed_at,
                     confidence_contribution
                 )
-                values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, null, null, null, null, ?, ?, ?)
+                values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """;
         try (Connection connection = connection(); PreparedStatement statement = connection.prepareStatement(sql)) {
             for (NetworkObservationFinding finding : findings) {
@@ -69,9 +69,18 @@ public class NetworkDeviceRepository extends DatabaseBackedRepository {
                 statement.setString(8, cleanToNull(finding.hostname()));
                 statement.setString(9, cleanToNull(finding.interfaceName()));
                 statement.setString(10, cleanToNull(finding.state()));
-                statement.setString(11, finding.rawEvidenceJson() == null || finding.rawEvidenceJson().isBlank() ? "{}" : finding.rawEvidenceJson());
-                statement.setString(12, finding.observedAt().toString());
-                statement.setDouble(13, finding.confidenceContribution());
+                if (finding.port() == null) {
+                    statement.setNull(11, java.sql.Types.INTEGER);
+                } else {
+                    statement.setInt(11, finding.port());
+                }
+                statement.setString(12, cleanToNull(finding.protocol()));
+                statement.setString(13, cleanToNull(finding.serviceName()));
+                statement.setString(14, cleanToNull(finding.serviceProduct()));
+                statement.setString(15, cleanToNull(finding.serviceVersion()));
+                statement.setString(16, finding.rawEvidenceJson() == null || finding.rawEvidenceJson().isBlank() ? "{}" : finding.rawEvidenceJson());
+                statement.setString(17, finding.observedAt().toString());
+                statement.setDouble(18, finding.confidenceContribution());
                 statement.addBatch();
             }
             statement.executeBatch();
@@ -93,6 +102,15 @@ public class NetworkDeviceRepository extends DatabaseBackedRepository {
         } catch (SQLException exception) {
             throw new InstallationException("Unable to list network devices.", exception);
         }
+    }
+
+    public List<String> knownIpsInSubnet(String subnet) {
+        return findAll().stream()
+                .map(NetworkDevice::primaryIp)
+                .filter(ip -> ip != null && !ip.isBlank())
+                .filter(ip -> subnet == null || subnet.isBlank() || subnetContains(subnet, ip))
+                .distinct()
+                .toList();
     }
 
     public Optional<NetworkDevice> findById(String id) {
@@ -131,7 +149,24 @@ public class NetworkDeviceRepository extends DatabaseBackedRepository {
         if (macAddress != null) {
             return findByColumn("primary_mac_address", macAddress);
         }
+        if (finding.ip() != null && !finding.ip().isBlank()) {
+            return findUnclaimedByIp(finding.ip());
+        }
         return Optional.empty();
+    }
+
+    private Optional<NetworkDevice> findUnclaimedByIp(String ip) {
+        try (Connection connection = connection();
+             PreparedStatement statement = connection.prepareStatement("select * from network_devices where primary_ip = ? and claimed = 0 limit 1")) {
+            statement.setString(1, ip);
+            ResultSet resultSet = statement.executeQuery();
+            if (resultSet.next()) {
+                return Optional.of(device(resultSet));
+            }
+            return Optional.empty();
+        } catch (SQLException exception) {
+            throw new InstallationException("Unable to match network device by IP.", exception);
+        }
     }
 
     private Optional<NetworkDevice> findByColumn(String column, String value) {
@@ -268,5 +303,31 @@ public class NetworkDeviceRepository extends DatabaseBackedRepository {
 
     private String cleanToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private boolean subnetContains(String subnet, String ip) {
+        String[] parts = subnet.split("/");
+        if (parts.length != 2) {
+            return false;
+        }
+        try {
+            int prefix = Integer.parseInt(parts[1]);
+            int mask = prefix == 0 ? 0 : (int) (0xffffffffL << (32 - prefix));
+            return (ipv4(parts[0]) & mask) == (ipv4(ip) & mask);
+        } catch (RuntimeException exception) {
+            return false;
+        }
+    }
+
+    private int ipv4(String address) {
+        String[] parts = address.split("\\.");
+        if (parts.length != 4) {
+            throw new IllegalArgumentException("Invalid IPv4 address.");
+        }
+        int value = 0;
+        for (String part : parts) {
+            value = (value << 8) | Integer.parseInt(part);
+        }
+        return value;
     }
 }

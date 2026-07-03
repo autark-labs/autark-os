@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import com.projectos.network.discovery.dto.NetworkScanRequest;
 import com.projectos.network.discovery.model.NetworkScanRun;
 import com.projectos.network.discovery.model.NetworkObservationFinding;
+import com.projectos.network.discovery.model.NetworkScanContext;
 import com.projectos.network.discovery.repository.NetworkDeviceRepository;
 import com.projectos.network.discovery.repository.NetworkScanRunRepository;
 import com.projectos.network.discovery.scanner.NetworkDiscoveryScanner;
@@ -45,7 +46,7 @@ public class NetworkScanService {
                 interfaceName,
                 "local-user");
         try {
-            List<NetworkObservationFinding> findings = scan(scanMode, interfaceName, subnet);
+            List<NetworkObservationFinding> findings = scan(scanMode, new NetworkScanContext(interfaceName, subnet, deviceRepository.knownIpsInSubnet(subnet)));
             List<NetworkObservationFinding> persisted = new ArrayList<>();
             for (NetworkObservationFinding finding : findings) {
                 String deviceId = deviceRepository.upsertDevice(finding, created.id());
@@ -87,14 +88,28 @@ public class NetworkScanService {
         }
     }
 
-    private List<NetworkObservationFinding> scan(String scanMode, String interfaceName, String subnet) {
+    private List<NetworkObservationFinding> scan(String scanMode, NetworkScanContext context) {
         if ("FULL_SAFE_DISCOVERY".equals(scanMode)) {
             List<NetworkObservationFinding> findings = new ArrayList<>();
-            findings.addAll(scanner("PASSIVE_NEIGHBOR").scan(interfaceName, subnet));
-            findings.addAll(scanner("NMAP_HOST_DISCOVERY").scan(interfaceName, subnet));
+            findings.addAll(scanner("PASSIVE_NEIGHBOR").scan(context));
+            findings.addAll(scanner("NMAP_HOST_DISCOVERY").scan(context));
+            findings.addAll(optionalScan("MDNS_DISCOVERY", context));
+            findings.addAll(optionalScan("SSDP_DISCOVERY", context));
             return findings;
         }
-        return scanner(scanMode).scan(interfaceName, subnet);
+        return scanner(scanMode).scan(context);
+    }
+
+    private List<NetworkObservationFinding> optionalScan(String scanMode, NetworkScanContext context) {
+        NetworkDiscoveryScanner scanner = scannersByMode.get(scanMode);
+        if (scanner == null) {
+            return List.of();
+        }
+        try {
+            return scanner.scan(context);
+        } catch (RuntimeException exception) {
+            return List.of();
+        }
     }
 
     private NetworkDiscoveryScanner scanner(String scanMode) {
