@@ -18,6 +18,7 @@ import com.projectos.database.ProjectOsDatabase;
 import com.projectos.marketplace.install.InstallationException;
 import com.projectos.marketplace.runtime.RuntimeLayout;
 import com.projectos.network.discovery.model.DeviceObservation;
+import com.projectos.network.discovery.model.DeviceIdentityHint;
 import com.projectos.network.discovery.model.NetworkDevice;
 import com.projectos.network.discovery.model.NetworkObservationFinding;
 
@@ -141,6 +142,55 @@ public class NetworkDeviceRepository extends DatabaseBackedRepository {
             return observations;
         } catch (SQLException exception) {
             throw new InstallationException("Unable to list network device observations.", exception);
+        }
+    }
+
+    public void replaceIdentityHints(String deviceId, List<DeviceIdentityHint> hints) {
+        migrate();
+        try (Connection connection = connection()) {
+            try (PreparedStatement delete = connection.prepareStatement("delete from device_identity_hints where device_id = ?")) {
+                delete.setString(1, deviceId);
+                delete.executeUpdate();
+            }
+            String sql = """
+                    insert into device_identity_hints(
+                        id, device_id, brand, device_type, model_hint,
+                        confidence, reason, created_at
+                    )
+                    values(?, ?, ?, ?, ?, ?, ?, ?)
+                    """;
+            try (PreparedStatement insert = connection.prepareStatement(sql)) {
+                for (DeviceIdentityHint hint : hints) {
+                    insert.setString(1, hint.id() == null || hint.id().isBlank() ? "hint_" + UUID.randomUUID().toString().replace("-", "") : hint.id());
+                    insert.setString(2, deviceId);
+                    insert.setString(3, cleanToNull(hint.brand()));
+                    insert.setString(4, hint.deviceType());
+                    insert.setString(5, cleanToNull(hint.modelHint()));
+                    insert.setDouble(6, hint.confidence());
+                    insert.setString(7, hint.reason() == null || hint.reason().isBlank() ? "Classifier evidence was not available." : hint.reason());
+                    insert.setString(8, hint.createdAt() == null ? Instant.now().toString() : hint.createdAt().toString());
+                    insert.addBatch();
+                }
+                insert.executeBatch();
+            }
+        } catch (SQLException exception) {
+            throw new InstallationException("Unable to save network device identity hints.", exception);
+        }
+    }
+
+    public List<DeviceIdentityHint> identityHintsForDevice(String deviceId) {
+        migrate();
+        try (Connection connection = connection();
+             PreparedStatement statement = connection.prepareStatement("select * from device_identity_hints where device_id = ? order by confidence desc, created_at desc")) {
+            statement.setString(1, deviceId);
+            ResultSet resultSet = statement.executeQuery();
+            List<DeviceIdentityHint> hints = new ArrayList<>();
+            while (resultSet.next()) {
+                hints.add(identityHint(resultSet));
+            }
+            return hints;
+        } catch (SQLException exception) {
+            throw new InstallationException("Unable to list network device identity hints.", exception);
         }
     }
 
@@ -290,6 +340,18 @@ public class NetworkDeviceRepository extends DatabaseBackedRepository {
                 resultSet.getString("raw_evidence_json"),
                 Instant.parse(resultSet.getString("observed_at")),
                 resultSet.getDouble("confidence_contribution"));
+    }
+
+    private DeviceIdentityHint identityHint(ResultSet resultSet) throws SQLException {
+        return new DeviceIdentityHint(
+                resultSet.getString("id"),
+                resultSet.getString("device_id"),
+                resultSet.getString("brand"),
+                resultSet.getString("device_type"),
+                resultSet.getString("model_hint"),
+                resultSet.getDouble("confidence"),
+                resultSet.getString("reason"),
+                Instant.parse(resultSet.getString("created_at")));
     }
 
     private Integer intOrNull(ResultSet resultSet, String column) throws SQLException {

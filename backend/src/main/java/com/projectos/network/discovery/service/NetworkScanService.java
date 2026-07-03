@@ -8,9 +8,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import com.projectos.network.discovery.classifier.DeviceClassifier;
 import com.projectos.network.discovery.dto.NetworkScanRequest;
+import com.projectos.network.discovery.model.DeviceObservation;
 import com.projectos.network.discovery.model.NetworkScanRun;
 import com.projectos.network.discovery.model.NetworkObservationFinding;
 import com.projectos.network.discovery.model.NetworkScanContext;
@@ -26,11 +29,18 @@ public class NetworkScanService {
     private final NetworkScanRunRepository repository;
     private final NetworkDeviceRepository deviceRepository;
     private final Map<String, NetworkDiscoveryScanner> scannersByMode;
+    private final DeviceClassifier classifier;
 
     public NetworkScanService(NetworkScanRunRepository repository, NetworkDeviceRepository deviceRepository, List<NetworkDiscoveryScanner> scanners) {
+        this(repository, deviceRepository, scanners, observations -> List.of());
+    }
+
+    @Autowired
+    public NetworkScanService(NetworkScanRunRepository repository, NetworkDeviceRepository deviceRepository, List<NetworkDiscoveryScanner> scanners, DeviceClassifier classifier) {
         this.repository = repository;
         this.deviceRepository = deviceRepository;
         this.scannersByMode = scannerMap(scanners);
+        this.classifier = classifier;
     }
 
     public NetworkScanRun start(NetworkScanRequest request) {
@@ -53,6 +63,7 @@ public class NetworkScanService {
                 persisted.add(finding.withDeviceId(deviceId));
             }
             deviceRepository.addObservations(created.id(), persisted);
+            classifyDevices(persisted);
             repository.complete(created.id(), Instant.now(), summaryJson(persisted));
         } catch (RuntimeException exception) {
             repository.fail(created.id(), Instant.now(), exception.getMessage());
@@ -118,6 +129,29 @@ public class NetworkScanService {
             throw new IllegalArgumentException("Network scan mode is not available: " + scanMode);
         }
         return scanner;
+    }
+
+    private void classifyDevices(List<NetworkObservationFinding> findings) {
+        findings.stream()
+                .map(NetworkObservationFinding::deviceId)
+                .filter(deviceId -> deviceId != null && !deviceId.isBlank())
+                .distinct()
+                .forEach(deviceId -> {
+                    if (deviceRepository.findById(deviceId).map(device -> !device.claimed()).orElse(false)) {
+                        List<DeviceObservation> observations = deviceRepository.observationsForDevice(deviceId);
+                        deviceRepository.replaceIdentityHints(deviceId, classifier.classify(observations).stream()
+                                .map(hint -> new com.projectos.network.discovery.model.DeviceIdentityHint(
+                                        hint.id(),
+                                        deviceId,
+                                        hint.brand(),
+                                        hint.deviceType(),
+                                        hint.modelHint(),
+                                        hint.confidence(),
+                                        hint.reason(),
+                                        hint.createdAt()))
+                                .toList());
+                    }
+                });
     }
 
     private Map<String, NetworkDiscoveryScanner> scannerMap(List<NetworkDiscoveryScanner> scanners) {

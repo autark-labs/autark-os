@@ -11,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.projectos.marketplace.runtime.ProjectOsRuntimeProperties;
 import com.projectos.marketplace.runtime.RuntimeLayout;
+import com.projectos.network.discovery.model.DeviceIdentityHint;
 import com.projectos.network.discovery.model.NetworkObservationFinding;
 import com.projectos.network.discovery.repository.NetworkDeviceRepository;
 
@@ -53,6 +54,30 @@ class NetworkDeviceRepositoryTests {
             assertThat(observation.ip()).isEqualTo("192.168.1.20");
             assertThat(observation.macAddress()).isEqualTo("aa:bb:cc:dd:ee:ff");
             assertThat(observation.interfaceName()).isEqualTo("wlan0");
+        });
+    }
+
+    @Test
+    void storesAndReturnsIdentityHintsForDevice() {
+        NetworkDeviceRepository repository = new NetworkDeviceRepository(runtimeLayout());
+        NetworkObservationFinding finding = finding("192.168.1.20", "aa:bb:cc:dd:ee:ff", "front-door-ring", Instant.parse("2026-07-03T12:00:00Z"));
+        String deviceId = repository.upsertDevice(finding, "scan-1");
+
+        repository.replaceIdentityHints(deviceId, List.of(new DeviceIdentityHint(
+                "",
+                deviceId,
+                "Ring",
+                "DOORBELL",
+                "Likely Ring doorbell",
+                0.78,
+                "Hostname contains ring; Amazon/Ring-family vendor",
+                Instant.parse("2026-07-03T12:00:01Z"))));
+
+        assertThat(repository.identityHintsForDevice(deviceId)).singleElement().satisfies(hint -> {
+            assertThat(hint.id()).isNotBlank();
+            assertThat(hint.brand()).isEqualTo("Ring");
+            assertThat(hint.deviceType()).isEqualTo("DOORBELL");
+            assertThat(hint.reason()).contains("Hostname contains ring");
         });
     }
 

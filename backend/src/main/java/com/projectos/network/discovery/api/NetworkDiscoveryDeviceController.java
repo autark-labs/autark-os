@@ -30,6 +30,6 @@ public class NetworkDiscoveryDeviceController {
     public NetworkDeviceDetail device(@PathVariable String deviceId) {
         NetworkDevice device = repository.findById(deviceId)
                 .orElseThrow(() -> new IllegalArgumentException("Network device was not found."));
-        return new NetworkDeviceDetail(device, repository.observationsForDevice(deviceId));
+        return new NetworkDeviceDetail(device, repository.identityHintsForDevice(deviceId), repository.observationsForDevice(deviceId));
     }
 }

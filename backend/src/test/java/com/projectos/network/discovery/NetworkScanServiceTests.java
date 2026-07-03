@@ -13,6 +13,7 @@ import org.junit.jupiter.api.io.TempDir;
 import com.projectos.marketplace.runtime.ProjectOsRuntimeProperties;
 import com.projectos.marketplace.runtime.RuntimeLayout;
 import com.projectos.network.discovery.dto.NetworkScanRequest;
+import com.projectos.network.discovery.classifier.RuleBasedDeviceClassifier;
 import com.projectos.network.discovery.model.NetworkObservationFinding;
 import com.projectos.network.discovery.repository.NetworkDeviceRepository;
 import com.projectos.network.discovery.repository.NetworkScanRunRepository;
@@ -30,7 +31,8 @@ class NetworkScanServiceTests {
         NetworkScanService service = new NetworkScanService(
                 new NetworkScanRunRepository(runtimeLayout()),
                 deviceRepository,
-                List.of(new FixedScanner()));
+                List.of(new FixedScanner()),
+                new RuleBasedDeviceClassifier());
 
         var run = service.start(new NetworkScanRequest("wlan0", "192.168.1.0/24", "PASSIVE_NEIGHBOR"));
 
@@ -116,6 +118,24 @@ class NetworkScanServiceTests {
                 .anySatisfy(observation -> assertThat(observation.serviceName()).isEqualTo("http"));
     }
 
+    @Test
+    void scanStoresClassifierHintsForObservedDevice() {
+        NetworkDeviceRepository deviceRepository = new NetworkDeviceRepository(runtimeLayout());
+        NetworkScanService service = new NetworkScanService(
+                new NetworkScanRunRepository(runtimeLayout()),
+                deviceRepository,
+                List.of(new FixedScanner("PASSIVE_NEIGHBOR", "IP_NEIGHBOR", "front-door-ring.local", "Amazon Technologies Inc.")),
+                new RuleBasedDeviceClassifier());
+
+        service.start(new NetworkScanRequest("wlan0", "192.168.1.0/24", "PASSIVE_NEIGHBOR"));
+
+        var device = deviceRepository.findAll().getFirst();
+        assertThat(deviceRepository.identityHintsForDevice(device.id())).singleElement().satisfies(hint -> {
+            assertThat(hint.brand()).isEqualTo("Ring");
+            assertThat(hint.deviceType()).isEqualTo("DOORBELL");
+        });
+    }
+
     private RuntimeLayout runtimeLayout() {
         ProjectOsRuntimeProperties properties = new ProjectOsRuntimeProperties();
         properties.setRuntimeRoot(runtimeRoot.toString());
@@ -125,14 +145,22 @@ class NetworkScanServiceTests {
     private static final class FixedScanner implements NetworkDiscoveryScanner {
         private final String mode;
         private final String source;
+        private final String hostname;
+        private final String vendor;
 
         private FixedScanner() {
             this("PASSIVE_NEIGHBOR", "IP_NEIGHBOR");
         }
 
         private FixedScanner(String mode, String source) {
+            this(mode, source, "phone", "Example Vendor");
+        }
+
+        private FixedScanner(String mode, String source, String hostname, String vendor) {
             this.mode = mode;
             this.source = source;
+            this.hostname = hostname;
+            this.vendor = vendor;
         }
 
         @Override
@@ -147,8 +175,8 @@ class NetworkScanServiceTests {
                     source,
                     "192.168.1.20",
                     "aa:bb:cc:dd:ee:ff",
-                    "Example Vendor",
-                    "phone",
+                    vendor,
+                    hostname,
                     interfaceName,
                     "REACHABLE",
                     "{}",
