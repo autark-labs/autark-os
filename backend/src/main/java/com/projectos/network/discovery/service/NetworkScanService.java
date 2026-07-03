@@ -1,14 +1,21 @@
 package com.projectos.network.discovery.service;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
 
 import com.projectos.network.discovery.dto.NetworkScanRequest;
 import com.projectos.network.discovery.model.NetworkScanRun;
+import com.projectos.network.discovery.model.NetworkObservationFinding;
+import com.projectos.network.discovery.repository.NetworkDeviceRepository;
 import com.projectos.network.discovery.repository.NetworkScanRunRepository;
+import com.projectos.network.discovery.scanner.NetworkDiscoveryScanner;
 
 @Service
 public class NetworkScanService {
@@ -16,15 +23,19 @@ public class NetworkScanService {
     private static final int MIN_PREFIX_LENGTH = 22;
 
     private final NetworkScanRunRepository repository;
+    private final NetworkDeviceRepository deviceRepository;
+    private final Map<String, NetworkDiscoveryScanner> scannersByMode;
 
-    public NetworkScanService(NetworkScanRunRepository repository) {
+    public NetworkScanService(NetworkScanRunRepository repository, NetworkDeviceRepository deviceRepository, List<NetworkDiscoveryScanner> scanners) {
         this.repository = repository;
+        this.deviceRepository = deviceRepository;
+        this.scannersByMode = scannerMap(scanners);
     }
 
     public NetworkScanRun start(NetworkScanRequest request) {
         String subnet = clean(request == null ? null : request.subnet(), "192.168.0.0/24");
         String interfaceName = clean(request == null ? null : request.interfaceName(), "unknown");
-        String scanMode = clean(request == null ? null : request.scanMode(), "PASSIVE_NEIGHBOR").toUpperCase(Locale.ROOT);
+        String scanMode = clean(request == null ? null : request.scanMode(), "FULL_SAFE_DISCOVERY").toUpperCase(Locale.ROOT);
         validateSubnet(subnet);
         NetworkScanRun created = repository.create(
                 "scan_" + UUID.randomUUID().toString().replace("-", ""),
@@ -33,7 +44,18 @@ public class NetworkScanService {
                 subnet,
                 interfaceName,
                 "local-user");
-        repository.complete(created.id(), Instant.now(), "{\"devicesFound\":0,\"observationsFound\":0}");
+        try {
+            List<NetworkObservationFinding> findings = scan(scanMode, interfaceName, subnet);
+            List<NetworkObservationFinding> persisted = new ArrayList<>();
+            for (NetworkObservationFinding finding : findings) {
+                String deviceId = deviceRepository.upsertDevice(finding, created.id());
+                persisted.add(finding.withDeviceId(deviceId));
+            }
+            deviceRepository.addObservations(created.id(), persisted);
+            repository.complete(created.id(), Instant.now(), summaryJson(persisted));
+        } catch (RuntimeException exception) {
+            repository.fail(created.id(), Instant.now(), exception.getMessage());
+        }
         return repository.findById(created.id()).orElse(created);
     }
 
@@ -63,6 +85,37 @@ public class NetworkScanService {
         if (!isPrivateLocalIpv4(parts[0])) {
             throw new IllegalArgumentException("Network discovery requires a private local subnet.");
         }
+    }
+
+    private List<NetworkObservationFinding> scan(String scanMode, String interfaceName, String subnet) {
+        if ("FULL_SAFE_DISCOVERY".equals(scanMode)) {
+            List<NetworkObservationFinding> findings = new ArrayList<>();
+            findings.addAll(scanner("PASSIVE_NEIGHBOR").scan(interfaceName, subnet));
+            findings.addAll(scanner("NMAP_HOST_DISCOVERY").scan(interfaceName, subnet));
+            return findings;
+        }
+        return scanner(scanMode).scan(interfaceName, subnet);
+    }
+
+    private NetworkDiscoveryScanner scanner(String scanMode) {
+        NetworkDiscoveryScanner scanner = scannersByMode.get(scanMode);
+        if (scanner == null) {
+            throw new IllegalArgumentException("Network scan mode is not available: " + scanMode);
+        }
+        return scanner;
+    }
+
+    private Map<String, NetworkDiscoveryScanner> scannerMap(List<NetworkDiscoveryScanner> scanners) {
+        Map<String, NetworkDiscoveryScanner> map = new LinkedHashMap<>();
+        for (NetworkDiscoveryScanner scanner : scanners) {
+            map.put(scanner.mode().toUpperCase(Locale.ROOT), scanner);
+        }
+        return map;
+    }
+
+    private String summaryJson(List<NetworkObservationFinding> findings) {
+        long deviceCount = findings.stream().map(NetworkObservationFinding::deviceId).distinct().count();
+        return "{\"devicesFound\":" + deviceCount + ",\"observationsFound\":" + findings.size() + "}";
     }
 
     private boolean isPrivateLocalIpv4(String address) {

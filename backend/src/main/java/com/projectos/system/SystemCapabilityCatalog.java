@@ -10,6 +10,7 @@ public final class SystemCapabilityCatalog {
     public static final String RUNTIME_ROOT = "runtime-root";
     public static final String DOCKER = "docker";
     public static final String FILEOPS = "fileops";
+    public static final String NMAP = "nmap";
     public static final String TAILSCALE = "tailscale";
     public static final String TAILSCALE_OPERATOR = "tailscale-operator";
     public static final String SYSTEMD = "systemd";
@@ -24,7 +25,7 @@ public final class SystemCapabilityCatalog {
     public static final List<String> APP_INSTALL_CHECKS = List.of(DOCKER, SERVICE_USER, FILEOPS);
     public static final List<String> PRIVATE_ACCESS_CHECKS = List.of(TAILSCALE, TAILSCALE_OPERATOR);
     public static final List<String> STORAGE_CHECKS = List.of(BACKUP_DESTINATION);
-    public static final List<String> WARNING_CHECKS = List.of(INTERNET, SYSTEMD);
+    public static final List<String> WARNING_CHECKS = List.of(INTERNET, SYSTEMD, NMAP);
 
     private SystemCapabilityCatalog() {
     }
@@ -33,6 +34,7 @@ public final class SystemCapabilityCatalog {
         return switch (id) {
             case TAILSCALE, TAILSCALE_OPERATOR -> "/network";
             case BACKUP_DESTINATION -> "/backups";
+            case NMAP -> "/my-stack";
             case DOCKER, FILEOPS, SYSTEMD, SERVICE_USER, RUNTIME_ROOT -> "/settings";
             default -> "/settings";
         };

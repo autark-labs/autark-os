@@ -91,6 +91,7 @@ public class SystemSetupService {
         checks.add(fileOpsCheck());
         checks.add(tailscaleCheck());
         checks.add(tailscaleOperatorCheck(runAsUser));
+        checks.add(nmapCheck());
         checks.add(systemdCheck());
 
         String overall = overall(checks);
@@ -191,6 +192,17 @@ public class SystemSetupService {
             command = "sudo tailscale set --operator=" + EXPECTED_USER;
         }
         return warn(SystemCapabilityCatalog.TAILSCALE_OPERATOR, "Tailscale Serve permission", "Project OS cannot manage Tailscale Serve yet.", detail, "Grant Serve permission", command);
+    }
+
+    private SystemSetupCheck nmapCheck() {
+        CommandResult result = run("nmap", "--version");
+        if (result.exitCode() == 127) {
+            return warn(SystemCapabilityCatalog.NMAP, "Network discovery", "Active network discovery needs nmap.", "Install nmap to let My Stack find LAN devices.", "Install nmap", installCommand());
+        }
+        if (result.successful()) {
+            return ok(SystemCapabilityCatalog.NMAP, "Network discovery", "Active network discovery is available.", firstLine(result), null, null);
+        }
+        return warn(SystemCapabilityCatalog.NMAP, "Network discovery", "Project OS could not verify nmap.", firstLine(result), "Check nmap", null);
     }
 
     private SystemSetupCheck systemdCheck() {

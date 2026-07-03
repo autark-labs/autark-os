@@ -13,6 +13,7 @@ class SystemCapabilityCatalogTests {
         assertThat(SystemCapabilityCatalog.TAILSCALE_OPERATOR).isEqualTo("tailscale-operator");
         assertThat(SystemCapabilityCatalog.RUNTIME_ROOT).isEqualTo("runtime-root");
         assertThat(SystemCapabilityCatalog.SERVICE_USER).isEqualTo("service-user");
+        assertThat(SystemCapabilityCatalog.NMAP).isEqualTo("nmap");
         assertThat(SystemCapabilityCatalog.SYSTEMD).isEqualTo("systemd");
     }
 
@@ -29,6 +30,7 @@ class SystemCapabilityCatalogTests {
         assertThat(SystemCapabilityCatalog.supportRoute(SystemCapabilityCatalog.DOCKER)).isEqualTo("/settings");
         assertThat(SystemCapabilityCatalog.supportRoute(SystemCapabilityCatalog.TAILSCALE)).isEqualTo("/network");
         assertThat(SystemCapabilityCatalog.supportRoute(SystemCapabilityCatalog.TAILSCALE_OPERATOR)).isEqualTo("/network");
+        assertThat(SystemCapabilityCatalog.supportRoute(SystemCapabilityCatalog.NMAP)).isEqualTo("/my-stack");
         assertThat(SystemCapabilityCatalog.supportRoute(SystemCapabilityCatalog.BACKUP_DESTINATION)).isEqualTo("/backups");
     }
 }

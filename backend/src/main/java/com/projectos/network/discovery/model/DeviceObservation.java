@@ -11,6 +11,8 @@ public record DeviceObservation(
         String macAddress,
         String macVendor,
         String hostname,
+        String interfaceName,
+        String state,
         Integer port,
         String protocol,
         String serviceName,

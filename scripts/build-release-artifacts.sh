@@ -221,7 +221,7 @@ Section: admin
 Priority: optional
 Architecture: ${ARCHITECTURE}
 Maintainer: Autark Labs <support@autarklabs.local>
-Depends: bash, sudo, systemd, curl, ca-certificates, openjdk-21-jre-headless | java-runtime
+Depends: bash, sudo, systemd, curl, ca-certificates, nmap, openjdk-21-jre-headless | java-runtime
 Installed-Size: ${size_kb}
 Homepage: https://github.com/autark-labs/project-os
 Description: Calm local control center for self-hosted apps

@@ -439,11 +439,12 @@ json_check() {
 
 plan_dependencies() {
   local include_node="$1"
-  local java_status docker_status compose_status tailscale_status node_status yarn_status sudo_status
+  local java_status docker_status compose_status tailscale_status nmap_status node_status yarn_status sudo_status
   java_status="$(dependency_status 'java -version')"
   docker_status="$(dependency_status 'docker version')"
   compose_status="$(dependency_status 'docker compose version')"
   tailscale_status="$(dependency_status 'tailscale version')"
+  nmap_status="$(dependency_status 'nmap --version')"
   sudo_status="$(dependency_status 'sudo --version')"
   json_dependency "Java" "${java_status}" true "Required to run the Project OS backend."
   printf ','
@@ -454,6 +455,8 @@ plan_dependencies() {
   json_dependency "Docker Compose" "${compose_status}" true "Required to run managed app stacks."
   printf ','
   json_dependency "Tailscale" "${tailscale_status}" false "Optional for local-only use, required for private HTTPS app links."
+  printf ','
+  json_dependency "Nmap" "${nmap_status}" false "Required for active local network discovery in My Stack."
   if [[ "${include_node}" -eq 1 ]]; then
     node_status="$(dependency_status 'node --version')"
     yarn_status="$(dependency_status 'yarn --version')"
@@ -862,6 +865,13 @@ doctor_checks_json() {
   else
     emit_check "tailscale" "Tailscale" "warning" "Tailscale is not installed." "Skip private access for now or install Tailscale."
   fi
+  if has_command nmap; then
+    emit_check "nmap" "Network discovery" "ok" "Nmap is installed." ""
+  elif supported_apt_host; then
+    emit_check "nmap" "Network discovery" "warning" "Nmap is missing, but this host can install it through apt." "Run with --auto-install-deps or install nmap."
+  else
+    emit_check "nmap" "Network discovery" "warning" "Nmap is missing." "Install nmap to use active My Stack discovery."
+  fi
   printf ']'
 }
 
@@ -1129,6 +1139,7 @@ print_dependency_plan() {
   log "Docker: $(dependency_state docker 'docker version')"
   log "Docker Compose: $(dependency_state docker-compose 'docker compose version')"
   log "Tailscale: $(dependency_state tailscale 'tailscale version')"
+  log "Nmap: $(dependency_state nmap 'nmap --version')"
 }
 
 install_dependencies_apt() {
@@ -1138,7 +1149,7 @@ install_dependencies_apt() {
   log "Installing missing supported host dependencies with apt."
   local packages=()
   local package
-  for package in ca-certificates curl gnupg git; do
+  for package in ca-certificates curl gnupg git nmap; do
     apt_package_installed "${package}" || packages+=("${package}")
   done
   java_21_available || packages+=(openjdk-21-jre-headless)
