@@ -53,8 +53,8 @@ export function ApplicationCard({
     <Card
       aria-hidden={managementOpen}
       className={cn(
-        'relative h-[218px] w-[13rem] overflow-hidden rounded-xl border border-sky-300/20 bg-[#0b1831]/90 py-0 text-slate-50 shadow-lg shadow-slate-950/20 ring-0 transition duration-200',
-        !managementOpen && 'cursor-pointer hover:-translate-y-0.5 hover:border-cyan-300/50 hover:bg-[#10213f] hover:shadow-xl hover:shadow-cyan-950/30',
+        'relative h-[218px] w-[13rem] overflow-hidden rounded-xl border border-sky-300/20 bg-[#102644] !py-0 !gap-0 text-slate-50 shadow-lg shadow-slate-950/20 ring-0 transition duration-200',
+        !managementOpen && 'cursor-pointer hover:-translate-y-0.5 hover:border-cyan-300/50 hover:bg-[#173455] hover:shadow-xl hover:shadow-cyan-950/30',
         managementOpen && 'pointer-events-none cursor-default',
         managementOpen && obscured && 'scale-[0.98] opacity-35 blur-[1px]',
         selected && 'z-10 border-cyan-300/80 shadow-xl shadow-cyan-950/30 ring-1 ring-cyan-300/45',
@@ -74,9 +74,12 @@ export function ApplicationCard({
 
       <div className="pointer-events-none relative z-10">
         <AppArtwork className="h-32 transition duration-300 group-hover:scale-[1.02]" iconUrl={item.iconUrl} index={item.id.length} name={item.name} />
+        <span className="absolute z-100 left-3 top-3 rounded-full border border-slate-950/40 bg-slate-950/65 px-2 py-1 text-[0.65rem] font-medium text-slate-100 backdrop-blur-sm">
+          {item.managementState === 'linked' ? 'Linked' : 'Managed app'}
+        </span>
         <div className="space-y-1 px-3 pb-3 pt-2">
           <p className="m-0 truncate text-sm font-semibold text-white" title={item.name}>{item.name}</p>
-          <p className="m-0 truncate text-xs text-slate-400">{item.managementState === 'linked' ? 'Linked service' : 'Managed app'}</p>
+          <p className="m-0 truncate text-xs text-slate-400">{item.category || 'App'}</p>
           <div className="flex items-center gap-1.5 border-t border-sky-300/10 pt-2 text-[0.7rem] font-medium">
             <span className="flex min-w-0 items-center gap-1.5">
               <span className={cn('size-1.5 shrink-0 rounded-full', readinessTone(item))} />
@@ -86,31 +89,32 @@ export function ApplicationCard({
         </div>
       </div>
 
-      {item.href ? (
-        <a
-          aria-label={`Open ${item.name}`}
-          className="absolute bottom-3 right-9 z-20 inline-flex size-6 items-center justify-center rounded-md text-slate-300 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/80"
-          href={item.href}
-          onClick={(event) => event.stopPropagation()}
-          rel="noreferrer"
-          target="_blank"
-        >
-          <ExternalLink className="size-3.5" />
-        </a>
-      ) : null}
-
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button
-            aria-label={`${item.name} actions`}
-            className="absolute bottom-3 right-2 z-20 inline-flex size-6 items-center justify-center rounded-md text-slate-400 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/80"
-            disabled={managementOpen}
-            onClick={(event) => event.stopPropagation()}
-            type="button"
-          >
-            <MoreVertical className="size-3.5" />
-          </button>
-        </DropdownMenuTrigger>
+        <div className="absolute bottom-2.5 right-2.5 z-20 flex items-center gap-1">
+          {item.href ? (
+            <a
+              aria-label={`Open ${item.name}`}
+              className="inline-flex size-6 items-center justify-center rounded-md text-slate-300 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/80"
+              href={item.href}
+              onClick={(event) => event.stopPropagation()}
+              rel="noreferrer"
+              target="_blank"
+            >
+              <ExternalLink className="size-3.5" />
+            </a>
+          ) : null}
+          <DropdownMenuTrigger asChild>
+            <button
+              aria-label={`${item.name} actions`}
+              className="inline-flex size-6 items-center justify-center rounded-md text-slate-400 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/80"
+              disabled={managementOpen}
+              onClick={(event) => event.stopPropagation()}
+              type="button"
+            >
+              <MoreVertical className="size-3.5" />
+            </button>
+          </DropdownMenuTrigger>
+        </div>
         <DropdownMenuContent align="end" className="min-w-44 border-sky-300/20 bg-[#0b1831] text-slate-100" onClick={(event) => event.stopPropagation()}>
           <DropdownMenuLabel className="text-xs text-slate-400">{item.name}</DropdownMenuLabel>
           <DropdownMenuSeparator className="bg-sky-300/10" />
