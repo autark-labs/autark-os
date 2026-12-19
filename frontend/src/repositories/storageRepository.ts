@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { SystemAPIClient } from '@/api/SystemAPIClient';
 import type { StorageReport } from '@/types/system';
 import type { AutarkOsJob } from '@/types/jobs';
@@ -21,15 +21,23 @@ export type StorageReportRepositoryView = {
   updatedAt: Date | null;
 };
 
+export const storageReportOptions = queryOptions({
+  queryKey: storageQueryKeys.report,
+  queryFn: () => SystemAPIClient.storage(),
+  staleTime: 30_000,
+});
+
+export function useStorageReportQuery(enabled = true) {
+  return useQuery({
+    enabled,
+    ...storageReportOptions,
+    refetchInterval: 30_000,
+  });
+}
+
 export function useStorageReportRepository(): StorageReportRepositoryView {
   const queryClient = useQueryClient();
-  const query = useQuery({
-    queryKey: storageQueryKeys.report,
-    queryFn: () => SystemAPIClient.storage(),
-    refetchInterval: 30_000,
-    staleTime: 30_000,
-  });
-
+  const query = useStorageReportQuery();
   return {
     error: query.error,
     isFetching: query.isFetching,

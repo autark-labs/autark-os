@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { useCallback } from 'react';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { queryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { BackupAPIClient } from '@/api/BackupAPIClient';
 import type { BackupReport, RestorePoint } from '@/types/backup';
 import type { AutarkOsJob } from '@/types/jobs';
@@ -27,14 +27,18 @@ export type BackupReportRepositoryView = {
   updatedAt: Date | null;
 };
 
+export const backupReportOptions = queryOptions({
+  queryKey: backupQueryKeys.report,
+  queryFn: () => BackupAPIClient.report(),
+  staleTime: 30_000,
+});
+
 export function useBackupReportRepository({ paused = false }: { paused?: boolean } = {}): BackupReportRepositoryView {
   const queryClient = useQueryClient();
   const refresh = useCallback(() => invalidateBackupQueries(queryClient), [queryClient]);
   const query = useQuery({
-    queryKey: backupQueryKeys.report,
-    queryFn: () => BackupAPIClient.report(),
+    ...backupReportOptions,
     refetchInterval: paused ? false : 30_000,
-    staleTime: 30_000,
   });
 
   return {

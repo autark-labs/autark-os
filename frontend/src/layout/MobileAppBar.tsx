@@ -1,3 +1,4 @@
+import { preloadRoute } from '@/routePreload';
 import { Activity, Archive, CheckCircle2, CircleAlert, Compass, Database, House, LayoutGrid, Menu, Settings, ShieldCheck, Users } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
@@ -155,6 +156,8 @@ function MobileAppBar() {
                               'flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-semibold text-slate-300 no-underline transition hover:bg-slate-900 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300',
                               (isActive || activeByAlias) && 'bg-cyan-300 text-slate-950 shadow-lg shadow-cyan-950/30 hover:bg-cyan-200 hover:text-slate-950'
                             )}
+                            onFocus={() => preloadRoute(item.to)}
+                            onPointerEnter={() => preloadRoute(item.to)}
                             to={item.to}
                           >
                             <Icon className="size-4" />

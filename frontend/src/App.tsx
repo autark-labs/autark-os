@@ -12,6 +12,7 @@ import { ThemeProvider } from './contexts/ThemeContext';
 import { ProjectPrimaryButton } from './components/primitives/ProjectButtons';
 import AppShell from './layout/AppShell';
 import { routeAliases } from './layout/navigationModel';
+import { pageLoaders } from './routePreload';
 import { appRoutes, specialRoutes } from './appRouteManifest';
 import { ADMIN_SESSION_EXPIRED_EVENT, clearLegacyAdminToken, markAdminSessionActive, notifyAdminSessionExpired, type AdminSessionEndReason } from './lib/adminSecuritySession';
 import { queryClient } from './repositories/queryClient';
@@ -21,15 +22,15 @@ import AdminSecurityGate from './pages/AdminSecurityGate';
 import OnboardingWizard from './pages/OnboardingPage/OnboardingWizard';
 import { NotificationHostProvider, Toaster } from './components/ui/sonner';
 
-const ApplicationsPage = lazy(() => import('./pages/ApplicationsPage/ApplicationsPage').then((module) => ({ default: module.ApplicationsPage })));
-const BackupsPage = lazy(() => import('./pages/BackupsPage/BackupsPage'));
-const MarketplacePage = lazy(() => import('./pages/MarketplacePage/MarketplacePage'));
-const MonitoringPage = lazy(() => import('./pages/MonitoringPage/MonitoringPage'));
-const NetworkPage = lazy(() => import('./pages/NetworkPage/NetworkPage'));
-const OverviewPage = lazy(() => import('./pages/OverviewPage/OverviewPage'));
-const ProPage = lazy(() => import('./pages/ProPage/ProPage'));
-const StoragePage = lazy(() => import('./pages/StoragePage/StoragePage'));
-const SupportPage = lazy(() => import('./pages/SupportPage/SupportPage'));
+const ApplicationsPage = lazy(pageLoaders[appRoutes.apps]);
+const BackupsPage = lazy(pageLoaders[appRoutes.backups]);
+const MarketplacePage = lazy(pageLoaders[appRoutes.discover]);
+const MonitoringPage = lazy(pageLoaders[appRoutes.activity]);
+const NetworkPage = lazy(pageLoaders[appRoutes.access]);
+const OverviewPage = lazy(pageLoaders[appRoutes.home]);
+const ProPage = lazy(pageLoaders[appRoutes.pro]);
+const StoragePage = lazy(pageLoaders[appRoutes.storage]);
+const SupportPage = lazy(pageLoaders[appRoutes.diagnostics]);
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage/NotFoundPage'));
 
 type BootState =

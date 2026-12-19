@@ -15,6 +15,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { launcherBadgeClass, launcherCardClass } from '@/components/primitives/SemanticVariants';
 import { cn } from '@/lib/utils';
 import type { ApplicationView } from '@/types/applicationState';
 import { applicationOpenUrl } from '@/repositories/applicationStateRepository.logic';
@@ -53,7 +54,7 @@ function InstalledAppCard({ app, index }: { app: ApplicationView; index: number 
   const iconUrl = managedAppIconUrl(app.runtime) || app.image;
   const status = appStatus(app.runtime?.state || 'unknown');
   return (
-    <article className="group/app-card relative h-56 min-w-0 overflow-hidden rounded-xl border border-sky-200/20 bg-app-card-harbor text-slate-50 shadow-lg shadow-slate-950/20 transition duration-200 hover:-translate-y-0.5 hover:border-cyan-200/50 hover:bg-app-card-harbor-hover hover:shadow-xl hover:shadow-cyan-950/30" role="listitem">
+    <article className={cn(launcherCardClass, 'h-56 min-w-0')} role="listitem">
       <AppBrowserLink
         aria-label={launchLabel}
         className="absolute inset-0 z-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-200/80"
@@ -69,7 +70,7 @@ function InstalledAppCard({ app, index }: { app: ApplicationView; index: number 
           name={app.name}
           overlay={(
             <>
-              <span className="absolute left-2 top-2 z-20 rounded-full border border-slate-950/35 bg-slate-950/55 px-1.5 py-0.5 text-[0.65rem] font-medium text-slate-100 backdrop-blur-sm">Managed app</span>
+              <span className={launcherBadgeClass}>Managed app</span>
               <div className="pointer-events-auto absolute right-1.5 top-1.5 z-20 flex items-center gap-0.5">
                 <AppBrowserLink
                   aria-label={launchLabel}

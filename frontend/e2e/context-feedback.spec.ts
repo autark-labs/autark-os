@@ -1,6 +1,6 @@
 import { expect, test } from 'playwright/test';
 import type { DiscoverAppView } from '../src/types/discover';
-import { expectNoHorizontalOverflow, installMockApi } from './support/mockApi';
+import { expectNoHorizontalOverflow, installMockApi, mockCatalogInventory } from './support/mockApi';
 
 for (const width of [320, 390, 640, 768, 1024, 1280, 1440]) {
   test(`${width}px page headers keep internal rows together without clipping`, async ({ page }) => {
@@ -197,6 +197,7 @@ test('an already-failed install response still gets global feedback without a re
   app.relationship = 'available';
   app.primaryAction = { id: 'review_setup', label: 'Review install', kind: 'install', href: null, method: null, disabled: false, reason: '' };
   let catalogRequests = 0;
+  await mockCatalogInventory(page, apps);
   await page.route('**/api/discover/apps', route => { catalogRequests++; return route.fulfill({ json: apps }); });
   await page.route('**/api/discover/apps/immich/install', route => route.fulfill({ json: {
     jobId: 'failed-install', type: 'install_app', subjectId: 'immich', status: 'failed', steps: [],

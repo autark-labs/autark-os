@@ -102,7 +102,7 @@ export function AppCardName({ className, name, onSelect, selectAriaLabel }: AppC
         <button
           aria-label={`Copy ${name}`}
           className={cn(
-            'absolute right-0 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded bg-slate-950/45 text-slate-100 opacity-0 transition-all duration-150 ease-out',
+            'absolute right-0 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded bg-slate-950/45 text-slate-100 opacity-0',
             'hover:bg-slate-950/70 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200/80',
             'group-hover/app-card:opacity-100 group-hover/app-name:opacity-100',
             copied && 'opacity-100',

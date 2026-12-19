@@ -1,3 +1,4 @@
+import { preloadRoute } from '@/routePreload';
 import { useEffect, useState } from 'react';
 import {
   Archive,
@@ -136,6 +137,8 @@ function Sidebar({ collapsed, onToggleCollapse }: SidebarProps) {
                   }
                   key={item.label}
                   title={collapsed ? item.label : undefined}
+                  onFocus={() => preloadRoute(item.to)}
+                  onPointerEnter={() => preloadRoute(item.to)}
                   to={item.to}
                 >
                   {({ isActive: navActive }) => (

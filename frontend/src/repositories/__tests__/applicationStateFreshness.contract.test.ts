@@ -25,7 +25,8 @@ test('Discover waits for a successful canonical snapshot and locks installs whil
   const page = source('pages/MarketplacePage/MarketplacePage.tsx');
   const repository = source('repositories/discoverRepository.ts');
 
-  assert.match(page, /useDiscoverAppsQuery\(applicationState\.freshness\.hasUsableData\)/);
+  assert.match(page, /useDiscoverAppsQuery\(applicationState\)/);
+  assert.match(repository, /enabled = freshness\.hasUsableData/);
   assert.match(page, /selectedAppInstallLocked = !applicationState\.freshness\.isCurrent/);
   assert.match(page, /Refresh app information before reviewing or starting an install/);
   assert.match(repository, /queryKey: discoverQueryKeys\.apps/);
@@ -52,5 +53,15 @@ test('a canonical action-result snapshot clears an older shared transport failur
   assert.equal(setApplicationStateFromActionResultCache(client, { applicationState: snapshot }), true);
   assert.equal(client.getQueryState(applicationStateQueryKey)?.error, null);
   assert.equal(applicationStateFreshness(client.getQueryData(applicationStateQueryKey), { transportError: client.getQueryState(applicationStateQueryKey)?.error }).phase, 'current');
+  client.clear();
+});
+
+test('a delayed action cannot replace a newer canonical inventory or clear its stale warning', () => {
+  const client = new QueryClient();
+  const newer: ApplicationState = { applications: [], updatedAt: '2026-09-20T10:00:02Z', stale: true };
+  client.setQueryData(applicationStateQueryKey, newer);
+  const older = { ...newer, updatedAt: '2026-09-20T10:00:01Z', stale: false };
+  assert.equal(setApplicationStateFromActionResultCache(client, { applicationState: older }), false);
+  assert.deepEqual(client.getQueryData(applicationStateQueryKey), newer);
   client.clear();
 });

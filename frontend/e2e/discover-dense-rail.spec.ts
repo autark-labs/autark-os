@@ -1,7 +1,7 @@
 import { expect, test } from 'playwright/test';
 import betaScope from '../../backend/src/main/resources/beta-scope.json' with { type: 'json' };
 import type { DiscoverAppView } from '../src/types/discover';
-import { expectNoHorizontalOverflow, installMockApi, stabilizePage } from './support/mockApi';
+import { expectNoHorizontalOverflow, installMockApi, mockCatalogInventory, stabilizePage } from './support/mockApi';
 
 async function openDiscover(page: Parameters<typeof installMockApi>[0], viewport: { width: number; height: number }) {
   await installMockApi(page, 'ready');
@@ -73,6 +73,7 @@ for (const width of [1440, 1024, 390]) {
       application: { ...template.application, id, name: label },
       setupSchema: { ...template.setupSchema, appId: id },
     }));
+    await mockCatalogInventory(page, apps);
     await page.route('**/api/discover/apps', route => route.fulfill({ json: apps }));
     await page.goto('/discover');
     await page.getByRole('combobox', { name: 'Catalog', exact: true }).click();

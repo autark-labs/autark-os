@@ -26,3 +26,13 @@ export function useSystemDoctorQuery() {
     staleTime: 15_000,
   });
 }
+
+export const diagnosticsOptions = {
+  queryKey: ['system', 'diagnostics'] as const,
+  queryFn: async () => {
+    const [summary, setup] = await Promise.all([SystemAPIClient.supportSummary(), SystemAPIClient.setupStatus()]);
+    return { summary, setup };
+  },
+  retry: false,
+  staleTime: 10_000,
+};

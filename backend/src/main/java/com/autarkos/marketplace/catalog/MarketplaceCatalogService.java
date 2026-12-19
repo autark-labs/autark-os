@@ -5,7 +5,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
@@ -19,21 +22,31 @@ public class MarketplaceCatalogService {
 
     private static final String MANIFEST_PATTERN = "classpath:/catalog/apps/*/manifest.yaml";
 
-    private final ManifestYamlReader manifestYamlReader;
-    private final ManifestValidator validator;
+    // Only packaged metadata lives for the service lifetime. Ownership and runtime state stay live.
+    private final List<ApplicationManifest> manifests;
+    private final Map<String, ApplicationManifest> byId;
 
     public MarketplaceCatalogService(ManifestYamlReader manifestYamlReader, ManifestValidator validator) {
-        this.manifestYamlReader = manifestYamlReader;
-        this.validator = validator;
+        manifests = loadCatalog(manifestYamlReader, validator);
+        byId = manifests.stream().collect(Collectors.toUnmodifiableMap(ApplicationManifest::id, Function.identity()));
     }
 
     public List<ApplicationManifest> findAll() {
+        return manifests;
+    }
+
+    public Optional<ApplicationManifest> findById(String id) {
+        return Optional.ofNullable(id == null ? null : byId.get(id));
+    }
+
+    private static List<ApplicationManifest> loadCatalog(ManifestYamlReader reader, ManifestValidator validator) {
         try {
             Resource[] resources = new PathMatchingResourcePatternResolver().getResources(MANIFEST_PATTERN);
             List<ApplicationManifest> manifests = Arrays.stream(resources)
-                    .map(this::readAndValidate)
+                    .map(reader::read)
                     .sorted(Comparator.comparing(ApplicationManifest::name))
                     .toList();
+            manifests.forEach(validator::validate);
             validator.validateCatalog(manifests);
             validateCatalogAssets(manifests);
             return manifests;
@@ -42,19 +55,7 @@ public class MarketplaceCatalogService {
         }
     }
 
-    public Optional<ApplicationManifest> findById(String id) {
-        return findAll().stream()
-                .filter(manifest -> manifest.id().equals(id))
-                .findFirst();
-    }
-
-    private ApplicationManifest readAndValidate(Resource resource) {
-        ApplicationManifest manifest = manifestYamlReader.read(resource);
-        validator.validate(manifest);
-        return manifest;
-    }
-
-    private void validateCatalogAssets(List<ApplicationManifest> manifests) {
+    private static void validateCatalogAssets(List<ApplicationManifest> manifests) {
         List<String> errors = new ArrayList<>();
         for (ApplicationManifest manifest : manifests) {
             String expectedIcon = "/app-images/" + manifest.id() + ".svg";

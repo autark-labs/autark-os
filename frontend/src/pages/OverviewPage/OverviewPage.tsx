@@ -1,3 +1,4 @@
+import { usePreloadAppPages } from '@/routePreload';
 import { useMemo } from 'react';
 import { apiErrorMessage } from '@/api/httpClient';
 import { HomeHero } from './components/HomeHero';
@@ -11,6 +12,7 @@ import { homeSummaryAvailability, homeSystemMetrics } from './extensions/Overvie
 
 function OverviewPage() {
   const appState = useApplicationStateRepository();
+  usePreloadAppPages(appState.freshness.hasUsableData);
   const summaryQuery = useSystemSummaryQuery();
   const summary = summaryQuery.data ?? null;
   const summaryError = summaryQuery.error ? apiErrorMessage(summaryQuery.error, 'Home status could not be loaded.') : null;

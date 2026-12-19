@@ -43,11 +43,21 @@ export function useAutarkOsJobsQuery() {
   });
 }
 
+function jobOptions(jobId: string | null) {
+  return {
+    queryKey: jobQueryKeys.job(jobId),
+    queryFn: () => JobsAPIClient.get(jobId || ''),
+  };
+}
+
+export function fetchCurrentJob(queryClient: QueryClient, jobId: string) {
+  return queryClient.fetchQuery({ ...jobOptions(jobId), staleTime: 0, retry: false });
+}
+
 export function useAutarkOsJobQuery(jobId: string | null, listedJobs?: AutarkOsJob[]) {
   const listed = listedJobs?.find(job => job.jobId === jobId);
   const query = useQuery<AutarkOsJob>({
-    queryKey: jobQueryKeys.job(jobId),
-    queryFn: () => JobsAPIClient.get(jobId || ''),
+    ...jobOptions(jobId),
     enabled: Boolean(jobId) && !listed,
     refetchInterval: (query) => terminalJob(query.state.data) ? false : 1_200,
   });

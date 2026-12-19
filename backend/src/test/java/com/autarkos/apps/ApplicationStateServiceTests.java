@@ -30,6 +30,23 @@ import java.nio.file.Path;
 class ApplicationStateServiceTests {
 
     @Test
+    void oneJobReadFeedsAllAppsAndInstallsPerSnapshot() {
+        var reads = new AtomicInteger();
+        var service = createService(
+                () -> List.of(runtimeApp("syncthing", "Syncthing"), runtimeApp("vaultwarden", "Vaultwarden")),
+                new ObservedServiceService(repository(), noScan()), inventory(), Instant::now,
+                () -> {
+                    reads.incrementAndGet();
+                    return List.of();
+                });
+
+        assertThat(service.refreshNow().applications()).hasSize(2);
+        assertThat(reads.get()).isOne();
+        service.refreshNow();
+        assertThat(reads.get()).isEqualTo(2);
+    }
+
+    @Test
     void queuedAndRunningInstallJobsReachInventoryBeforeAnyRuntimeExists() {
         var inventory = mock(ApplicationInventoryService.class);
         var active = new AtomicReference<>(List.of(lifecycleJob("install", "install_app", "syncthing", "queued", "start", "2026-06-21T12:00:00Z")));

@@ -1,5 +1,7 @@
 import { PageHeader } from '@/components/layout/PageHeader';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { diagnosticsOptions, useSystemDoctorQuery } from '@/repositories/systemRepository';
+import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { CheckCircle2, ChevronDown, CircleAlert, ClipboardList, Copy, Download, FileText, LifeBuoy, ListChecks, LockKeyhole, RefreshCw, Server, ShieldCheck, TerminalSquare } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -25,18 +27,10 @@ import { cn } from '@/lib/utils';
 import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
 import type { ApplicationView } from '@/types/applicationState';
 import type { AppRuntimeView } from '@/types/app';
-import type { SupportBundle, SupportFinding, SupportLogLine, SupportSummary, SystemDoctorStatus, SystemSetupStatus } from '@/types/system';
+import type { SupportBundle, SupportFinding, SupportSummary, SystemDoctorStatus, SystemSetupStatus } from '@/types/system';
 import { formatDate, humanize, productionConflictSummary, shortSha } from './SupportPage.logic';
 import { downloadSupportReport } from './SupportPage.supportReport';
 import { FindingCard, InfoLine, LogLine, RedactionRuleCard, RelatedLink, SectionHeader, SupportInset } from './SupportPage.components';
-
-type SupportState = {
-  bundle: SupportBundle | null;
-  doctor: SystemDoctorStatus | null;
-  logs: SupportLogLine[];
-  setup: SystemSetupStatus | null;
-  summary: SupportSummary | null;
-};
 
 type NotebookHealthCheck = {
   detail: string;
@@ -45,65 +39,37 @@ type NotebookHealthCheck = {
   tone: 'neutral' | 'success' | 'warning';
 };
 
-const initialState: SupportState = {
-  bundle: null,
-  doctor: null,
-  logs: [],
-  setup: null,
-  summary: null,
-};
-
 function SupportPage() {
   const { openSettings } = useSettingsDialog();
   const appState = useApplicationStateRepository();
-  const [state, setState] = useState<SupportState>(initialState);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const [bundle, setBundle] = useState<SupportBundle | null>(null);
   const [bundleBusy, setBundleBusy] = useState(false);
-  const [logsBusy, setLogsBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const diagnostics = useQuery(diagnosticsOptions);
+  const doctorQuery = useSystemDoctorQuery();
+  const setup = diagnostics.data?.setup ?? null;
+  const summary = diagnostics.data?.summary;
+  const failure = diagnostics.error ?? doctorQuery.error;
+  const error = failure ? apiErrorMessage(failure, 'Diagnostics could not be loaded.') : null;
+  const refreshing = diagnostics.isFetching || doctorQuery.isFetching;
 
-  const load = useCallback(async (background = false) => {
-    if (background) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
-    setError(null);
-    try {
-      const [summary, doctor, setup, logs] = await Promise.all([
-        SystemAPIClient.supportSummary(),
-        SystemAPIClient.doctor(),
-        SystemAPIClient.setupStatus(),
-        SystemAPIClient.supportLogs(160),
-      ]);
-      setState((current) => ({ ...current, doctor, logs, setup, summary }));
-      if (background) {
-        showActionNotification({
-          ok: doctor.status !== 'needs_attention',
-          severity: doctor.status === 'needs_attention' ? 'warning' : 'success',
-          title: doctor.headline,
-          message: doctor.summary,
-        }, doctor.headline);
-      }
-    } catch (err) {
-      const message = apiErrorMessage(err, 'Diagnostics could not be loaded.');
-      setError(message);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  async function refresh() {
+    const [checks, status] = await Promise.all([
+      diagnostics.refetch(), doctorQuery.refetch(), appState.refresh().catch(() => undefined),
+    ]);
+    if (checks.error || status.error || !status.data) return;
+    const doctor = status.data;
+    showActionNotification({
+      ok: doctor.status !== 'needs_attention',
+      severity: doctor.status === 'needs_attention' ? 'warning' : 'success',
+      title: doctor.headline,
+      message: doctor.summary,
+    }, doctor.headline);
+  }
 
   async function generateBundle() {
     setBundleBusy(true);
     try {
-      const bundle = await SystemAPIClient.supportBundle();
-      setState((current) => ({ ...current, bundle }));
+      setBundle(await SystemAPIClient.supportBundle());
       showActionNotification({ ok: true, severity: 'success', title: 'Support report ready', message: 'Download or copy the redacted report below.' }, 'Support report ready');
     } catch (err) {
       showActionErrorNotification(err, 'Support report failed');
@@ -112,22 +78,9 @@ function SupportPage() {
     }
   }
 
-  async function refreshLogs() {
-    setLogsBusy(true);
-    try {
-      const logs = await SystemAPIClient.supportLogs(160);
-      setState((current) => ({ ...current, logs }));
-      showActionNotification({ ok: true, severity: 'info', title: 'Technical logs loaded', message: 'Recent redacted log lines are available below.' }, 'Technical logs loaded');
-    } catch (err) {
-      showActionErrorNotification(err, 'Logs could not load');
-    } finally {
-      setLogsBusy(false);
-    }
-  }
-
   async function copyBundle() {
-    if (!state.bundle) return;
-    const result = await copyText(state.bundle.bundleText);
+    if (!bundle) return;
+    const result = await copyText(bundle.bundleText);
     if (result.ok) {
       showActionNotification({ ok: true, severity: 'success', title: 'Support report copied', message: 'Redacted diagnostics are ready to share.' }, 'Support report copied');
       return;
@@ -136,42 +89,40 @@ function SupportPage() {
   }
 
   function downloadBundle() {
-    if (!state.bundle) return;
-    if (downloadSupportReport(state.bundle.bundleText, state.bundle.generatedAt)) {
+    if (!bundle) return;
+    if (downloadSupportReport(bundle.bundleText, bundle.generatedAt)) {
       showActionNotification({ ok: true, severity: 'success', title: 'Download started', message: 'Your browser is downloading the redacted report.' }, 'Download started');
       return;
     }
     showActionNotification({ ok: false, severity: 'warning', title: 'Download unavailable', message: 'Your browser could not start a download. Select the report below and copy it manually.' }, 'Download unavailable');
   }
 
-  const summary = state.summary;
   const evidencedApplications = useMemo(() => appState.applications.filter((application) => Boolean(application.evidence)), [appState.applications]);
   const managedApps = useMemo(() => appState.applications.flatMap((application) => (
     application.relationship === 'managed' && application.runtime ? [application.runtime] : []
   )), [appState.applications]);
   const findings = summary?.findings || [];
-  const redactionRules = state.bundle?.redactionRules || summary?.redactionRules || [];
-  const healthChecks = notebookHealthChecks(state.doctor, state.setup);
-  const conflict = productionConflictSummary(state.setup);
+  const redactionRules = bundle?.redactionRules || summary?.redactionRules || [];
+  const healthChecks = notebookHealthChecks(doctorQuery.data ?? null, setup);
+  const conflict = productionConflictSummary(setup);
   const ownershipResources = useMemo(() => evidencedApplications
     .filter((application) => application.relationship !== 'managed' && application.relationship !== 'available'), [evidencedApplications]);
   const dockerResources = useMemo(() => evidencedApplications
     .filter((application) => application.evidence?.source === 'docker'), [evidencedApplications]);
   const repairResources = useMemo(() => managedApps.filter((app) => hasRepairDetail(app)), [managedApps]);
-  const tailscaleCheck = state.setup?.checks?.find((check) => check.id === 'tailscale');
+  const tailscaleCheck = setup?.checks?.find((check) => check.id === 'tailscale');
 
-  if (loading) {
+  if (diagnostics.isLoading || doctorQuery.isLoading) {
     return <DiagnosticsLoadingState />;
   }
 
-  const refresh = () => void Promise.all([load(true), appState.refresh()]).catch(() => {});
 
   return (
     <PageShell>
       <ExtensionActionTarget actionId="review-diagnostics" routeId="diagnostics">
         {!summary ? <DiagnosticsErrorState message={error || 'Diagnostics are unavailable.'} onRetry={refresh} /> : (
           <section className="space-y-4">
-            <DiagnosticsHeader error={error} onRefresh={refresh} refreshing={refreshing || logsBusy || appState.isFetching} checkedAt={summary.checkedAt} />
+            <DiagnosticsHeader error={error} onRefresh={refresh} refreshing={refreshing || appState.isFetching} checkedAt={summary.checkedAt} />
             <Tabs defaultValue="health" className="gap-0 rounded-2xl border border-border/50 bg-card">
               <TabsList aria-label="Diagnostics sections" className="mx-5 mt-2 gap-5 border-b border-border/30" variant="line">
                 <TabsTrigger className="h-auto gap-2 px-3 py-3" value="health"><ListChecks aria-hidden="true" />Health checks</TabsTrigger>
@@ -181,18 +132,18 @@ function SupportPage() {
               <TabsContent className="space-y-5 p-5" value="health">
                 <HealthChecksWorkspace conflict={conflict} findings={findings} healthChecks={healthChecks} />
                 <AdvancedSection icon={Server} title="System details">
-                  <SystemDetailsWorkspace dockerResources={dockerResources} onOpenSettings={() => openSettings('advanced')} ownershipResources={ownershipResources} repairResources={repairResources} setup={state.setup} summary={summary} tailscaleCheck={tailscaleCheck?.message || summary.tailscaleStatus || 'Unknown'} />
+                  <SystemDetailsWorkspace dockerResources={dockerResources} onOpenSettings={() => openSettings('advanced')} ownershipResources={ownershipResources} repairResources={repairResources} setup={setup} summary={summary} tailscaleCheck={tailscaleCheck?.message || summary.tailscaleStatus || 'Unknown'} />
                 </AdvancedSection>
               </TabsContent>
               <TabsContent className="space-y-4 p-5" value="report">
-                <SupportReportWorkspace bundle={state.bundle} busy={bundleBusy} onCopy={() => void copyBundle()} onDownload={downloadBundle} onGenerate={() => void generateBundle()} />
+                <SupportReportWorkspace bundle={bundle} busy={bundleBusy} onCopy={() => void copyBundle()} onDownload={downloadBundle} onGenerate={() => void generateBundle()} />
                 <AdvancedSection icon={ShieldCheck} title="What gets redacted?">
                   <p>Redaction reduces sensitive context. Review the report before sharing it.</p>
                   <div className="grid gap-3 md:grid-cols-2">{redactionRules.length ? redactionRules.map(rule => <RedactionRuleCard rule={rule} key={rule.id} />) : <p>Redaction rules are unavailable.</p>}</div>
                 </AdvancedSection>
               </TabsContent>
               <TabsContent className="space-y-4 p-5" value="logs">
-                <TechnicalLogsWorkspace logs={state.logs} busy={logsBusy || refreshing} onRefresh={() => void refreshLogs()} />
+                <TechnicalLogsWorkspace />
               </TabsContent>
             </Tabs>
           </section>
@@ -268,7 +219,23 @@ function SupportReportWorkspace({ bundle, busy, onCopy, onDownload, onGenerate }
   );
 }
 
-function TechnicalLogsWorkspace({ logs, busy, onRefresh }: { logs: SupportLogLine[]; busy: boolean; onRefresh: () => void }) {
+function TechnicalLogsWorkspace() {
+  const query = useQuery({
+    queryKey: ['system', 'support-logs', 160],
+    queryFn: () => SystemAPIClient.supportLogs(160),
+    retry: false,
+    staleTime: 0,
+  });
+  const logs = query.data ?? [];
+  const busy = query.isFetching;
+  async function onRefresh() {
+    const result = await query.refetch();
+    if (result.error) {
+      showActionErrorNotification(result.error, 'Logs could not load');
+    } else {
+      showActionNotification({ ok: true, severity: 'info', title: 'Technical logs loaded', message: 'Recent redacted log lines are available below.' }, 'Technical logs loaded');
+    }
+  }
   return (
     <>
       <div className="flex items-center justify-between gap-4">
@@ -276,7 +243,8 @@ function TechnicalLogsWorkspace({ logs, busy, onRefresh }: { logs: SupportLogLin
         <Button variant="outline" aria-disabled={busy} aria-busy={busy} onClick={busy ? undefined : onRefresh}><RefreshCw aria-hidden="true" className={cn('size-4', busy && 'animate-spin')} />{busy ? 'Loading…' : 'Refresh logs'}</Button>
       </div>
       <div aria-label="Redacted logs" role="region" tabIndex={0} className="max-h-96 min-h-64 overflow-auto rounded-xl border border-border/50 bg-background p-4 font-mono text-xs leading-6">
-        {logs.length ? logs.map((line, index) => <LogLine key={`${line.line}-${index}`} line={line} />) : <p className="text-muted-foreground">{busy ? 'Loading recent events…' : 'No logs were available.'}</p>}
+        {query.error && <p role="alert">Logs could not load. Try Refresh logs again.</p>}
+        {logs.length ? logs.map((line, index) => <LogLine key={`${line.line}-${index}`} line={line} />) : !query.error && <p className="text-muted-foreground">{busy ? 'Loading recent events…' : 'No logs were available.'}</p>}
       </div>
     </>
   );
