@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Check, Settings2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -28,23 +28,27 @@ export function hasAppSpecificSetup(schema: DiscoverSetupSchema, answers: Record
   return appSpecificSetupInputs(schema, answers).length > 0;
 }
 
-export function MarketplaceAppSettingsDialog({
+export function MarketplaceAppSettingsDialog({ open, ...props }: MarketplaceAppSettingsDialogProps) {
+  return (
+    <Dialog onOpenChange={props.onOpenChange} open={open}>
+      <DialogContent className="border-slate-600 bg-slate-800 text-slate-50 shadow-xl shadow-slate-950/25 sm:max-w-lg">
+        <AppSettingsForm key={props.schema.appId} {...props} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// Mount the draft with the dialog content so even the first focus sees the saved answers.
+function AppSettingsForm({
   appName,
   answers,
   issues = [],
   onAnswersChange,
   onOpenChange,
-  open,
   schema,
-}: MarketplaceAppSettingsDialogProps) {
+}: Omit<MarketplaceAppSettingsDialogProps, 'open'>) {
   const [draftAnswers, setDraftAnswers] = useState<Record<string, unknown>>(answers);
-  const inputs = useMemo(() => appSpecificSetupInputs(schema, draftAnswers), [draftAnswers, schema]);
-
-  useEffect(() => {
-    if (open) {
-      setDraftAnswers(answers);
-    }
-  }, [answers, open, schema.appId]);
+  const inputs = appSpecificSetupInputs(schema, draftAnswers);
 
   function updateAnswer(inputId: string, value: unknown) {
     setDraftAnswers((current) => ({ ...current, [inputId]: value }));
@@ -56,40 +60,38 @@ export function MarketplaceAppSettingsDialog({
   }
 
   return (
-    <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="border-slate-600 bg-slate-800 text-slate-50 shadow-xl shadow-slate-950/25 sm:max-w-lg">
-        <DialogHeader>
-          <div className="flex items-center gap-2 text-cyan-200">
-            <Settings2 className="size-4" />
-            <span className="text-xs font-semibold uppercase tracking-wide">App settings</span>
-          </div>
-          <DialogTitle className="text-xl text-white">Configure {appName}</DialogTitle>
-          <DialogDescription className="leading-6 text-slate-300">
-            Autark-OS manages the app name, access, storage, and backups safely. These are the few choices unique to this app.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="grid gap-4">
-          {inputs.map((input) => (
-            <AppSettingField
-              input={input}
-              key={input.id}
-              onChange={(value) => updateAnswer(input.id, value)}
-              problem={issues.find((issue) => issue.fieldId === input.id)}
-              value={draftAnswers[input.id]}
-            />
-          ))}
+    <>
+      <DialogHeader>
+        <div className="flex items-center gap-2 text-cyan-200">
+          <Settings2 className="size-4" />
+          <span className="text-xs font-semibold uppercase tracking-wide">App settings</span>
         </div>
+        <DialogTitle className="text-xl text-white">Configure {appName}</DialogTitle>
+        <DialogDescription className="leading-6 text-slate-300">
+          Autark-OS manages the app name, access, storage, and backups safely. These are the few choices unique to this app.
+        </DialogDescription>
+      </DialogHeader>
 
-        <DialogFooter className="gap-2 sm:gap-2">
-          <ProjectDarkControlButton onClick={() => onOpenChange(false)} type="button">Cancel</ProjectDarkControlButton>
-          <ProjectPrimaryButton onClick={saveSettings} type="button">
-            <Check className="size-4" />
-            Save settings
-          </ProjectPrimaryButton>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      <div className="grid gap-4">
+        {inputs.map((input) => (
+          <AppSettingField
+            input={input}
+            key={input.id}
+            onChange={(value) => updateAnswer(input.id, value)}
+            problem={issues.find((issue) => issue.fieldId === input.id)}
+            value={draftAnswers[input.id]}
+          />
+        ))}
+      </div>
+
+      <DialogFooter className="gap-2 sm:gap-2">
+        <ProjectDarkControlButton onClick={() => onOpenChange(false)} type="button">Cancel</ProjectDarkControlButton>
+        <ProjectPrimaryButton onClick={saveSettings} type="button">
+          <Check className="size-4" />
+          Save settings
+        </ProjectPrimaryButton>
+      </DialogFooter>
+    </>
   );
 }
 

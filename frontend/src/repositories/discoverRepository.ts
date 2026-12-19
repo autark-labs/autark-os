@@ -1,20 +1,15 @@
 import { useCallback } from 'react';
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { BackupAPIClient } from '@/api/BackupAPIClient';
 import { DiscoverAPIClient } from '@/api/DiscoverAPIClient';
 import { SystemAPIClient } from '@/api/SystemAPIClient';
 import type { DiscoverAppView, DiscoverInstallPreview, DiscoverInstallRequestOptions } from '@/types/discover';
 import type { AutarkOsJob } from '@/types/jobs';
-import type { OnboardingState, StorageReport, SystemDoctorStatus } from '@/types/system';
+import type { ApplicationStateRepositoryView } from './applicationStateRepository';
+import { useStorageReportQuery } from './storageRepository';
 import { syncCanonicalAppMutationResult } from './canonicalAppMutationRepository';
 import { invalidateBackupQueries } from './backupRepository';
 import { useSystemDoctorQuery } from './systemRepository';
-
-export type DiscoverReadiness = {
-  doctor: SystemDoctorStatus | null;
-  onboarding: OnboardingState | null;
-  storage: StorageReport | null;
-};
 
 export type DiscoverInstallMutationInput = {
   answers: Record<string, unknown>;
@@ -29,54 +24,47 @@ export const discoverQueryKeys = {
   readiness: ['discover', 'readiness'] as const,
 };
 
-export function useDiscoverAppsQuery(enabled = true) {
-  return useQuery<DiscoverAppView[]>({
-    queryKey: discoverQueryKeys.apps,
-    queryFn: () => DiscoverAPIClient.listApps(),
+export const discoverAppsOptions = queryOptions({
+  queryKey: discoverQueryKeys.apps,
+  queryFn: () => DiscoverAPIClient.listApps(),
+  staleTime: 10_000,
+});
+
+export function useDiscoverAppsQuery({ applications, freshness }: ApplicationStateRepositoryView) {
+  // The catalog and inventory refresh independently. Only the shared snapshot owns actions and status.
+  const select = useCallback((catalog: DiscoverAppView[]) => {
+    const byId = new Map(applications.map(app => [app.id, app]));
+    const views: DiscoverAppView[] = [];
+    for (const view of catalog) {
+      const application = byId.get(view.app.id);
+      if (!application) return null;
+      views.push({ ...view, application });
+    }
+    return views;
+  }, [applications]);
+  const enabled = freshness.hasUsableData;
+  return useQuery({
+    ...discoverAppsOptions,
     enabled,
+    select,
     refetchInterval: 30_000,
-    staleTime: 10_000,
   });
 }
 
-export function useDiscoverReadinessQuery() {
-  const doctorQuery = useSystemDoctorQuery();
-  const readinessQuery = useQuery<Omit<DiscoverReadiness, 'doctor'>>({
+export function useDiscoverReadinessQuery(enabled: boolean) {
+  const { data: doctor, refetch: refetchDoctor } = useSystemDoctorQuery();
+  const { data: storage, refetch: refetchStorage } = useStorageReportQuery(enabled);
+  const { data: onboarding, refetch: refetchOnboarding } = useQuery({
     queryKey: discoverQueryKeys.readiness,
-    queryFn: async () => {
-      const [onboarding, storage] = await Promise.all([
-        SystemAPIClient.onboarding().catch((error) => {
-          console.warn('Unable to load starter app recommendations.', error);
-          return null;
-        }),
-        SystemAPIClient.storage().catch((error) => {
-          console.warn('Unable to load storage readiness.', error);
-          return null;
-        }),
-      ]);
-      return { onboarding, storage };
-    },
-    refetchInterval: 30_000,
+    queryFn: () => SystemAPIClient.onboarding(),
+    enabled,
     staleTime: 30_000,
+    refetchInterval: 30_000,
   });
-  const { refetch: refetchDoctor } = doctorQuery;
-  const { refetch: refetchReadiness } = readinessQuery;
   const refetch = useCallback(async () => {
-    const [readiness] = await Promise.all([refetchReadiness(), refetchDoctor()]);
-    return readiness;
-  }, [refetchReadiness, refetchDoctor]);
-  return {
-    ...readinessQuery,
-    data: {
-      doctor: doctorQuery.data ?? null,
-      onboarding: readinessQuery.data?.onboarding ?? null,
-      storage: readinessQuery.data?.storage ?? null,
-    },
-    error: readinessQuery.error ?? doctorQuery.error,
-    isFetching: readinessQuery.isFetching || doctorQuery.isFetching,
-    isLoading: readinessQuery.isLoading || doctorQuery.isLoading,
-    refetch,
-  };
+    if (enabled) await Promise.all([refetchOnboarding(), refetchStorage(), refetchDoctor()]);
+  }, [enabled, refetchOnboarding, refetchStorage, refetchDoctor]);
+  return { doctor, storage, onboarding, refetch };
 }
 
 export function useDiscoverInstallPreviewQuery(appId: string | null, answers: Record<string, unknown>, enabled = true) {
@@ -84,7 +72,7 @@ export function useDiscoverInstallPreviewQuery(appId: string | null, answers: Re
     queryKey: discoverQueryKeys.preview(appId, answers),
     queryFn: () => DiscoverAPIClient.installPreview(appId || '', answers),
     enabled: Boolean(appId) && enabled,
-    staleTime: 5_000,
+    staleTime: 0,
   });
 }
 

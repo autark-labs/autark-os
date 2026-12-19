@@ -1,4 +1,5 @@
 import type { Page, Route } from 'playwright/test';
+import type { DiscoverAppView } from '../../src/types/discover';
 
 export type FixtureScenario = 'ready' | 'idle' | 'onboarding' | 'loading' | 'empty' | 'error' | 'app-state-stale' | 'app-state-unavailable' | 'auth-unclaimed' | 'auth-claimed';
 
@@ -556,6 +557,12 @@ async function fulfill(route: Route, body: unknown, status = 200, headers: Recor
     contentType: 'application/json',
     body: JSON.stringify(body),
   });
+}
+
+export async function mockCatalogInventory(page: Page, apps: DiscoverAppView[]) {
+  await page.route(url => ['/api/application-state', '/api/application-state/refresh'].includes(url.pathname), route => route.fulfill({
+    json: { ...appState, applications: apps.map(view => view.application) },
+  }));
 }
 
 export async function installMockApi(page: Page, scenario: FixtureScenario = 'ready') {

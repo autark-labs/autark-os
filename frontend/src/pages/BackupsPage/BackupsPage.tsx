@@ -1,5 +1,4 @@
 import axios from 'axios';
-import { JobsAPIClient } from '@/api/JobsAPIClient';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiErrorMessage } from '@/api/httpClient';
@@ -24,7 +23,7 @@ import {
   useRunRoutineBackupMutation,
   useVerifyRestorePointMutation,
 } from '@/repositories/backupRepository';
-import { terminalJob, useAutarkOsJobQuery, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
+import { fetchCurrentJob, terminalJob, useAutarkOsJobQuery, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
 import {
   invalidateApplicationState,
   useApplicationStateRepository,
@@ -219,7 +218,7 @@ function BackupsPage() {
 
   async function reconcileRestore(jobId: string, requestId: number) {
     try {
-      const job = await JobsAPIClient.get(jobId);
+      const job = await fetchCurrentJob(queryClient, jobId);
       if (job.jobId !== jobId || job.type !== 'backup_restore') return;
       acceptJob(job);
       await backupJobsQuery.refetch();

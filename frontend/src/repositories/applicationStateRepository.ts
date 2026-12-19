@@ -33,13 +33,29 @@ export type ApplicationStateRepositoryView = {
   updatedAt: Date | null;
 };
 
+// updatedAt belongs to the inventory. Failed and running refreshes keep the same
+// inventory timestamp, so they must still be allowed to update freshness.
+function olderInventory(client: QueryClient, incoming: ApplicationState) {
+  const current = applicationStateUpdatedAt(client.getQueryData<ApplicationState>(applicationStateQueryKey));
+  const next = applicationStateUpdatedAt(incoming);
+  return current && (!next || next < current);
+}
+
+async function readInventory(client: QueryClient, request: Promise<ApplicationState>) {
+  const snapshot = await request;
+  if (olderInventory(client, snapshot)) {
+    throw new Error('The server returned older app information. Refresh to check again.');
+  }
+  return snapshot;
+}
+
 export function useApplicationStateQuery() {
   const queryClient = useQueryClient();
   return useQuery({
     queryKey: applicationStateQueryKey,
-    queryFn: () => ApplicationStateAPIClient.get({
+    queryFn: () => readInventory(queryClient, ApplicationStateAPIClient.get({
       refresh: !queryClient.getQueryData<ApplicationState>(applicationStateQueryKey),
-    }),
+    })),
     refetchInterval: 10_000,
     staleTime: 10_000,
   });
@@ -70,7 +86,7 @@ export function useApplicationStateRepository(): ApplicationStateRepositoryView 
       await queryClient.cancelQueries({ queryKey: applicationStateQueryKey });
       return queryClient.fetchQuery({
         queryKey: applicationStateQueryKey,
-        queryFn: () => ApplicationStateAPIClient.refresh(),
+        queryFn: () => readInventory(queryClient, ApplicationStateAPIClient.refresh()),
         staleTime: 0,
         retry: false,
       });
@@ -80,17 +96,10 @@ export function useApplicationStateRepository(): ApplicationStateRepositoryView 
   };
 }
 
-export function setApplicationStateCache(queryClient: QueryClient, state?: ApplicationState | null) {
-  if (state) {
-    queryClient.setQueryData(applicationStateQueryKey, state);
-  }
-}
-
 export function setApplicationStateFromActionResultCache(queryClient: QueryClient, result?: { applicationState?: ApplicationState | null } | null) {
-  if (!result?.applicationState) {
-    return false;
-  }
-  setApplicationStateCache(queryClient, result.applicationState);
+  const state = result?.applicationState;
+  if (!state || olderInventory(queryClient, state)) return false;
+  queryClient.setQueryData(applicationStateQueryKey, state);
   return true;
 }
 

@@ -1,14 +1,18 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { invalidateApplicationState } from '@/repositories/applicationStateRepository';
+import { invalidateDiscoverQueries } from '@/repositories/discoverRepository';
+import { invalidateStorageQueries } from '@/repositories/storageRepository';
 import { useEffect, useState } from 'react';
 import { latestActiveJob, terminalJob, useAutarkOsJobQuery, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
 import type { AutarkOsJob } from '@/types/jobs';
 
 type DiscoverJobTrackingOptions = {
   onInstallSubjectRecovered: (appId: string) => void;
-  refreshDiscover: () => Promise<unknown>;
 };
 
 /** Keep identities locally; the shared job cache owns progress and terminal results. */
-export function useDiscoverJobTracking({ onInstallSubjectRecovered, refreshDiscover }: DiscoverJobTrackingOptions) {
+export function useDiscoverJobTracking({ onInstallSubjectRecovered }: DiscoverJobTrackingOptions) {
+  const queryClient = useQueryClient();
   const [installJobId, setInstallJobId] = useState<string | null>(null);
   const [backupJobId, setBackupJobId] = useState<string | null>(null);
   const jobsQuery = useAutarkOsJobsQuery();
@@ -35,8 +39,11 @@ export function useDiscoverJobTracking({ onInstallSubjectRecovered, refreshDisco
   const completedInstallId = installJob && terminalJob(installJob) ? installJob.jobId : null;
   const completedBackupId = backupJob && terminalJob(backupJob) ? backupJob.jobId : null;
   useEffect(() => {
-    if (completedInstallId || completedBackupId) void refreshDiscover();
-  }, [completedInstallId, completedBackupId, refreshDiscover]);
+    if (!completedInstallId && !completedBackupId) return;
+    void invalidateApplicationState(queryClient);
+    void invalidateDiscoverQueries(queryClient);
+    void invalidateStorageQueries(queryClient);
+  }, [completedInstallId, completedBackupId, queryClient]);
 
   return {
     progressError: installJobQuery.error || backupJobQuery.error || jobsQuery.error,

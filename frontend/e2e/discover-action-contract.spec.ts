@@ -1,11 +1,12 @@
 import { expect, test, type Page } from 'playwright/test';
 import type { DiscoverAppView, DiscoverInstallPreview } from '../src/types/discover';
-import { installMockApi } from './support/mockApi';
+import { installMockApi, mockCatalogInventory } from './support/mockApi';
 
 async function discoverFixture(page: Page) {
   await installMockApi(page, 'idle');
   await page.goto('/home');
   const apps: DiscoverAppView[] = await page.evaluate(async () => (await fetch('/api/discover/apps')).json());
+  await mockCatalogInventory(page, apps);
   await page.route('**/api/discover/apps', (route) => route.fulfill({ json: apps }));
   return apps;
 }
@@ -39,7 +40,7 @@ for (const width of [1024, 1440]) {
     await page.getByRole('button', { name: 'Review install', exact: true }).click();
     const wizard = page.getByRole('dialog', { name: 'Install Immich', exact: true });
     await expect(wizard).toBeVisible();
-    await expect.poll(() => previewRequests).toBeGreaterThan(0);
+    await expect.poll(() => previewRequests).toBe(1);
     await expect(wizard.getByRole('checkbox', { name: 'Confirm install plan' })).toBeDisabled();
     await expect(wizard.getByRole('button', { name: 'Install app', exact: true })).toBeDisabled();
     await expect(wizard).toContainText('Checking installation');
@@ -107,10 +108,22 @@ for (const width of [1024, 1440]) {
     const confirmation = wizard.getByRole('checkbox', { name: 'Confirm install plan' });
     await expect(wizard).toContainText('Create Original library');
     await confirmation.check();
+    let savedName = 'Original library';
     for (const name of ['', 'Slow library', 'Final library']) {
+      await page.evaluate(() => {
+        document.addEventListener('focusin', function capture(event) {
+          if (event.target instanceof HTMLInputElement && event.target.id === 'discover-app-setting-displayName') {
+            event.target.dataset.valueOnFocus = event.target.value;
+            document.removeEventListener('focusin', capture);
+          }
+        }, true);
+      });
       await wizard.getByRole('button', { name: 'Review', exact: true }).click();
       const settings = page.getByRole('dialog', { name: 'Configure Immich', exact: true });
-      await settings.getByRole('textbox', { name: 'App name', exact: true }).fill(name);
+      const input = settings.getByRole('textbox', { name: 'App name', exact: true });
+      await expect(input).toHaveAttribute('data-value-on-focus', savedName);
+      await input.fill(name);
+      savedName = name;
       await settings.getByRole('button', { name: 'Save settings', exact: true }).click();
       await page.getByRole('button', { name: 'Review install', exact: true }).click();
       await expect(confirmation).not.toBeChecked();
@@ -398,4 +411,46 @@ test('a pending install request stays associated with its app when the wizard is
   release();
   await expect(rail.getByRole('button', { name: 'Review install', exact: true })).toBeEnabled();
   expect(requests).toBe(1);
+});
+
+test('an inventory refresh revokes an open install review even if the catalog still offers installation', async ({ page }) => {
+  await page.clock.install();
+  await page.setViewportSize({ width: 1440, height: 960 });
+  const apps = await discoverFixture(page);
+  const app = apps.find(view => view.app.id === 'immich')!;
+  const original = app.application;
+  app.application = {
+    ...original, relationship: 'available', relationshipLabel: 'Available',
+    primaryAction: { id: 'review_setup', label: 'Review install', kind: 'install', href: null, method: null, disabled: false, reason: '' },
+  };
+  const catalog = structuredClone(apps);
+  await page.route('**/api/discover/apps', route => route.fulfill({ json: catalog }));
+  let installs = 0;
+  await page.route('**/api/discover/apps/immich/install', route => {
+    installs++;
+    return route.fulfill({ status: 409, json: {} });
+  });
+  await page.goto('/discover?detail=immich');
+  await page.getByRole('button', { name: 'Review install', exact: true }).click();
+  const wizard = page.getByRole('dialog', { name: 'Install Immich', exact: true });
+  await wizard.getByRole('checkbox').check();
+  await expect(wizard.getByRole('button', { name: 'Install app', exact: true })).toBeEnabled();
+  app.application = original;
+  await page.clock.fastForward(11_000);
+  await expect(wizard).toBeHidden();
+  await expect(page.getByRole('link', { name: 'Recover app' }).first()).toBeVisible();
+  expect(installs).toBe(0);
+});
+
+test('incomplete inventory cannot expose stale catalog actions and Retry recovers', async ({ page }) => {
+  const apps = await discoverFixture(page);
+  const catalog = structuredClone(apps);
+  await page.route('**/api/discover/apps', route => route.fulfill({ json: catalog }));
+  const missing = apps.pop()!;
+  await page.goto('/discover?detail=immich');
+  await expect(page.getByRole('alert')).toContainText('App information is incomplete');
+  await expect(page.getByRole('link', { name: 'Recover app' })).toHaveCount(0);
+  apps.push(missing);
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Recover app' }).first()).toBeVisible();
 });

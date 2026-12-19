@@ -1,6 +1,6 @@
 import betaScope from '@beta-scope';
 import { BackupReviewDialog } from '@/components/autark-os/BackupReviewDialog';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Info, Sparkles } from 'lucide-react';
 import { PageShell } from '@/components/layout/PageShell';
@@ -89,8 +89,7 @@ function MarketplacePage() {
   const [backupAppId, setBackupAppId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [installReviewOpen, setInstallReviewOpen] = useState(false);
-  const [duplicateAcknowledgedAppId, setDuplicateAcknowledgedAppId] = useState<string | null>(null);
+  const [installReview, setInstallReview] = useState<{ appId: string; secondCopy: boolean } | null>(null);
   const [startHereDismissed, setStartHereDismissed] = useState(() => readStartHereDismissed());
   const detailTriggerRef = useRef<HTMLElement | null>(null);
   const catalogScrollPositionRef = useRef(0);
@@ -98,16 +97,13 @@ function MarketplacePage() {
   const recoveryAppId = searchParams.get('app');
   const explicitDetailAppId = marketplaceDetailId(searchParams);
   const detailAppId = explicitDetailAppId ?? recoveryAppId;
-  const appsQuery = useDiscoverAppsQuery(applicationState.freshness.hasUsableData);
-  const readinessQuery = useDiscoverReadinessQuery();
+  const appsQuery = useDiscoverAppsQuery(applicationState);
+  const showStarterGuidance = catalogScope === 'starter' && !searchQuery.trim() && statusFilter === 'all';
+  const { doctor, storage, onboarding, refetch: refetchReadiness } = useDiscoverReadinessQuery(showStarterGuidance);
   const installMutation = useDiscoverInstallMutation();
   const backupMutation = useDiscoverBackupMutation();
   const { refetch: refetchApps } = appsQuery;
-  const { refetch: refetchReadiness } = readinessQuery;
   const apps = useMemo<DiscoverAppView[]>(() => appsQuery.data ?? [], [appsQuery.data]);
-  const onboarding = readinessQuery.data?.onboarding ?? null;
-  const doctor = readinessQuery.data?.doctor ?? null;
-  const storage = readinessQuery.data?.storage ?? null;
   const lastRefreshAt = appsQuery.dataUpdatedAt > 0 ? new Date(appsQuery.dataUpdatedAt) : null;
   const installedById = useMemo(() => new Map(apps
     .filter((view) => view.application.relationship === 'managed' && view.application.runtime)
@@ -136,19 +132,25 @@ function MarketplacePage() {
   const detailView = useMemo(() => detailAppId ? apps.find((view) => view.application.id === detailAppId) ?? null : null, [apps, detailAppId]);
   const selectedView = useMemo(() => detailView ?? visibleApps.find((view) => view.application.id === selectedAppId) ?? visibleApps[0], [detailView, selectedAppId, visibleApps]);
   const selectedApp = selectedView?.app;
-  const previewEnabled = Boolean(selectedApp?.id && setupAnswersAppId === selectedApp.id);
+  const selectedApplication = selectedView?.application;
+  const installReviewOpen = Boolean(installReview && selectedApplication?.id === installReview.appId && (
+    installReview.secondCopy
+      ? selectedApplication.availableActions.some(action => action.id === 'install_copy' && !action.disabled)
+      : selectedApplication.relationship === 'available' && !selectedApplication.primaryAction.disabled
+  ));
+  const previewEnabled = installReviewOpen && setupAnswersAppId === selectedApp?.id && applicationState.freshness.isCurrent;
   const installPreviewQuery = useDiscoverInstallPreviewQuery(selectedApp?.id ?? null, setupAnswers, previewEnabled);
   const installPreview = previewEnabled && installPreviewQuery.isSuccess && !installPreviewQuery.isFetching ? installPreviewQuery.data : null;
   const previewError = installPreviewQuery.isError && !installPreviewQuery.isFetching ? apiErrorMessage(installPreviewQuery.error) : '';
 
-  const discoverError = (appsQuery.error ? apiErrorMessage(appsQuery.error) : '');
+  const discoverError = appsQuery.data === null
+    ? 'App information is incomplete. Refresh the catalog to try again.'
+    : appsQuery.error ? apiErrorMessage(appsQuery.error) : '';
 
-  const refreshDiscover = useCallback(async () => {
-    await Promise.all([
-      refetchApps(),
-      refetchReadiness(),
-    ]);
-  }, [refetchApps, refetchReadiness]);
+  function refreshDiscover() {
+    return Promise.all([applicationState.refresh(), refetchApps(), refetchReadiness()]);
+  }
+
   const {
     progressError,
     retryProgress,
@@ -158,7 +160,6 @@ function MarketplacePage() {
     setInstallJob,
   } = useDiscoverJobTracking({
     onInstallSubjectRecovered: setSelectedAppId,
-    refreshDiscover,
   });
 
   useEffect(() => {
@@ -192,9 +193,8 @@ function MarketplacePage() {
   }, [detailAppId]);
 
   useEffect(() => {
-    setDuplicateAcknowledgedAppId(null);
-    setInstallReviewOpen(false);
-  }, [selectedApp?.id]);
+    if (!installReviewOpen) setInstallReview(null);
+  }, [installReviewOpen]);
 
   useEffect(() => {
     if (!selectedView || setupAnswersAppId === selectedView.application.id) {
@@ -226,7 +226,7 @@ function MarketplacePage() {
         appId,
         answers: setupAnswers,
         options: {
-          duplicateAcknowledged: duplicateAcknowledgedAppId === appId,
+          duplicateAcknowledged: installReview?.secondCopy === true,
         },
       });
       setInstallJob(job);
@@ -261,28 +261,16 @@ function MarketplacePage() {
       ? `${apps.find(view => view.application.id === activeInstallAppId)?.application.name || activeInstallAppId} is installing. Finish that install before starting another app.`
       : '';
   const starterRecommendations = useMemo(
-    () => apps.length ? starterAppsForMarketplace(apps.map((view) => view.app), onboarding?.recommendedApps ?? [], installedById, doctor, storage) as StarterRecommendation[] : [],
-    [apps, doctor, installedById, onboarding?.recommendedApps, storage],
+    () => showStarterGuidance && apps.length ? starterAppsForMarketplace(apps.map((view) => view.app), onboarding?.recommendedApps ?? [], installedById, doctor ?? null, storage ?? null) as StarterRecommendation[] : [],
+    [apps, doctor, installedById, onboarding?.recommendedApps, showStarterGuidance, storage],
   );
   const showStartHere = shouldShowStartHereSection(starterRecommendations, startHereDismissed);
   const starterRecommendation = useMemo(
     () => starterRecommendations.find((recommendation) => !recommendation.installed) ?? null,
     [starterRecommendations],
   );
-  const starterGuidanceVisible = Boolean(
-    catalogScope === 'starter'
-    && !searchQuery.trim()
-    && statusFilter === 'all'
-    && showStartHere
-    && starterRecommendation,
-  );
-  const canRestoreStarterGuidance = Boolean(
-    catalogScope === 'starter'
-    && !searchQuery.trim()
-    && statusFilter === 'all'
-    && startHereDismissed
-    && starterRecommendation,
-  );
+  const starterGuidanceVisible = Boolean(showStartHere && starterRecommendation);
+  const canRestoreStarterGuidance = Boolean(startHereDismissed && starterRecommendation);
 
   function openAppDetails(appId: string) {
     detailTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -306,11 +294,11 @@ function MarketplacePage() {
   }
 
   function openInstallReview() {
-    if (!selectedView || selectedView.application.relationship === 'managed') {
-      return;
-    }
-    setInstallReviewOpen(true);
-    void installPreviewQuery.refetch();
+    if (selectedApp) setInstallReview({ appId: selectedApp.id, secondCopy: false });
+  }
+
+  function reviewSecondCopy() {
+    if (selectedApp) setInstallReview({ appId: selectedApp.id, secondCopy: true });
   }
 
   function changeSetupAnswers(nextAnswers: Record<string, unknown>) {
@@ -335,7 +323,7 @@ function MarketplacePage() {
     return (
       discoverError || applicationState.freshness.phase === 'unavailable' ? (
         <PageShell>
-          <DiscoverErrorState message={discoverError || 'Current app information is unavailable. Refresh it before installing apps.'} onRetry={() => void Promise.all([applicationState.refresh(), refreshDiscover()]).catch(() => {})} title="Discover catalog could not load" />
+          <DiscoverErrorState message={discoverError || 'Current app information is unavailable. Refresh it before installing apps.'} onRetry={() => void refreshDiscover().catch(() => {})} title="Discover catalog could not load" />
         </PageShell>
       ) : (
         <DiscoverLoadingState />
@@ -352,7 +340,7 @@ function MarketplacePage() {
       <DiscoverGuidedHeader
         error={discoverError || (progressError ? 'Job progress could not refresh. This does not mean the operation failed.' : '')}
         lastRefreshAt={lastRefreshAt}
-        onRefresh={() => void Promise.all([applicationState.refresh(), refreshDiscover(), retryProgress()]).catch(() => {})}
+        onRefresh={() => void Promise.all([refreshDiscover(), retryProgress()]).catch(() => {})}
         refreshing={appsQuery.isFetching}
       />
 
@@ -415,10 +403,7 @@ function MarketplacePage() {
             installing={selectedAppInstalling}
             onConfigureSettings={() => setSettingsOpen(true)}
             onDetailsOpenChange={(open) => open ? openAppDetails(selectedView.application.id) : closeAppDetails()}
-            onInstallSecondCopy={() => {
-              setDuplicateAcknowledgedAppId(selectedView.application.id);
-              openInstallReview();
-            }}
+            onInstallSecondCopy={reviewSecondCopy}
             onReviewInstall={openInstallReview}
           />
         )}
@@ -429,7 +414,7 @@ function MarketplacePage() {
         <MarketplaceAppSettingsDialog
           appName={selectedView.application.name}
           answers={setupAnswers}
-          issues={installPreview?.blockingIssues}
+          issues={installPreviewQuery.data?.blockingIssues}
           onAnswersChange={changeSetupAnswers}
           onOpenChange={setSettingsOpen}
           open={settingsOpen}
@@ -444,24 +429,19 @@ function MarketplacePage() {
           backupJob={backupJob?.subjectId === detailView.application.id ? backupJob : null}
           installJob={installJob?.subjectId === detailView.application.id ? installJob : null}
           installLocked={selectedAppInstallLocked}
-          installPreview={installPreview}
-          previewError={previewError}
           installStatusMessage={installStatusMessage}
           installing={selectedAppInstalling}
           installedApp={detailView.application.relationship === 'managed' ? detailView.application : null}
           onBack={closeAppDetails}
           onCreateBackup={async (appId) => setBackupAppId(appId)}
-          onDuplicateInstallAcknowledged={() => setDuplicateAcknowledgedAppId(detailView.application.id)}
-          onInstall={() => installApp(detailView.application.id)}
+          onInstallSecondCopy={reviewSecondCopy}
+          onReviewInstall={openInstallReview}
           onOpenSettings={() => setSettingsOpen(true)}
-          onRequestPlan={() => { void installPreviewQuery.refetch(); }}
           hasAppSettings={selectedAppHasSettings}
-          setupAnswers={setupAnswers}
-          setupSchema={detailView.setupSchema}
         />
       )}
 
-      {selectedView && wideRailLayout && selectedView.application.relationship !== 'managed' && (
+      {selectedView && selectedView.application.relationship !== 'managed' && (
         <InstallWizard
           app={selectedView.app}
           hasAppSettings={selectedAppHasSettings}
@@ -472,7 +452,7 @@ function MarketplacePage() {
           installStatusMessage={installStatusMessage}
           installing={selectedAppInstalling}
           onInstall={() => installApp(selectedView.application.id)}
-          onOpenChange={setInstallReviewOpen}
+          onOpenChange={open => { if (!open) setInstallReview(null); }}
           onOpenSettings={() => setSettingsOpen(true)}
           open={installReviewOpen}
           setupAnswers={setupAnswers}

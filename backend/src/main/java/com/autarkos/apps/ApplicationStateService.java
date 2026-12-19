@@ -177,9 +177,14 @@ public class ApplicationStateService {
         List<AppRuntimeView> runtime = runtimeAppViews.apply(inventory).stream()
                 .sorted(Comparator.comparing(this::managedSortName).thenComparing(AppRuntimeView::appId))
                 .toList();
+        List<AutarkOsJob> recentJobs = jobs.get();
+        List<AutarkOsJob> lifecycleJobs = recentJobs.stream()
+                .filter(this::isLifecycleOperationJob)
+                .sorted(Comparator.comparing(AutarkOsJob::updatedAt).reversed())
+                .toList();
         Map<String, AppOperationView> operations = runtime.stream().collect(java.util.stream.Collectors.toMap(
-                AppRuntimeView::appId, this::operationFor));
-        jobs.get().stream()
+                AppRuntimeView::appId, app -> operationFor(app, lifecycleJobs)));
+        recentJobs.stream()
                 .filter(job -> AutarkOsStates.JobType.INSTALL_APP.equals(job.type()))
                 .filter(job -> AutarkOsStates.JobStatus.QUEUED.equals(job.status()) || AutarkOsStates.JobStatus.RUNNING.equals(job.status()))
                 .forEach(job -> operations.put(job.subjectId(), AppOperationView.running(
@@ -198,8 +203,8 @@ public class ApplicationStateService {
                 completedAt.plus(SNAPSHOT_REFRESH_INTERVAL));
     }
 
-    private AppOperationView operationFor(AppRuntimeView app) {
-        List<AutarkOsJob> matchingJobs = lifecycleOperationJobs().stream()
+    private AppOperationView operationFor(AppRuntimeView app, List<AutarkOsJob> lifecycleJobs) {
+        List<AutarkOsJob> matchingJobs = lifecycleJobs.stream()
                 .filter(candidate -> jobTargetsApp(candidate, app.appId()))
                 .toList();
         AutarkOsJob job = matchingJobs.stream().filter(candidate ->
@@ -213,13 +218,6 @@ public class ApplicationStateService {
                                         && later.updatedAt().isAfter(candidate.updatedAt())))
                         .findFirst().orElse(null));
         return operationState(job, app);
-    }
-
-    private List<AutarkOsJob> lifecycleOperationJobs() {
-        return jobs.get().stream()
-                .filter(this::isLifecycleOperationJob)
-                .sorted(Comparator.comparing(AutarkOsJob::updatedAt).reversed())
-                .toList();
     }
 
     private boolean isLifecycleOperationJob(AutarkOsJob job) {

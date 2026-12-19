@@ -4,6 +4,7 @@ import { ExternalLink, MoreVertical } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Card } from '@/components/ui/card';
+import { launcherBadgeClass, launcherCardClass } from '@/components/primitives/SemanticVariants';
 import { cn } from '@/lib/utils';
 import { AppArtwork } from '@/components/autark-os/AppArtwork';
 import { AppCardName } from '@/components/autark-os/AppCardName';
@@ -32,8 +33,8 @@ export function ApplicationCard({
   return (
     <Card
       className={cn(
-        'group/app-card relative h-56 w-48 overflow-hidden rounded-xl border border-sky-200/20 bg-app-card-harbor !gap-0 !py-0 text-slate-50 shadow-lg shadow-slate-950/20 ring-0 transition duration-200',
-        'cursor-pointer hover:-translate-y-0.5 hover:border-cyan-200/50 hover:bg-app-card-harbor-hover hover:shadow-xl hover:shadow-cyan-950/30',
+        launcherCardClass,
+        'h-56 w-48 cursor-pointer !gap-0 !py-0 ring-0',
         selected && 'z-10 border-cyan-100/85 shadow-xl shadow-cyan-200/20 ring-1 ring-cyan-100/55',
       )}
       size="sm"
@@ -49,13 +50,13 @@ export function ApplicationCard({
 
       <div className="pointer-events-none relative z-10 flex h-full flex-col">
         <AppArtwork
-          className="h-36 shrink-0 border-b border-sky-200/20 transition duration-300 group-hover/app-card:scale-[1.02]"
+          className="h-36 shrink-0 border-b border-sky-200/20"
           iconUrl={item.iconUrl}
           index={item.id.length}
           name={item.name}
           overlay={(
             <>
-              <span className="absolute left-2 top-2 z-20 rounded-full border border-slate-950/35 bg-slate-950/55 px-1.5 py-0.5 text-[0.65rem] font-medium text-slate-100 backdrop-blur-sm">
+              <span className={launcherBadgeClass}>
                 {labelForRelationship(item.relationship)}
               </span>
               <DropdownMenu>

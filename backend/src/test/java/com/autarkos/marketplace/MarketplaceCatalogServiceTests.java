@@ -2,10 +2,14 @@ package com.autarkos.marketplace;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
+import com.autarkos.host.HostDockerContainerDiscovery;
 import com.autarkos.discover.DiscoverController;
 import com.autarkos.discover.DiscoverInstallModels;
 import com.autarkos.discover.DiscoverSetupModels;
@@ -31,6 +35,19 @@ class MarketplaceCatalogServiceTests {
 
     @Autowired
     ApplicationStateService applicationStateService;
+
+    @MockitoBean
+    HostDockerContainerDiscovery docker;
+
+    @Test
+    void lookupsReuseValidatedPackagedManifests() {
+        var catalog = catalogService.findAll();
+        assertThat(catalogService.findAll()).isSameAs(catalog);
+        for (var manifest : catalog) {
+            assertThat(catalogService.findById(manifest.id()).orElseThrow()).isSameAs(manifest);
+        }
+        assertThat(catalogService.findById("unknown-app")).isEmpty();
+    }
 
     @Test
     void loadsCatalogAppsFromManifests() {
@@ -69,7 +86,9 @@ class MarketplaceCatalogServiceTests {
 
     @Test
     void exposesCatalogAndInstallPreviewThroughDiscoverController() {
-        applicationStateService.refreshNow();
+        org.mockito.Mockito.when(docker.observeContainers())
+                .thenReturn(new HostDockerContainerDiscovery.DockerInventory(true, List.of(), ""));
+        applicationStateService.refreshNowExclusively();
         assertThat(discoverController.apps()).extracting(view -> view.application().id())
                 .containsExactlyInAnyOrderElementsOf(com.autarkos.system.BetaScope.CURRENT.apps().stream()
                         .map(com.autarkos.system.BetaScope.App::id).toList());

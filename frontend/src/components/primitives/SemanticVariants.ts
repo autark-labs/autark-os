@@ -1,5 +1,14 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 
+// Keep launcher hover paint local. Backdrop blur and animated shadows stall Firefox on Pi.
+export const launcherCardClass = [
+  'group/app-card relative overflow-hidden rounded-xl border border-sky-200/20 bg-app-card-harbor text-slate-50',
+  'shadow-lg shadow-slate-950/20 hover:border-cyan-200/50 hover:bg-app-card-harbor-hover',
+].join(' ');
+
+export const launcherBadgeClass =
+  'absolute left-2 top-2 z-20 rounded-full border border-slate-950/35 bg-slate-950/65 px-1.5 py-0.5 text-[0.65rem] font-medium text-slate-100';
+
 export const semanticStatusVariants = cva(
   'border',
   {

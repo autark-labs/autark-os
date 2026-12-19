@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { NetworkAPIClient } from '@/api/NetworkAPIClient';
 import type { NetworkDiagnosticsReport, PrivateAccessReconciliationReport, SystemSetupStatus, TailscaleConnectGuide, TailscaleDevice, TailscaleStatus } from '@/types/network';
 
@@ -42,37 +42,57 @@ export type AccessNetworkRepositoryView = {
   updatedAt: Date | null;
 };
 
+const tailscaleStatusOptions = queryOptions({
+  queryKey: networkQueryKeys.tailscaleStatus,
+  queryFn: () => NetworkAPIClient.tailscaleStatus(),
+  ...liveNetworkQueryOptions,
+});
+const tailscaleDevicesOptions = queryOptions({
+  queryKey: networkQueryKeys.tailscaleDevices,
+  queryFn: () => NetworkAPIClient.tailscaleDevices(),
+  ...liveNetworkQueryOptions,
+});
+const diagnosticsOptions = queryOptions({
+  queryKey: networkQueryKeys.diagnostics,
+  queryFn: () => NetworkAPIClient.diagnostics(),
+  ...liveNetworkQueryOptions,
+});
+const connectGuideOptions = queryOptions({
+  queryKey: networkQueryKeys.connectGuide,
+  queryFn: () => NetworkAPIClient.connectGuide(),
+  ...setupNetworkQueryOptions,
+});
+const setupStatusOptions = queryOptions({
+  queryKey: networkQueryKeys.setupStatus,
+  queryFn: () => NetworkAPIClient.setupStatus(),
+  ...setupNetworkQueryOptions,
+});
+const privateAccessReconciliationOptions = queryOptions({
+  queryKey: privateAccessReconciliationQueryKey,
+  queryFn: () => NetworkAPIClient.privateAccessReconciliation(),
+  ...liveNetworkQueryOptions,
+});
+
+export function prefetchAccess(client: QueryClient) {
+  void client.prefetchQuery(tailscaleStatusOptions);
+  void client.prefetchQuery(tailscaleDevicesOptions);
+  void client.prefetchQuery(diagnosticsOptions);
+  void client.prefetchQuery(connectGuideOptions);
+  void client.prefetchQuery(setupStatusOptions);
+  void client.prefetchQuery(privateAccessReconciliationOptions);
+}
+
 export function useTailscaleStatusQuery() {
-  return useQuery({
-    queryKey: networkQueryKeys.tailscaleStatus,
-    queryFn: () => NetworkAPIClient.tailscaleStatus(),
-    ...liveNetworkQueryOptions,
-  });
+  return useQuery(tailscaleStatusOptions);
 }
 
 export function useAccessNetworkRepository(): AccessNetworkRepositoryView {
   const queryClient = useQueryClient();
   const tailscaleQuery = useTailscaleStatusQuery();
-  const devicesQuery = useQuery({
-    queryKey: networkQueryKeys.tailscaleDevices,
-    queryFn: () => NetworkAPIClient.tailscaleDevices(),
-    ...liveNetworkQueryOptions,
-  });
-  const diagnosticsQuery = useQuery({
-    queryKey: networkQueryKeys.diagnostics,
-    queryFn: () => NetworkAPIClient.diagnostics(),
-    ...liveNetworkQueryOptions,
-  });
-  const guideQuery = useQuery({
-    queryKey: networkQueryKeys.connectGuide,
-    queryFn: () => NetworkAPIClient.connectGuide(),
-    ...setupNetworkQueryOptions,
-  });
-  const setupQuery = useQuery({
-    queryKey: networkQueryKeys.setupStatus,
-    queryFn: () => NetworkAPIClient.setupStatus(),
-    ...setupNetworkQueryOptions,
-  });
+  const devicesQuery = useQuery(tailscaleDevicesOptions);
+  const diagnosticsQuery = useQuery(diagnosticsOptions);
+  const guideQuery = useQuery(connectGuideOptions);
+  const setupQuery = useQuery(setupStatusOptions);
   const reconciliationQuery = usePrivateAccessReconciliationQuery();
   const queries = [tailscaleQuery, devicesQuery, diagnosticsQuery, guideQuery, setupQuery, reconciliationQuery];
 
@@ -96,11 +116,7 @@ export function useAccessNetworkRepository(): AccessNetworkRepositoryView {
 }
 
 export function usePrivateAccessReconciliationQuery() {
-  return useQuery({
-    queryKey: privateAccessReconciliationQueryKey,
-    queryFn: () => NetworkAPIClient.privateAccessReconciliation(),
-    ...liveNetworkQueryOptions,
-  });
+  return useQuery(privateAccessReconciliationOptions);
 }
 
 export function invalidateNetworkQueries(queryClient: QueryClient) {

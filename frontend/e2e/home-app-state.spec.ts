@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from 'playwright/test';
+import type { DiscoverAppView } from '../src/types/discover';
 import type { ApplicationState } from '../src/types/applicationState';
 import { expectNoHorizontalOverflow, installMockApi } from './support/mockApi';
 
@@ -115,7 +116,6 @@ test('canonical Open agrees across Home, app grid/list/management/guide, and Dis
   const snapshot: ApplicationState = await page.evaluate(async () => (await fetch('/api/application-state')).json());
   const app = snapshot.applications.find((item) => item.relationship === 'managed')!;
   const discover = await page.evaluate(async () => (await fetch('/api/discover/apps')).json());
-  snapshot.applications = [app];
   app.name = app.runtime!.appName = 'Vaultwarden';
   app.runtime!.accessUrl = 'http://raw.example:8080';
   discover.find((view) => view.application.id === app.id).application = app;
@@ -196,4 +196,63 @@ test('app menu explains disabled mutations and dispatches enabled lifecycle acti
   await page.getByRole('menuitem', { name: 'Restart', exact: true }).click();
   await expect(page.locator('[data-sonner-toast]')).toContainText('Docker is unavailable.');
   await expect(page).toHaveURL(/\/apps$/);
+});
+
+test('Discover uses the same ownership and Open actions as Home even when catalog data lags', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.goto('/home');
+  const snapshot: ApplicationState = await page.evaluate(async () => (await fetch('/api/application-state')).json());
+  const managed = snapshot.applications.find(app => app.relationship === 'managed')!;
+  const foreign = snapshot.applications.find(app => app.relationship === 'recovery_required')!;
+  const catalog: DiscoverAppView[] = await page.evaluate(async () => (await fetch('/api/discover/apps')).json());
+  for (const view of catalog) {
+    const outdated = view.app.id === managed.id ? foreign : managed;
+    view.application = { ...outdated, id: view.app.id, name: view.app.name };
+  }
+  await page.route('**/api/discover/apps', route => route.fulfill({ json: catalog }));
+  const previews: string[] = [];
+  page.on('request', request => {
+    if (request.url().endsWith('/install-preview')) previews.push(request.url());
+  });
+  await page.goto('/discover');
+  await page.getByRole('combobox', { name: 'Catalog' }).click();
+  await page.getByRole('option', { name: 'All apps' }).click();
+  const card = page.getByRole('article').filter({ has: page.getByRole('button', { name: 'Select Immich' }) });
+  await expect(card).toContainText(foreign.relationshipLabel);
+  await expect(card.getByRole('link', { name: /Open/ })).toHaveCount(0);
+  await page.getByRole('button', { name: /^Select Vaultwarden/ }).click();
+  const selected = page.getByRole('button', { name: /^Select Vaultwarden/ });
+  await expect(selected).toHaveAttribute('aria-pressed', 'true');
+  await card.hover();
+  await expect(selected).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('Selected Discover app', { exact: true })).toContainText('Vaultwarden');
+  await card.getByRole('button', { name: 'Select Immich' }).click();
+  await expect(page.getByLabel('Selected Discover app', { exact: true })).toContainText('Immich');
+  expect(previews).toEqual([]);
+});
+
+test('launcher cards keep selection, geometry and focus while hovering without backdrop filters', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  await page.setViewportSize({ width: 1440, height: 960 });
+  for (const route of ['/home', '/apps', '/discover']) {
+    await page.goto(route);
+    if (route === '/discover') {
+      await page.getByRole('combobox', { name: 'Catalog' }).click();
+      await page.getByRole('option', { name: 'All apps' }).click();
+    }
+    const card = page.locator('[class~="group/app-card"]').filter({ hasText: 'Vaultwarden' }).first();
+    await expect(card).toBeVisible();
+    const trigger = card.locator(':scope > :is(a,button)').first();
+    await trigger.focus();
+    const initial = await card.boundingBox();
+    await card.hover();
+    await expect(trigger).toBeFocused();
+    await expect(card).toHaveCSS('translate', 'none');
+    await expect(card).toHaveCSS('transition-duration', '0s');
+    expect(await card.boundingBox()).toEqual(initial);
+    expect(await card.evaluate(element => [...element.querySelectorAll('*')].some(child =>
+      getComputedStyle(child).backdropFilter !== 'none'))).toBe(false);
+    await expect(card.getByRole('button', { name: /^Copy Vaultwarden/ })).toHaveCSS('opacity', '1');
+  }
 });

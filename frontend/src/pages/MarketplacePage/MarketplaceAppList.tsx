@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
+import { launcherBadgeClass, launcherCardClass } from '@/components/primitives/SemanticVariants';
 import { cn } from '@/lib/utils';
 import type { DiscoverAppView } from '@/types/discover';
 import { marketplaceStatusOptions, sortOptions, type MarketplaceStatusFilter } from './extensions/MarketplacePage.constants';
@@ -168,8 +169,8 @@ function DenseLauncherCard({ app, installing, onSelect, selected }: { app: Disco
   return (
     <article
       className={cn(
-        'group/app-card relative h-56 overflow-hidden rounded-xl border border-sky-200/20 bg-app-card-harbor text-slate-50 shadow-lg shadow-slate-950/20 transition duration-200',
-        'hover:-translate-y-0.5 hover:border-cyan-200/50 hover:bg-app-card-harbor-hover hover:shadow-xl hover:shadow-cyan-950/30',
+        launcherCardClass,
+        'h-56',
         launcherCardAttentionClass(app),
         selected && 'border-cyan-100/85 bg-app-card-harbor-hover ring-1 ring-cyan-100/55 shadow-xl shadow-cyan-200/20',
       )}
@@ -187,7 +188,7 @@ function DenseLauncherCard({ app, installing, onSelect, selected }: { app: Disco
           className="h-36 shrink-0 border-b border-sky-200/20"
           overlay={(
             <>
-              <span className="absolute left-2 top-2 z-20 max-w-28 truncate rounded-full border border-slate-950/35 bg-slate-950/55 px-1.5 py-0.5 text-[0.65rem] font-medium text-slate-100 backdrop-blur-sm">{app.serviceKindLabel}</span>
+              <span className={cn(launcherBadgeClass, 'max-w-28 truncate')}>{app.serviceKindLabel}</span>
               <div className="pointer-events-auto absolute right-1.5 top-1.5 z-20 flex items-center gap-0.5">
                 {openUrl && (
                   <AppBrowserLink

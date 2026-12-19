@@ -15,10 +15,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import { currentJobStepText, queuedJobText, terminalJob } from '@/repositories/jobRepository';
 import type { ApplicationView } from '@/types/applicationState';
-import type { DiscoverAppView, DiscoverInstallPreview, DiscoverSetupSchema } from '@/types/discover';
+import type { DiscoverAppView } from '@/types/discover';
 import type { AutarkOsJob } from '@/types/jobs';
 import type { MarketplaceApp } from '@/types/marketplace';
-import { InstallWizard } from './MarketplaceInstallWizard';
 import { MarketplaceAppDetailsCard } from './MarketplaceAppInformation';
 import { AppImage, marketplaceStatusTone, SupportBadge } from './MarketplacePage.shared';
 import { DuplicateInstallWarningDialog } from './DuplicateInstallWarningDialog';
@@ -33,22 +32,16 @@ type AppDetailProps = {
   installStatusMessage: string;
   installing: boolean;
   installedApp: ApplicationView | null;
-  installPreview: DiscoverInstallPreview | null;
-  previewError: string;
   hasAppSettings: boolean;
   onBack: () => void;
   onCreateBackup: (appId: string) => Promise<void>;
-  onDuplicateInstallAcknowledged: () => void;
-  onInstall: () => Promise<boolean>;
+  onInstallSecondCopy: () => void;
   onOpenSettings: () => void;
-  onRequestPlan: () => void;
-  setupAnswers: Record<string, unknown>;
-  setupSchema: DiscoverSetupSchema;
+  onReviewInstall: () => void;
 };
 
-export function MarketplaceAppDetail({ app, appView, backupJob, hasAppSettings, installJob, installedApp, installLocked, installPreview, previewError, installStatusMessage, installing, onBack, onCreateBackup, onDuplicateInstallAcknowledged, onInstall, onOpenSettings, onRequestPlan, setupAnswers, setupSchema }: AppDetailProps) {
+export function MarketplaceAppDetail({ app, appView, backupJob, hasAppSettings, installJob, installedApp, installLocked, installStatusMessage, installing, onBack, onCreateBackup, onInstallSecondCopy, onOpenSettings, onReviewInstall }: AppDetailProps) {
   const [duplicateWarningOpen, setDuplicateWarningOpen] = useState(false);
-  const [installReviewOpen, setInstallReviewOpen] = useState(false);
   const isInstalled = Boolean(installedApp);
   const application = appView.application;
   const needsExistingServiceReview = !isInstalled && (
@@ -57,23 +50,13 @@ export function MarketplaceAppDetail({ app, appView, backupJob, hasAppSettings, 
   const canInstallSecondCopy = application.availableActions.some((action) => action.id === 'install_copy' && !action.disabled);
   const manageInstalledAppHref = installedApp ? marketplacePrimaryRoute({ application: installedApp }) : null;
   const reviewExistingHref = needsExistingServiceReview ? marketplacePrimaryRoute(appView) : null;
-  const installDisabled = installing || installLocked;
+  const installDisabled = installing || installLocked || (!needsExistingServiceReview && application.primaryAction.disabled);
   const installDisabledReason = installing
     ? `${app.name} is already installing.`
-    : installStatusMessage || 'Another install is active.';
-
-  function openInstallReview() {
-    setInstallReviewOpen(true);
-    onRequestPlan();
-  }
+    : installStatusMessage || application.primaryAction.reason || 'This app action is unavailable.';
 
   function openDuplicateWarning() {
     setDuplicateWarningOpen(true);
-  }
-
-  function acknowledgeDuplicateInstall() {
-    onDuplicateInstallAcknowledged();
-    openInstallReview();
   }
 
   const content = (
@@ -118,7 +101,7 @@ export function MarketplaceAppDetail({ app, appView, backupJob, hasAppSettings, 
             </div>
           ) : (
             <DisabledAction disabled={installDisabled} reason={installDisabledReason}>
-              <ProjectPrimaryButton className="w-full" disabled={installDisabled} onClick={openInstallReview} type="button">
+              <ProjectPrimaryButton className="w-full" disabled={installDisabled} onClick={onReviewInstall} type="button">
                 {installing ? <Loader2 className="size-4 animate-spin" /> : null}
                 {installing ? 'Installing...' : installLocked ? 'Install blocked' : 'Review install'}
               </ProjectPrimaryButton>
@@ -130,7 +113,6 @@ export function MarketplaceAppDetail({ app, appView, backupJob, hasAppSettings, 
               App settings
             </ProjectDarkControlButton>
           )}
-          {!isInstalled && <InstallWizard app={app} hasAppSettings={hasAppSettings} installLocked={installLocked} installPreview={installPreview} previewError={previewError} onRequestPlan={onRequestPlan} installStatusMessage={installStatusMessage} installing={installing} onInstall={onInstall} onOpenChange={setInstallReviewOpen} onOpenSettings={onOpenSettings} open={installReviewOpen} setupAnswers={setupAnswers} setupSchema={setupSchema} />}
         </div>
       </div>
 
@@ -161,7 +143,7 @@ export function MarketplaceAppDetail({ app, appView, backupJob, hasAppSettings, 
         </TabsContent>
       </Tabs>
 
-      <DuplicateInstallWarningDialog appName={app.name} onInstallCopy={acknowledgeDuplicateInstall} onOpenChange={setDuplicateWarningOpen} open={duplicateWarningOpen} reviewHref={reviewExistingHref} />
+      <DuplicateInstallWarningDialog appName={app.name} onInstallCopy={onInstallSecondCopy} onOpenChange={setDuplicateWarningOpen} open={duplicateWarningOpen} reviewHref={reviewExistingHref} />
     </div>
   );
 
