@@ -20,6 +20,7 @@ import org.flywaydb.core.Flyway;
 
 import com.autarkos.marketplace.runtime.AutarkOsRuntimeProperties;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
+import com.autarkos.testsupport.JpaTestRepositories;
 
 class AutarkOsDatabaseTests {
 
@@ -72,6 +73,66 @@ class AutarkOsDatabaseTests {
                     .isEqualTo(Set.of(
                             PosixFilePermission.OWNER_READ,
                             PosixFilePermission.OWNER_WRITE));
+        }
+    }
+
+    @Test
+    void closingAnIndividualRequestDoesNotTearDownTheRunningServicesWal() throws Exception {
+        var layout = runtimeLayout();
+        var apps = JpaTestRepositories.installedAppRepository(layout);
+        var wal = Path.of(layout.databasePath() + "-wal");
+        try (var writer = java.sql.DriverManager.getConnection("jdbc:sqlite:" + layout.databasePath());
+                var statement = writer.createStatement()) {
+            statement.execute("create table request_probe (value integer)");
+        }
+        assertThat(wal).isNotEmptyFile();
+        assertThat(apps.findAllApps()).isEmpty();
+        assertThat(wal).isNotEmptyFile();
+    }
+
+    @Test
+    void inventoryAndSchedulerReadCommittedStateWhileWriterHoldsDatabase() throws Exception {
+        var layout = runtimeLayout();
+        var apps = JpaTestRepositories.installedAppRepository(layout);
+        var jobs = JpaTestRepositories.jobRepository(layout);
+        try (var writer = java.sql.DriverManager.getConnection("jdbc:sqlite:" + layout.databasePath());
+                var statement = writer.createStatement()) {
+            // Hold the exclusive phase beyond the reader timeout, without racing two threads.
+            statement.execute("begin exclusive");
+            try {
+                assertThat(apps.findAllApps()).isEmpty();
+                assertThat(apps.ownershipFor("missing")).isEmpty();
+                assertThat(jobs.interruptedScheduledJobs("backup", "__routine__")).isEmpty();
+            } finally {
+                statement.execute("rollback");
+            }
+        }
+    }
+
+    @Test
+    void readersSeeOnlyCommittedChangesAndDurabilitySurvivesReopening() throws Exception {
+        var layout = runtimeLayout();
+        var database = new AutarkOsDatabase(layout);
+        var source = new AutarkOsDataSourceConfiguration().dataSource(layout, database);
+        try (var writer = source.getConnection(); var writes = writer.createStatement();
+                var reader = source.getConnection(); var reads = reader.createStatement()) {
+            assertThat(reads.executeQuery("pragma journal_mode").getString(1)).isEqualTo("wal");
+            assertThat(reads.executeQuery("pragma synchronous").getInt(1)).isEqualTo(2);
+            writes.execute("create table probe (value integer)");
+            writes.execute("insert into probe values (1)");
+            writes.execute("begin exclusive");
+            writes.execute("update probe set value = 2");
+            assertThat(reads.executeQuery("select value from probe").getInt(1)).isOne();
+            writes.execute("commit");
+            assertThat(reads.executeQuery("select value from probe").getInt(1)).isEqualTo(2);
+            writes.execute("begin immediate");
+            writes.execute("update probe set value = 3");
+            writes.execute("rollback");
+        }
+        try (var connection = new AutarkOsDatabase(layout).connection(); var reads = connection.createStatement()) {
+            assertThat(reads.executeQuery("pragma journal_mode").getString(1)).isEqualTo("wal");
+            assertThat(reads.executeQuery("select value from probe").getInt(1)).isEqualTo(2);
+            assertThat(reads.executeQuery("pragma integrity_check").getString(1)).isEqualTo("ok");
         }
     }
 

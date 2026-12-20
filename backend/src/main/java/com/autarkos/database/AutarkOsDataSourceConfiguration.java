@@ -1,6 +1,7 @@
 package com.autarkos.database;
 
 import java.io.IOException;
+import java.sql.SQLException;
 
 import javax.sql.DataSource;
 
@@ -26,12 +27,25 @@ public class AutarkOsDataSourceConfiguration {
         }
         SQLiteDataSource dataSource = new SQLiteDataSource();
         dataSource.setUrl("jdbc:sqlite:" + runtimeLayout.databasePath());
-        // Reserve the writer before a transaction reads. With DEFERRED, two
-        // JPA read-then-save transactions can deadlock when upgrading their
-        // read locks; busy_timeout cannot make that upgrade safe. Keep these
-        // transactions short and leave Docker/network work outside them.
-        dataSource.setTransactionMode("IMMEDIATE");
+        // Xerial reserves the writer before the first statement of a writable transaction,
+        // while Spring read-only transactions stay readers.
+        dataSource.getConfig().setExplicitReadOnly(true);
+        dataSource.setSynchronous("FULL");
         dataSource.setBusyTimeout(SQLITE_BUSY_TIMEOUT_MILLIS);
         return dataSource;
+    }
+
+    // SQLite takes an exclusive lock to checkpoint and remove the WAL on last close.
+    // Keep that work off the request path. No transaction or read snapshot stays open.
+    @Bean(destroyMethod = "close")
+    AutoCloseable sqliteWalLifetime(DataSource dataSource) throws SQLException {
+        var connection = dataSource.getConnection();
+        try (var statement = connection.createStatement()) {
+            statement.execute("pragma schema_version");
+            return connection::close;
+        } catch (SQLException failure) {
+            connection.close();
+            throw failure;
+        }
     }
 }

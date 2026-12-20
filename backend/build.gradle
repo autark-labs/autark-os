@@ -30,7 +30,7 @@ dependencies {
 	implementation 'org.flywaydb:flyway-core'
 	implementation 'org.flywaydb:flyway-database-nc-sqlite:12.4.0'
 	implementation 'org.yaml:snakeyaml:2.5'
-	implementation 'org.xerial:sqlite-jdbc:3.50.3.0'
+	implementation 'org.xerial:sqlite-jdbc:3.53.2.0'
 	implementation 'org.hibernate.orm:hibernate-community-dialects'
 	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
 	implementation 'org.springframework.boot:spring-boot-starter-validation'

@@ -48,8 +48,9 @@ public class AutarkOsDatabase {
                     .load()
                     .migrate();
             protectDatabaseFile();
+            enableWriteAheadLogging();
             migrated = true;
-        } catch (IOException exception) {
+        } catch (IOException | SQLException exception) {
             throw new InstallationException(
                     "Unable to prepare Autark-OS database storage.",
                     exception);
@@ -60,6 +61,17 @@ public class AutarkOsDatabase {
 
     private String jdbcUrl() {
         return "jdbc:sqlite:" + runtimeLayout.databasePath();
+    }
+
+    // Journal mode persists in the database. Switch once at startup, before serving requests.
+    private void enableWriteAheadLogging() throws SQLException {
+        try (var connection = DriverManager.getConnection(jdbcUrl());
+                var statement = connection.createStatement();
+                var mode = statement.executeQuery("pragma journal_mode=WAL")) {
+            if (!mode.next() || !"wal".equalsIgnoreCase(mode.getString(1))) {
+                throw new SQLException("The runtime database could not enable write-ahead logging.");
+            }
+        }
     }
 
     private void protectDatabaseFile() throws IOException {
