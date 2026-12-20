@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import {
-  accessByAppId, applications, applicationOpenUrl, applicationStateFreshness, applicationStateUpdatedAt,
-  catalogAppIsManaged, healthByAppId, managedApplications, telemetryByAppId,
+  applications, applicationOpenUrl, applicationStateFreshness, applicationStateUpdatedAt,
+  catalogAppIsManaged, managedApplications, telemetryByAppId,
 } from '../applicationStateRepository.logic';
 import type { AppRuntimeView } from '@/types/app';
 import type { ApplicationState, ApplicationView } from '@/types/applicationState';
@@ -34,8 +34,8 @@ test('all selectors read the same canonical application collection', () => {
   assert.deepEqual(managedApplications(canonical).map((app) => app.id), ['vaultwarden']);
   assert.equal(catalogAppIsManaged(canonical, 'vaultwarden'), true);
   assert.equal(catalogAppIsManaged(canonical, 'jellyfin'), false);
-  assert.equal(healthByAppId(canonical).vaultwarden.status, 'Ready');
-  assert.equal(accessByAppId(canonical).vaultwarden.status, 'reachable');
+  assert.equal(managedApplications(canonical)[0].runtime?.healthSnapshot?.status, 'Ready');
+  assert.equal(managedApplications(canonical)[0].runtime?.healthSnapshot?.localAccessStatus, 'reachable');
   assert.equal(telemetryByAppId(canonical).vaultwarden.cpuPercent, '2%');
 });
 

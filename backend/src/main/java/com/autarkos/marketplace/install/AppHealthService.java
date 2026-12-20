@@ -45,16 +45,18 @@ class AppHealthService {
     AppHealthSnapshot healthSnapshot(InstalledApp app, DockerInventorySnapshot inventory) {
         ApplicationManifest manifest = catalogService.findById(app.appId()).orElse(null);
         List<RuntimeModels.DockerContainerStatus> containers = inventory.ownedContainersFor(app.appId(), app.composeProject());
-        return healthSnapshot(app, manifest, containers, runtimeStatusResolver.normalize(containers, manifest));
-    }
-
-    AppHealthSnapshot healthSnapshot(InstalledApp app, ApplicationManifest manifest, List<RuntimeModels.DockerContainerStatus> containers, AppRuntimeStatus runtime) {
+        var runtime = runtimeStatusResolver.normalize(containers, manifest);
         String accessUrl = runtimeStatusResolver.accessUrl(app, manifest, containers);
         InstallModels.InstallSettings settings = settingsPolicy.normalizeSettings(repository.settingsFor(app.appId()).orElseGet(() -> InstallModels.InstallSettings.defaults(accessUrl)), app, manifest, accessUrl);
+        var privateAccess = privateAccessStateResolver.resolve(app.appId(), settings, accessUrl);
+        return healthSnapshot(app, manifest, runtime, accessUrl, settings, privateAccess);
+    }
+
+    AppHealthSnapshot healthSnapshot(InstalledApp app, ApplicationManifest manifest, AppRuntimeStatus runtime,
+            String accessUrl, InstallModels.InstallSettings settings, PrivateAccessState privateAccess) {
         AccessModels.AppAccessCheck localCheck = accessChecker.shouldCheckLocalAccess(manifest, accessUrl)
                 ? accessChecker.localHealthCheck(app.appId(), manifest, accessUrl)
                 : AccessModels.AppAccessCheck.notConfigured(app.appId());
-        PrivateAccessState privateAccess = privateAccessStateResolver.resolve(app.appId(), settings, accessUrl);
         AccessModels.AppAccessCheck privateCheck = privateAccessCheck(app.appId(), privateAccess);
         settings = updateAccessCheckTimestamps(app, settings, localCheck);
         AppHealthSnapshot snapshot = buildHealthSnapshot(app, runtime, manifest, settings, localCheck, privateCheck);

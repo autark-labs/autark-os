@@ -8,7 +8,7 @@ import { PageShell } from '@/components/layout/PageShell';
 import { ExtensionActionTarget } from '@/extensions/ExtensionActionTarget';
 import { ProjectInlineEmptyState as EmptyState } from '@/components/primitives/EmptyState';
 import { useProjectSettings } from '@/contexts/ProjectSettingsContext';
-import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
+import { telemetryByAppId, useApplicationStateRepository } from '@/repositories/applicationStateRepository';
 import { useMonitoringDiagnosticsMutation, useMonitoringMetricsRepository, useMonitoringRepository } from '@/repositories/monitoringRepository';
 import type { ActivityLog } from '@/types/activity';
 import type { AppReliabilitySummary } from '@/types/app';
@@ -106,7 +106,7 @@ function MonitoringMetrics({ activity, reliability }: { activity: ActivityLog[] 
         levelData={activity ? buildLevelData(activity) : null}
         metrics={metricsQuery.data}
         reliability={reliability}
-        resourceData={buildResourceData(appState.telemetryByAppId)}
+        resourceData={buildResourceData(telemetryByAppId(appState.applicationState))}
       />
     </Suspense>
   </div>;

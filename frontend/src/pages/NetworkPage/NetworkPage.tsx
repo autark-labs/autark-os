@@ -22,7 +22,6 @@ import { InstalledAppsAPIClient } from '@/api/InstalledAppsAPIClient';
 import { apiErrorMessage } from '@/api/httpClient';
 import { showActionErrorNotification, showActionNotification } from '@/lib/actionNotifications';
 import { copyText } from '@/lib/copyText';
-import { cn } from '@/lib/utils';
 import {
   useApplicationStateRepository,
 } from '@/repositories/applicationStateRepository';

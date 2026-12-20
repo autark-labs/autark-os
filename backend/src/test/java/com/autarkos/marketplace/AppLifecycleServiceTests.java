@@ -285,6 +285,24 @@ class AppLifecycleServiceTests {
     }
 
     @Test
+    void eachAppListUsesOneFreshPrivateAccessObservationForBothHealthAndLinks() throws Exception {
+        var root = runtimeLayout.appRoot("homepage");
+        Files.createDirectories(root);
+        var installedAt = Instant.parse("2026-06-11T00:00:00Z");
+        repository.save(new InstalledApp("homepage", "Homepage", "Ready", root.toString(),
+                "autark-os-homepage", "http://localhost:3000", installedAt));
+        repository.saveOwnershipMetadata(new RuntimeModels.InstalledAppOwnershipMetadata(
+                "homepage", "appinst_homepage", "homepage", identity.instanceId(), root.toString(),
+                "ready", "owned", installedAt, installedAt));
+        ManagedAppTestContract.writeAll(repository, runtimeLayout, identity);
+
+        assertThat(service.listApps()).hasSize(2);
+        assertThat(tailscaleService.statusReads).isOne();
+        assertThat(service.listApps()).hasSize(2);
+        assertThat(tailscaleService.statusReads).isEqualTo(2);
+    }
+
+    @Test
     void appListOnlyIncludesOwnedInstalledApps() throws Exception {
         Path homepageRoot = runtimeRoot.resolve("apps/homepage");
         Files.createDirectories(homepageRoot);
@@ -1740,8 +1758,11 @@ class AppLifecycleServiceTests {
             return new TailscaleServeResult(true, "https://autark-os.example.ts.net:" + httpsPort, "Private HTTPS link is ready.", List.of("fake tailscale serve " + localPort));
         }
 
+        int statusReads;
+
         @Override
         public TailscaleStatus status() {
+            statusReads++;
             return new TailscaleStatus(true, true, "connected", "Connected", "autark-os", "autark-os.example.ts.net", List.of("100.64.0.1"), "example.ts.net", "owner", true, true, true);
         }
 

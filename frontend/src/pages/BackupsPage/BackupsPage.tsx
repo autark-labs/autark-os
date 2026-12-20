@@ -183,7 +183,6 @@ function BackupsPage() {
   function closeRestoreFlow() {
     restoreRequestRef.current++;
     setRestoreSelection(null);
-    window.setTimeout(() => restoreOriginRef.current?.focus(), 0);
   }
 
   function openRestore(point: RestorePoint, appId?: string | null) {
@@ -316,6 +315,7 @@ function BackupsPage() {
         flow={restoreFlow}
         loading={running === `restore-${restoreFlow?.point?.id}`}
         onClose={closeRestoreFlow}
+        onReturnFocus={() => restoreOriginRef.current?.focus()}
         onRestore={() => void executeRestore()}
         onRetryPlan={retryRestorePlan}
         onTargetChange={changeRestoreTarget}

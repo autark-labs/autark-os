@@ -2,7 +2,10 @@ package com.autarkos.backups;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.nio.file.Files;
@@ -65,6 +68,7 @@ class BackupServiceCanonicalAppTests {
         BackupService service = backupService(layout, installed, backups, catalog,
                 new AutarkOsFileOpsService(layout, new LocalAutarkOsFileOperations()), new NoopDockerComposeExecutor(), appId);
         assertThat(service.report().protectedApps()).isZero();
+        assertThat(service.protectionSummary().protectedApps()).isZero();
         RestorePoint full = service.runFullBackup("manual").restorePoint();
         assertThat(full.verificationStatus()).isEqualTo("verified");
         for (int i = 0; i < 12; i++) {
@@ -72,6 +76,11 @@ class BackupServiceCanonicalAppTests {
                     "completed", 0, "Unverified checkpoint");
         }
         BackupModels.BackupReport report = service.report();
+        var summary = service.protectionSummary();
+        assertThat(summary.status()).isEqualTo(report.status());
+        assertThat(summary.protectedApps()).isEqualTo(report.protectedApps());
+        assertThat(summary.failedBackups()).isEqualTo(report.failedBackups());
+        assertThat(summary.recentRestorePoints()).isEqualTo(report.recentRestorePoints());
         assertThat(report.protectedApps()).isEqualTo(1);
         assertThat(report.apps().getFirst().latestBackup().verificationStatus()).isNotEqualTo("verified");
         assertThat(report.apps().getFirst().restorePoints()).extracting(RestorePoint::id).contains(full.id());
@@ -106,6 +115,7 @@ class BackupServiceCanonicalAppTests {
         installedRepository.saveSettings("vaultwarden", new InstallModels.InstallSettings(staleVaultwarden.accessUrl(), null, false, java.util.Map.of(), new InstallModels.BackupPolicy(true, "daily", 7)));
         AutarkOsFileOpsService fileOps = new AutarkOsFileOpsService(runtimeLayout, new LocalAutarkOsFileOperations());
 
+        var destination = spy(backupDestination(runtimeLayout, fileOps));
         BackupService service = new BackupService(
                 runtimeLayout,
                 installedRepository,
@@ -118,13 +128,25 @@ class BackupServiceCanonicalAppTests {
                 managedApps(List.of(homepage)),
                 new RuntimeFileOperations(),
                 fileOps,
-                backupDestination(runtimeLayout, fileOps),
+                destination,
                 new RecoveryOperationCoordinator(), new com.autarkos.jobs.AutarkOsJobService(JpaTestRepositories.jobRepository(runtimeLayout), Runnable::run, false));
 
         BackupModels.BackupReport report = service.report();
 
+        verify(destination).current();
         assertThat(report.totalApps()).isEqualTo(1);
         assertThat(report.apps()).extracting(BackupModels.AppBackupStatus::appId).containsExactly("homepage");
+        assertThat(report.apps().getFirst().backupAvailable()).isTrue();
+
+        var offline = mock(BackupModels.BackupDestination.class);
+        when(offline.message()).thenReturn("Reconnect the drive");
+        doReturn(offline).when(destination).current();
+        assertThat(service.protectionSummary().status()).isEqualTo("warning");
+        var refreshed = service.report();
+        assertThat(refreshed.status()).isEqualTo("warning");
+        assertThat(refreshed.backupStorageBytes()).isEqualTo(-1);
+        assertThat(refreshed.apps().getFirst().backupUnavailableReason()).isEqualTo("Reconnect the drive");
+        assertThat(service.backupUnavailableReason(homepage)).isEqualTo("Reconnect the drive");
     }
 
     @Test
@@ -882,6 +904,7 @@ class BackupServiceCanonicalAppTests {
     private com.autarkos.marketplace.install.ManagedAppAttestationService managedApps(List<InstalledApp> apps) {
         var service = mock(com.autarkos.marketplace.install.ManagedAppAttestationService.class);
         when(service.managedApps()).thenReturn(apps);
+        when(service.storageCheckForReport()).thenReturn(app -> service.durableStorage(app, true));
         when(service.durableStorage(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean()))
                 .thenAnswer(invocation -> {
                     InstalledApp app = invocation.getArgument(0);

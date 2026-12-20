@@ -116,7 +116,10 @@ export function BackupColumnNavigatorWorkspace({
     () => restorePoints.filter((point) => pointMatchesDirectory(point, directory)),
     [directory, restorePoints],
   );
+  // Keep the matching preview and its focus target mounted while the detail request runs.
+  // Only the detail response can drive the restore dialog or authorize a plan.
   const selectedPoint = requestedId === null ? directoryPoints[0] ?? null
+    : requestedPoint.isLoading ? directoryPoints.find(point => point.id === requestedNumber) ?? null
     : requestedPoint.data?.status === 'completed' && pointMatchesDirectory(requestedPoint.data, directory) ? requestedPoint.data : null;
   const selectionUnavailable = requestedId !== null && !requestedPoint.isLoading && !selectedPoint;
   const selectionNotice = requestedId !== null && !selectedPoint ? (

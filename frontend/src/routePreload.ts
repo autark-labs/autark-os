@@ -48,7 +48,7 @@ export function preloadRoute(path: string) {
 
 export function usePreloadAppPages(inventoryReady: boolean) {
   useEffect(() => {
-    if (!inventoryReady) return;
+    if (!inventoryReady || queryClient.getQueryData(discoverAppsOptions.queryKey)) return;
     preloadRoute(appRoutes.apps);
     preloadRoute(appRoutes.discover);
   }, [inventoryReady]);

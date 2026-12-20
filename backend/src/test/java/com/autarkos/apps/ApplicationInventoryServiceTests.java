@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.autarkos.testsupport.DockerInventoryTestData;
 import com.autarkos.host.ObservedService;
 import com.autarkos.host.ObservedServiceRepository;
 import com.autarkos.host.ObservedServiceScanner;
@@ -48,7 +49,7 @@ class ApplicationInventoryServiceTests {
         var evidence = List.of(observed("docker:syncthing", "syncthing", "owned_managed", "observed"));
         var operation = com.autarkos.api.AppOperationView.running("installing", "Installing", "install-1", "Starting services", "Starting services");
 
-        var view = inventory.apps(evidence, List.of(), Map.of("syncthing", operation)).stream()
+        var view = inventory.apps(DockerInventoryTestData.empty(), evidence, List.of(), Map.of("syncthing", operation)).stream()
                 .filter(app -> app.id().equals("syncthing")).findFirst().orElseThrow();
 
         assertThat(view.relationship()).isEqualTo(ApplicationRelationship.AVAILABLE);
@@ -57,13 +58,13 @@ class ApplicationInventoryServiceTests {
         assertThat(view.primaryAction().disabled()).isTrue();
         assertThat(view.availableActions()).extracting(ApplicationAction::id).doesNotContain("recover", "review_setup");
         assertThat(view.evidence()).isNull();
-        org.mockito.Mockito.verify(recovery, org.mockito.Mockito.never()).applicablePlan(eq("syncthing"), anyList());
+        org.mockito.Mockito.verify(recovery, org.mockito.Mockito.never()).applicablePlan(eq("syncthing"), anyList(), eq(false));
 
         // Once the job ends, genuine incomplete registrations must still be reviewed.
-        var finished = inventory.apps(evidence, List.of(), Map.of()).stream()
+        var finished = inventory.apps(DockerInventoryTestData.empty(), evidence, List.of(), Map.of()).stream()
                 .filter(app -> app.id().equals("syncthing")).findFirst().orElseThrow();
         assertThat(finished.relationship()).isEqualTo(ApplicationRelationship.BLOCKED);
-        org.mockito.Mockito.verify(recovery).applicablePlan(eq("syncthing"), anyList());
+        org.mockito.Mockito.verify(recovery).applicablePlan(eq("syncthing"), anyList(), eq(false));
     }
 
     @TempDir
@@ -80,19 +81,19 @@ class ApplicationInventoryServiceTests {
                 "installed", "owned", Instant.now(), Instant.now()));
         String privateUrl = "https://server.example.ts.net:14384";
         var service = new ApplicationInventoryService(catalogService(), repository, managedApps(repository), recovery(), backups());
-        var view = service.apps(List.of(), List.of(runtime("syncthing", "Syncthing", privateUrl)), Map.of())
+        var view = service.apps(DockerInventoryTestData.empty(), List.of(), List.of(runtime("syncthing", "Syncthing", privateUrl)), Map.of())
                 .stream().filter(application -> application.id().equals("syncthing")).findFirst().orElseThrow();
         assertThat(view.runtime().accessRoute().privateLinkStatus()).isEqualTo("verified");
         assertThat(view.availableActions()).contains(new ApplicationAction("open", "Open", "external", privateUrl, null, false, ""));
         assertThat(view.availableActions()).contains(new ApplicationAction("backup", "Create backup", "action", "/api/backups/apps/syncthing/run", "POST", false, ""));
         assertThat(repository.findAppById("syncthing").orElseThrow().accessUrl()).isEqualTo("http://localhost:18384");
 
-        var stopped = service.apps(List.of(), List.of(runtime("syncthing", "Syncthing", privateUrl, ApplicationRuntimeState.STOPPED)), Map.of())
+        var stopped = service.apps(DockerInventoryTestData.empty(), List.of(), List.of(runtime("syncthing", "Syncthing", privateUrl, ApplicationRuntimeState.STOPPED)), Map.of())
                 .stream().filter(application -> application.id().equals("syncthing")).findFirst().orElseThrow();
         assertThat(stopped.availableActions()).extracting(ApplicationAction::id).doesNotContain("open", "stop").contains("start");
         assertThat(stopped.availableActions()).contains(new ApplicationAction("start", "Start", "action", "/api/apps/syncthing/start", "POST", false, ""));
 
-        var busy = service.apps(List.of(), List.of(runtime("syncthing", "Syncthing", privateUrl)),
+        var busy = service.apps(DockerInventoryTestData.empty(), List.of(), List.of(runtime("syncthing", "Syncthing", privateUrl)),
                 Map.of("syncthing", com.autarkos.api.AppOperationView.running("backing_up", "Creating backup", "backup-1", "Copying data", "Copying data")))
                 .stream().filter(application -> application.id().equals("syncthing")).findFirst().orElseThrow();
         assertThat(busy.availableActions()).isEmpty();
@@ -115,7 +116,7 @@ class ApplicationInventoryServiceTests {
                 invocation.getArgument(0) == null ? attestation.attest((InstalledApp) null) : result);
         Files.delete(runtimeRoot.resolve("apps/syncthing/compose.yaml"));
         var service = new ApplicationInventoryService(catalogService(), repository, snapshot, recovery(), backups());
-        var view = service.apps(List.of(), List.of(runtime("syncthing", "Syncthing", "http://localhost:18384")), Map.of())
+        var view = service.apps(DockerInventoryTestData.empty(), List.of(), List.of(runtime("syncthing", "Syncthing", "http://localhost:18384")), Map.of())
                 .stream().filter(application -> application.id().equals("syncthing")).findFirst().orElseThrow();
         assertThat(view.availableActions()).filteredOn(action -> action.id().equals("settings")).singleElement().satisfies(action -> {
             assertThat(action.kind()).isEqualTo("action");
@@ -175,7 +176,7 @@ class ApplicationInventoryServiceTests {
         observedRepository.upsert(observed("docker:found_homepage", "homepage", "legacy_autark_os", "observed"));
         observedRepository.upsert(observed("docker:found_actual-budget", "actual-budget", "unknown_conflict", "observed"));
 
-        List<ApplicationView> views = service(installedRepository, observedRepository).apps(
+        List<ApplicationView> views = service(installedRepository, observedRepository).apps(DockerInventoryTestData.empty(),
                 observedService(observedRepository).observedServices(),
                 List.of(runtime("vaultwarden", "Family Passwords", "http://localhost:8090")), Map.of());
 
@@ -301,7 +302,7 @@ class ApplicationInventoryServiceTests {
         ObservedServiceRepository observed = observedRepository();
         observed.upsert(observed("docker:vaultwarden", "vaultwarden", "owned_managed", "observed"));
         AppRecoveryService recovery = recovery();
-        when(recovery.applicablePlan(eq("vaultwarden"), anyList())).thenReturn(Optional.of(new AppRecoveryModels.RecoveryPlan(
+        when(recovery.applicablePlan(eq("vaultwarden"), anyList(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(Optional.of(new AppRecoveryModels.RecoveryPlan(
                 "vaultwarden", "Vaultwarden", "current_instance_registration_lost", true,
                 "Registration can be restored.", "recovery-plan", runtimeRoot.resolve("apps/vaultwarden").toString(),
                 "autarkos_autark-os_vaultwarden", "appinst_vaultwarden", List.of("vaultwarden"), List.of(), List.of(),
@@ -380,7 +381,7 @@ class ApplicationInventoryServiceTests {
         ObservedService currentRuntime = observed(
                 "docker:vaultwarden", "vaultwarden", "owned_managed", "observed");
 
-        ApplicationView view = inventory.apps(List.of(currentRuntime), List.of(), Map.of()).stream()
+        ApplicationView view = inventory.apps(DockerInventoryTestData.empty(), List.of(currentRuntime), List.of(), Map.of()).stream()
                 .filter(candidate -> candidate.id().equals("vaultwarden")).findFirst().orElseThrow();
         assertThat(view.relationship()).isEqualTo(ApplicationRelationship.BLOCKED);
         assertThat(view.relationshipDescription()).contains("saved app release manifest is missing");
@@ -403,8 +404,8 @@ class ApplicationInventoryServiceTests {
 
     private com.autarkos.backups.BackupService backups() {
         var backups = mock(com.autarkos.backups.BackupService.class);
-        when(backups.backupUnavailableReason(org.mockito.ArgumentMatchers.any())).thenAnswer(call -> {
-            InstalledApp app = call.getArgument(0);
+        when(backups.inventoryBackupCheck(org.mockito.ArgumentMatchers.any())).thenReturn(registration -> {
+            InstalledApp app = registration.app();
             return com.autarkos.marketplace.install.AppRuntimeFiles.hasComposeFile(app.runtimePath()) ? "" : "Original Compose file is missing.";
         });
         return backups;
@@ -415,7 +416,7 @@ class ApplicationInventoryServiceTests {
     }
 
     private ApplicationView app(ApplicationInventoryService service, ObservedServiceRepository observed, String appId) {
-        return service.apps(observedService(observed).observedServices(), List.of(), Map.of()).stream()
+        return service.apps(DockerInventoryTestData.empty(), observedService(observed).observedServices(), List.of(), Map.of()).stream()
                 .filter(view -> view.id().equals(appId)).findFirst().orElseThrow();
     }
 

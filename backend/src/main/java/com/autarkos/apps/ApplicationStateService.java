@@ -190,7 +190,7 @@ public class ApplicationStateService {
                 .forEach(job -> operations.put(job.subjectId(), AppOperationView.running(
                         AutarkOsStates.OperationKind.INSTALLING, "Installing", job.jobId(), currentStepText(job), currentStepText(job))));
         List<ObservedService> observed = observedServiceService.observedServices();
-        List<ApplicationView> applications = applicationInventoryService.apps(observed, runtime, operations);
+        List<ApplicationView> applications = applicationInventoryService.apps(inventory, observed, runtime, operations);
         Instant completedAt = clock.get();
         return new ApplicationState(
                 applications,

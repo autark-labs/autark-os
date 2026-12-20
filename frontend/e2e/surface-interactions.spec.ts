@@ -333,9 +333,14 @@ test('Tailscale reconciliation failure is not reported as zero ready links', asy
   failing = true;
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Tailscale: Links stale', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Tailscale: Links stale', exact: true }).click();
-  await expect(page.getByRole('dialog')).toContainText('Private links: 1 ready (last confirmed)');
+  const staleTrigger = page.getByRole('button', { name: 'Tailscale: Links stale', exact: true });
+  await staleTrigger.click();
+  const staleLinks = page.getByRole('dialog');
+  await expect(staleLinks).toContainText('Private links: 1 ready (last confirmed)');
+  await expect(staleLinks.locator(':focus')).toHaveCount(1);
   await page.keyboard.press('Escape');
+  await expect(staleLinks).toHaveCount(0);
+  await expect(staleTrigger).toBeFocused();
   await page.getByRole('button', { name: 'Links stale', exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText('Showing the last confirmed links.');
   await page.keyboard.press('Escape');
@@ -411,6 +416,7 @@ test('wide view opens global popovers, app management, and the Discover dialog',
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
   await page.getByRole('button', { name: /Manage Vaultwarden with a deliberately long/i }).click();
   await expect(dialog).toBeVisible();
+  await expect(dialog.locator(':focus')).toHaveCount(1);
   await page.mouse.click(5, 5);
   await expect(dialog).toHaveCount(0);
   await expect(page).toHaveURL(/\/apps$/);

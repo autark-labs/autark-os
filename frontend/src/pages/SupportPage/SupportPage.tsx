@@ -1,5 +1,5 @@
 import { PageHeader } from '@/components/layout/PageHeader';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { diagnosticsOptions, useSystemDoctorQuery } from '@/repositories/systemRepository';
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -39,7 +39,10 @@ type NotebookHealthCheck = {
   tone: 'neutral' | 'success' | 'warning';
 };
 
+const supportLogsKey = ['system', 'support-logs', 160] as const;
+
 function SupportPage() {
+  const queryClient = useQueryClient();
   const { openSettings } = useSettingsDialog();
   const appState = useApplicationStateRepository();
   const [bundle, setBundle] = useState<SupportBundle | null>(null);
@@ -54,7 +57,10 @@ function SupportPage() {
 
   async function refresh() {
     const [checks, status] = await Promise.all([
-      diagnostics.refetch(), doctorQuery.refetch(), appState.refresh().catch(() => undefined),
+      diagnostics.refetch(),
+      doctorQuery.refetch(),
+      appState.refresh().catch(() => undefined),
+      queryClient.invalidateQueries({ queryKey: supportLogsKey }),
     ]);
     if (checks.error || status.error || !status.data) return;
     const doctor = status.data;
@@ -221,7 +227,7 @@ function SupportReportWorkspace({ bundle, busy, onCopy, onDownload, onGenerate }
 
 function TechnicalLogsWorkspace() {
   const query = useQuery({
-    queryKey: ['system', 'support-logs', 160],
+    queryKey: supportLogsKey,
     queryFn: () => SystemAPIClient.supportLogs(160),
     retry: false,
     staleTime: 0,

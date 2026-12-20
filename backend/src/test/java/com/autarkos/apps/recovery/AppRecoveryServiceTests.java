@@ -172,7 +172,7 @@ class AppRecoveryServiceTests {
         when(installedApps.settingsFor("vaultwarden"))
                 .thenReturn(Optional.of(InstallModels.InstallSettings.defaults("http://localhost:8090")));
 
-        assertThat(service.applicablePlan("vaultwarden", List.of(fuzzy))).isEmpty();
+        assertThat(service.applicablePlan("vaultwarden", List.of(fuzzy), false)).isEmpty();
     }
 
     @Test

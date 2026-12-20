@@ -43,6 +43,7 @@ class SystemSummaryServiceTests {
 
         SystemSummaryModels.SystemSummary summary = service.summary();
 
+        assertThat(service.issues(setupStatus("ready", "Docker 29.6.0"))).isEqualTo(summary.issues());
         assertThat(summary.deviceName()).isEqualTo("autark-os-test");
         assertThat(summary.instanceId()).isEqualTo("pos_test");
         assertThat(summary.lanUrl()).isEqualTo("http://192.168.122.50:8082");

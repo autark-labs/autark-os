@@ -17,6 +17,10 @@ public class ProcessHostDockerContainerDiscovery implements HostDockerContainerD
     static final String PRO_MANAGED_LABEL =
             "com.autarkos.pro.managed";
 
+    // Serializing the entire ps row makes Docker calculate unused container filesystem sizes.
+    private static final String CONTAINER_FORMAT = """
+            {"Names":{{json .Names}},"Image":{{json .Image}},"Status":{{json .Status}},"Labels":{{json .Labels}},"Ports":{{json .Ports}}}""";
+
     private final SystemCommandRunner commandRunner;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -31,7 +35,7 @@ public class ProcessHostDockerContainerDiscovery implements HostDockerContainerD
                 "ps",
                 "-a",
                 "--format",
-                "{{json .}}");
+                CONTAINER_FORMAT);
         if (!result.successful()) {
             return DockerInventory.failed(result.output());
         }
