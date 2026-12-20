@@ -167,6 +167,11 @@ public class SystemSummaryService implements SystemSummaryProvider {
         return new SystemSummaryModels.StorageSummary("unknown", "Storage details are available from the Storage page.");
     }
 
+    @Override
+    public List<AutarkOsIssue> issues(SystemSetupModels.SystemSetupStatus setup) {
+        return issues(appViews.get(), setup);
+    }
+
     private List<AutarkOsIssue> issues(List<ApplicationView> apps, SystemSetupModels.SystemSetupStatus setup) {
         java.util.ArrayList<AutarkOsIssue> issues = new java.util.ArrayList<>();
         if (!docker(setup).ready()) {

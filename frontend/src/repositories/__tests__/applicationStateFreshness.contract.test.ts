@@ -65,3 +65,15 @@ test('a delayed action cannot replace a newer canonical inventory or clear its s
   assert.deepEqual(client.getQueryData(applicationStateQueryKey), newer);
   client.clear();
 });
+
+test('a failed refresh with the same inventory timestamp survives a delayed prior success', () => {
+  const client = new QueryClient();
+  const updatedAt = '2026-09-20T10:00:00Z';
+  const success: ApplicationState = { applications: [], updatedAt, refreshStartedAt: updatedAt, stale: false };
+  const failure = { ...success, refreshStartedAt: '2026-09-20T10:00:10Z', refreshStatus: 'error', stale: true };
+  client.setQueryData(applicationStateQueryKey, success);
+  assert.equal(setApplicationStateFromActionResultCache(client, { applicationState: failure }), true);
+  assert.equal(setApplicationStateFromActionResultCache(client, { applicationState: success }), false);
+  assert.deepEqual(client.getQueryData(applicationStateQueryKey), failure);
+  client.clear();
+});

@@ -3,9 +3,11 @@ package com.autarkos.marketplace.install;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.Consumer;
 
 import org.springframework.stereotype.Service;
 
+import com.autarkos.host.DockerInventorySnapshot;
 import com.autarkos.marketplace.install.models.RuntimeModels;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
 import com.autarkos.system.AutarkOsIdentity;
@@ -143,6 +145,20 @@ public class ManagedAppAttestationService {
     public ManagedStorageContractService.Contract durableStorage(InstalledApp app, boolean verifyLive) {
         Result attestation = requireAttestation(app);
         return storageContracts.require(attestation.app(), attestation.runtimeMetadata(), verifyLive);
+    }
+
+    // attest already proved the saved mount contract matches Compose for this registration.
+    public void verifyInventoryStorage(Result attestation, DockerInventorySnapshot inventory) {
+        if (!attestation.managed()) throw new InstallationException(attestation.message());
+        storageContracts.verifyLive(attestation.app(), attestation.runtimeMetadata().mountContract(), inventory);
+    }
+
+    public Consumer<InstalledApp> storageCheckForReport() {
+        var check = storageContracts.storageCheckForReport();
+        return app -> {
+            Result attestation = requireAttestation(app);
+            check.accept(attestation.app(), attestation.runtimeMetadata());
+        };
     }
 
     private Result requireAttestation(InstalledApp app) {

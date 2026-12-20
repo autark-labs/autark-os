@@ -406,11 +406,11 @@ class DiscoverServiceTests {
                 .map(this::runtime)
                 .toList();
         var backups = mock(com.autarkos.backups.BackupService.class);
-        org.mockito.Mockito.when(backups.backupUnavailableReason(org.mockito.ArgumentMatchers.any())).thenReturn("");
+        org.mockito.Mockito.when(backups.inventoryBackupCheck(org.mockito.ArgumentMatchers.any())).thenReturn(registration -> "");
         return new com.autarkos.apps.ApplicationInventoryService(
                 catalogService(), installedAppRepository, managedApps,
                 mock(com.autarkos.apps.recovery.AppRecoveryService.class), backups)
-                .apps(observedServices.observedServices(), runtimes, Map.of());
+                .apps(com.autarkos.testsupport.DockerInventoryTestData.empty(), observedServices.observedServices(), runtimes, Map.of());
     }
 
     private com.autarkos.marketplace.install.AppRuntimeView runtime(InstalledApp app) {

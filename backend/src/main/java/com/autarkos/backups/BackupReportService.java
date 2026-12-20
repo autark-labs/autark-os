@@ -9,14 +9,20 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
+import org.springframework.util.function.SingletonSupplier;
+
 import com.autarkos.api.AutarkOsStates;
+import com.autarkos.host.DockerInventorySnapshot;
 import com.autarkos.jobs.AutarkOsJob;
 import com.autarkos.jobs.AutarkOsJobService;
 import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
+import com.autarkos.marketplace.install.AppRuntimeFiles;
+import com.autarkos.marketplace.install.ManagedAppAttestationService;
 import com.autarkos.marketplace.install.InstalledApp;
 import com.autarkos.marketplace.install.InstalledAppRepository;
 import com.autarkos.marketplace.install.models.InstallModels;
@@ -33,10 +39,9 @@ class BackupReportService {
     private final MarketplaceCatalogService catalogService;
     private final RuntimeFileOperations fileOperations;
     private final BackupContractService backupContractService;
-    private final Supplier<Path> backupRoot;
+    private final ManagedAppAttestationService managedApps;
     private final BackupDestinationService destinationService;
     private final AutarkOsJobService jobs;
-    private final java.util.function.Function<InstalledApp, String> backupUnavailableReason;
 
     BackupReportService(
             InstalledAppRepository installedAppRepository,
@@ -45,8 +50,8 @@ class BackupReportService {
             MarketplaceCatalogService catalogService,
             RuntimeFileOperations fileOperations,
             BackupContractService backupContractService,
-            Supplier<Path> backupRoot,
-            BackupDestinationService destinationService, java.util.function.Function<InstalledApp, String> backupUnavailableReason,
+            ManagedAppAttestationService managedApps,
+            BackupDestinationService destinationService,
             AutarkOsJobService jobs) {
         this.installedAppRepository = installedAppRepository;
         this.backupRepository = backupRepository;
@@ -54,31 +59,87 @@ class BackupReportService {
         this.catalogService = catalogService;
         this.fileOperations = fileOperations;
         this.backupContractService = backupContractService;
-        this.backupRoot = backupRoot;
+        this.managedApps = managedApps;
         this.destinationService = destinationService;
         this.jobs = jobs;
-        this.backupUnavailableReason = backupUnavailableReason;
     }
 
-    BackupModels.BackupReport report(List<InstalledApp> installedApps) {
-        Map<String, ApplicationManifest> manifestsById = catalogService.findAll().stream()
-                .collect(java.util.stream.Collectors.toMap(ApplicationManifest::id, manifest -> manifest));
-        List<BackupModels.AppBackupStatus> apps = installedApps.stream()
-                .map(app -> appStatus(app, manifestsById))
-                .sorted(Comparator.comparing(BackupModels.AppBackupStatus::appName))
-                .toList();
+    Function<ManagedAppAttestationService.Result, String> inventoryBackupCheck(DockerInventorySnapshot inventory) {
+        var destination = SingletonSupplier.of(destinationService::current);
+        return registration -> backupUnavailableReason(registration.app(),
+                () -> backupContractService.backupContract(registration.app()), destination,
+                () -> managedApps.verifyInventoryStorage(registration, inventory));
+    }
+
+    String backupUnavailableReason(InstalledApp app) {
+        return backupUnavailableReason(app, () -> backupContractService.backupContract(app),
+                destinationService::current, () -> managedApps.durableStorage(app, true));
+    }
+
+    private String backupUnavailableReason(InstalledApp app, Supplier<BackupModels.BackupContract> contractSource,
+            Supplier<BackupModels.BackupDestination> destinationSource, Runnable checkStorage) {
+        if (!AppRuntimeFiles.hasComposeFile(app.runtimePath())) {
+            return "The original Compose file is missing. Review recovery in My Apps before backing up this app.";
+        }
+        var contract = contractSource.get();
+        if (contract.reviewRequired()) return contract.summary();
+        if (installedAppRepository.settingsRecoveryFor(app.appId()).isPresent()) {
+            return "This app has an unfinished settings change. Use Repair in My Apps first.";
+        }
+        var destination = destinationSource.get();
+        if (!destination.ready()) return destination.message();
+        try {
+            checkStorage.run();
+        } catch (RuntimeException failure) {
+            return "The managed data for this app could not be confirmed. Review it in My Apps before backing it up.";
+        }
+        return "";
+    }
+
+    private record Protection(InstalledApp app, ApplicationManifest manifest, InstallModels.BackupPolicy policy,
+            List<RestorePoint> points, boolean protectedByBackups) { }
+
+    private Protection protection(InstalledApp app) {
+        var manifest = catalogService.findById(app.appId()).orElse(null);
+        var policy = installedAppRepository.settingsFor(app.appId())
+                .map(InstallModels.InstallSettings::backup).orElse(InstallModels.BackupPolicy.defaults());
+        var points = backupRepository.containingApp(app.appId()).stream().map(RestorePoints::toDomain).toList();
+        boolean protectedByBackups = AutarkOsStates.BackupState.PROTECTED_BY_RESTORE_POINT.equals(
+                BackupProtectionPolicy.state(policy.enabled(), manifest, points));
+        return new Protection(app, manifest, policy, points, protectedByBackups);
+    }
+
+    BackupModels.ProtectionSummary protectionSummary(List<InstalledApp> installedApps) {
+        return summarize(installedApps.stream().map(this::protection).toList());
+    }
+
+    private BackupModels.ProtectionSummary summarize(List<Protection> apps) {
         List<RestorePoint> recent = backupRepository.recent(20).stream()
                 .map(RestorePoints::toDomain)
                 .toList();
-        int protectedApps = (int) apps.stream().filter(BackupModels.AppBackupStatus::protectedByBackups).count();
+        int protectedApps = (int) apps.stream().filter(Protection::protectedByBackups).count();
         int failedBackups = (int) recent.stream()
                 .filter(point -> AutarkOsStates.RestorePointStatus.FAILED.equals(point.status())
                         || AutarkOsStates.RestorePointStatus.FAILED.equals(point.verificationStatus()))
                 .count();
-        BackupModels.BackupDestination destination = destinationService.current();
+        var destination = destinationService.current();
+        String status = !destination.ready() || failedBackups > 0 ? "warning"
+                : protectedApps < apps.size() ? "attention" : "protected";
+        return new BackupModels.ProtectionSummary(status, headline(status, destination), apps.size(),
+                protectedApps, failedBackups, recent, destination);
+    }
+
+    BackupModels.BackupReport report(List<InstalledApp> installedApps) {
+        var protection = installedApps.stream().map(this::protection).toList();
+        var summary = summarize(protection);
+        var destination = summary.destination();
+        var settings = projectSettingsService.current();
+        var checkStorage = managedApps.storageCheckForReport();
+        List<BackupModels.AppBackupStatus> apps = protection.stream()
+                .map(app -> appStatus(app, settings, destination, checkStorage))
+                .sorted(Comparator.comparing(BackupModels.AppBackupStatus::appName))
+                .toList();
         long backupStorage = destination.ready() ? fileOperations.measuredDirectorySize(Path.of(destination.configuredPath())) : -1;
-        String status = destination.ready() ? status(apps, failedBackups) : "warning";
-        ProjectSettings settings = projectSettingsService.current();
         RestorePoint lastRoutine = backupRepository.latestRoutine(false).map(RestorePoints::toDomain).orElse(null);
         RestorePoint lastSuccessfulRoutine = backupRepository.latestRoutine(true).map(RestorePoints::toDomain).orElse(null);
         RestorePoint lastSuccessfulVerification = backupRepository.latestSuccessfulVerification().map(RestorePoints::toDomain).orElse(null);
@@ -86,9 +147,9 @@ class BackupReportService {
         AutarkOsJob lastScheduledJob = jobs.latestScheduledJob(AutarkOsStates.JobType.BACKUP, "__routine__").orElse(null);
 
         return new BackupModels.BackupReport(
-                status,
-                headline(status, destination),
-                summary(installedApps.size(), protectedApps, failedBackups, destination),
+                summary.status(),
+                summary.headline(),
+                summary(summary.totalApps(), summary.protectedApps(), summary.failedBackups(), destination),
                 new BackupModels.BackupSettingsSummary(
                         settings.automaticBackupsEnabled(),
                         settings.backupFrequency(),
@@ -102,14 +163,14 @@ class BackupReportService {
                         lastSuccessfulRoutine,
                         lastSuccessfulVerification,
                         nextRoutineRun(settings, Instant.now())),
-                installedApps.size(),
-                protectedApps,
-                installedApps.size() - protectedApps,
-                failedBackups,
+                summary.totalApps(),
+                summary.protectedApps(),
+                summary.totalApps() - summary.protectedApps(),
+                summary.failedBackups(),
                 backupStorage,
                 destination.configuredPath(),
                 apps,
-                recent,
+                summary.recentRestorePoints(),
                 destination,
                 Instant.now());
     }
@@ -165,26 +226,24 @@ class BackupReportService {
         return ZonedDateTime.of(date, parseBackupTime(settings.backupTime()), zone).toInstant();
     }
 
-    private BackupModels.AppBackupStatus appStatus(InstalledApp app, Map<String, ApplicationManifest> manifestsById) {
-        Optional<InstallModels.InstallSettings> settings = installedAppRepository.settingsFor(app.appId());
-        InstallModels.BackupPolicy policy = settings.map(InstallModels.InstallSettings::backup).orElse(InstallModels.BackupPolicy.defaults());
-        List<RestorePoint> restorePoints = backupRepository.containingApp(app.appId()).stream()
-                .map(RestorePoints::toDomain)
-                .toList();
-        RestorePoint latest = restorePoints.stream().findFirst().orElse(null);
+    private BackupModels.AppBackupStatus appStatus(Protection protection, ProjectSettings settings,
+            BackupModels.BackupDestination destination, Consumer<InstalledApp> checkStorage) {
+        var app = protection.app();
+        var policy = protection.policy();
+        var restorePoints = protection.points();
+        var latest = restorePoints.stream().findFirst().orElse(null);
         long dataSize = fileOperations.directorySize(Path.of(app.runtimePath()));
-        BackupModels.BackupContract contract = backupContractService.backupContract(app, manifestsById.get(app.appId()));
-        String backupUnavailableReason = this.backupUnavailableReason.apply(app);
+        var contract = backupContractService.backupContract(app, protection.manifest());
+        String backupUnavailableReason = backupUnavailableReason(app, () -> contract, () -> destination, () -> checkStorage.accept(app));
         boolean backupAvailable = backupUnavailableReason.isBlank();
-        boolean protectedByBackups = AutarkOsStates.BackupState.PROTECTED_BY_RESTORE_POINT.equals(
-                BackupProtectionPolicy.state(policy.enabled(), manifestsById.get(app.appId()), restorePoints));
+        boolean protectedByBackups = protection.protectedByBackups();
         String status = protectedByBackups ? "protected" : appBackupStatus(policy, latest, contract, backupAvailable);
         return new BackupModels.AppBackupStatus(
                 app.appId(),
                 app.appName(),
                 status,
                 "protected".equals(status),
-                projectSettingsService.current().backupFrequency(),
+                settings.backupFrequency(),
                 policy.retention(),
                 Math.toIntExact(Math.min(
                         Integer.MAX_VALUE,
@@ -198,7 +257,7 @@ class BackupReportService {
                         : statusMessage(policy, latest, contract, backupAvailable, backupUnavailableReason),
                 backupAvailable,
                 backupUnavailableReason,
-                nextBackup(policy),
+                policy.enabled() ? nextRunLabel(settings) : "Not scheduled",
                 Instant.now());
     }
 
@@ -295,23 +354,6 @@ class BackupReportService {
         } catch (RuntimeException exception) {
             return LocalTime.of(2, 0);
         }
-    }
-
-    private String nextBackup(InstallModels.BackupPolicy policy) {
-        if (!policy.enabled()) {
-            return "Not scheduled";
-        }
-        return nextRunLabel(projectSettingsService.current());
-    }
-
-    private String status(List<BackupModels.AppBackupStatus> apps, int failedBackups) {
-        if (failedBackups > 0) {
-            return "warning";
-        }
-        if (apps.stream().anyMatch(app -> !app.protectedByBackups() || "not_backed_up".equals(app.status()))) {
-            return "attention";
-        }
-        return "protected";
     }
 
     private String headline(String status, BackupModels.BackupDestination destination) {

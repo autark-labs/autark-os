@@ -4,6 +4,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 
@@ -14,6 +17,7 @@ import com.autarkos.api.AutarkOsIssueFactory;
 import com.autarkos.api.AutarkOsStates;
 import com.autarkos.apps.recovery.AppRecoveryModels;
 import com.autarkos.apps.recovery.AppRecoveryService;
+import com.autarkos.host.DockerInventorySnapshot;
 import com.autarkos.host.ObservedService;
 import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
 import com.autarkos.marketplace.install.AppRuntimeFiles;
@@ -46,13 +50,18 @@ public class ApplicationInventoryService {
     }
 
     public List<ApplicationView> apps(
+            DockerInventorySnapshot inventory,
             List<ObservedService> evidence,
             List<AppRuntimeView> runtimes,
             Map<String, AppOperationView> operations) {
+        var backupCheck = backups.inventoryBackupCheck(inventory);
+        var registered = installedAppRepository.findAllApps().stream()
+                .collect(Collectors.toMap(InstalledApp::appId, Function.identity()));
         Map<String, AppRuntimeView> runtimeByAppId = runtimes.stream()
-                .collect(java.util.stream.Collectors.toMap(AppRuntimeView::appId, view -> view, (left, right) -> left));
+                .collect(Collectors.toMap(AppRuntimeView::appId, view -> view, (left, right) -> left));
         return catalogService.findAll().stream()
-                .map(manifest -> appView(manifest, evidence, runtimeByAppId.get(manifest.id()),
+                .map(manifest -> appView(manifest, evidence, registered.get(manifest.id()),
+                        backupCheck, runtimeByAppId.get(manifest.id()),
                         operations.getOrDefault(manifest.id(), AppOperationView.idle())))
                 .sorted(Comparator.comparing(ApplicationView::name, String.CASE_INSENSITIVE_ORDER))
                 .toList();
@@ -61,16 +70,17 @@ public class ApplicationInventoryService {
     private ApplicationView appView(
             ApplicationManifest manifest,
             List<ObservedService> evidence,
+            InstalledApp registered,
+            Function<ManagedAppAttestationService.Result, String> backupCheck,
             AppRuntimeView runtime,
             AppOperationView operation) {
         boolean installing = AutarkOsStates.OperationKind.INSTALLING.equals(operation.kind());
-        InstalledApp registered = installedAppRepository.findAppById(manifest.id()).orElse(null);
         ManagedAppAttestationService.Result attestation = managedApps.attest(registered);
         InstalledApp storedRegistration = !attestation.managed() ? null
                 : registered;
         AppRecoveryModels.RecoveryPlan recoveryPlan = installing || attestation.managed()
                 ? null
-                : recovery.applicablePlan(manifest.id(), evidence).orElse(null);
+                : recovery.applicablePlan(manifest.id(), evidence, registered != null).orElse(null);
         ObservedService registrationLost = matchingObserved(manifest.id(), evidence,
                 service -> AutarkOsStates.OwnershipState.OWNED_MANAGED.equals(service.ownershipState())).orElse(null);
         ObservedService legacy = matchingObserved(manifest.id(), evidence, service -> AutarkOsStates.OwnershipState.LEGACY_AUTARK_OS.equals(service.ownershipState())).orElse(null);
@@ -108,7 +118,8 @@ public class ApplicationInventoryService {
                 statusTone(relationship),
                 cardTone(relationship),
                 primaryAction,
-                installing ? List.of(primaryAction) : availableActions(manifest.id(), relationship, installed, runtime, operation, observedService, reviewExistingHref),
+                installing ? List.of(primaryAction) : availableActions(manifest.id(), relationship, () -> backupCheck.apply(attestation),
+                        runtime, operation, observedService, reviewExistingHref),
                 relationship == ApplicationRelationship.MANAGED ? runtime : null,
                 applicationEvidence);
     }
@@ -156,13 +167,13 @@ public class ApplicationInventoryService {
     private List<ApplicationAction> availableActions(
             String appId,
             ApplicationRelationship relationship,
-            InstalledApp installed,
+            Supplier<String> backupCheck,
             AppRuntimeView runtime,
             AppOperationView operation,
             ObservedService observedService,
             String reviewExistingHref) {
         return switch (relationship) {
-            case MANAGED -> managedActions(installed, runtime, operation);
+            case MANAGED -> managedActions(backupCheck, runtime, operation);
             case RECOVERY_REQUIRED -> recoveryActions(observedService, reviewExistingHref);
             case BLOCKED -> existingServiceActions(
                     observedService,
@@ -173,10 +184,7 @@ public class ApplicationInventoryService {
         };
     }
 
-    private List<ApplicationAction> managedActions(InstalledApp installed, AppRuntimeView runtime, AppOperationView operation) {
-        if (runtime == null) {
-            return List.of(manage(installed.appId()));
-        }
+    private List<ApplicationAction> managedActions(Supplier<String> backupCheck, AppRuntimeView runtime, AppOperationView operation) {
         if (operation != null && !AutarkOsStates.OperationKind.IDLE.equals(operation.kind())
                 && !AutarkOsStates.OperationKind.FAILED.equals(operation.kind())) {
             return List.of();
@@ -199,7 +207,7 @@ public class ApplicationInventoryService {
                     : action);
             actions.add(new ApplicationAction("settings", "Settings", "action", "/api/apps/" + runtime.appId() + "/settings", "PUT", true, missingCompose));
         }
-        String backupReason = backups.backupUnavailableReason(installed);
+        String backupReason = backupCheck.get();
         actions.add(post("backup", "Create backup", "/api/backups/apps/" + runtime.appId() + "/run", !backupReason.isBlank(), backupReason));
         if (runtime.state() == ApplicationRuntimeState.DEGRADED || runtime.state() == ApplicationRuntimeState.MISSING) {
             actions.add(post("repair", "Repair", "/api/apps/" + runtime.appId() + "/repair", !composeAvailable, composeAvailable ? "" : missingCompose));
@@ -408,7 +416,7 @@ public class ApplicationInventoryService {
             Map<String, Object> values = new com.fasterxml.jackson.databind.ObjectMapper().readValue(json, Map.class);
             return values.entrySet().stream()
                     .filter(entry -> entry.getValue() != null)
-                    .collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, entry -> String.valueOf(entry.getValue())));
+                    .collect(Collectors.toMap(Map.Entry::getKey, entry -> String.valueOf(entry.getValue())));
         } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
             return Map.of();
         }

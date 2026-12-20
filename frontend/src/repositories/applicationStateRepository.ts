@@ -2,43 +2,39 @@ import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-quer
 import { ApplicationStateAPIClient } from '@/api/ApplicationStateAPIClient';
 import type { ApplicationState, ApplicationStateFreshness, ApplicationView } from '@/types/applicationState';
 import {
-  accessByAppId,
   applications,
   applicationStateFreshness,
   applicationStateQueryKey,
   applicationStateUpdatedAt,
   catalogAppIsManaged,
-  healthByAppId,
   telemetryByAppId,
 } from './applicationStateRepository.logic';
-import type { AppAccessCheck, AppHealthSnapshot, AppTelemetry } from '@/types/app';
 
 export {
-  accessByAppId,
   applications,
   applicationStateFreshness,
   applicationStateQueryKey,
   applicationStateUpdatedAt,
   catalogAppIsManaged,
-  healthByAppId,
   telemetryByAppId,
 };
 
 export type ApplicationStateRepositoryView = {
-  accessByAppId: Record<string, AppAccessCheck>;
   applications: ApplicationView[];
   freshness: ApplicationStateFreshness;
-  healthByAppId: Record<string, AppHealthSnapshot>;
-  telemetryByAppId: Record<string, AppTelemetry>;
-  updatedAt: Date | null;
 };
 
-// updatedAt belongs to the inventory. Failed and running refreshes keep the same
-// inventory timestamp, so they must still be allowed to update freshness.
+// A failed or running refresh retains the previous inventory timestamp.
+// Order its freshness metadata separately so a late success cannot hide a warning.
 function olderInventory(client: QueryClient, incoming: ApplicationState) {
-  const current = applicationStateUpdatedAt(client.getQueryData<ApplicationState>(applicationStateQueryKey));
-  const next = applicationStateUpdatedAt(incoming);
-  return current && (!next || next < current);
+  const cached = client.getQueryData<ApplicationState>(applicationStateQueryKey);
+  const current = applicationStateUpdatedAt(cached)?.getTime();
+  if (current === undefined) return false;
+  const next = applicationStateUpdatedAt(incoming)?.getTime();
+  if (next !== current) return next === undefined || next < current;
+  const lastStart = Date.parse(cached?.refreshStartedAt ?? '');
+  const nextStart = Date.parse(incoming.refreshStartedAt ?? '');
+  return nextStart < lastStart;
 }
 
 async function readInventory(client: QueryClient, request: Promise<ApplicationState>) {
@@ -63,9 +59,7 @@ export function useApplicationStateQuery() {
 
 export function useApplicationStateRepository(): ApplicationStateRepositoryView & {
   applicationState: ApplicationState | undefined;
-  error: unknown;
   isFetching: boolean;
-  isLoading: boolean;
   refresh: () => Promise<ApplicationState | undefined>;
 } {
   const query = useApplicationStateQuery();
@@ -74,14 +68,10 @@ export function useApplicationStateRepository(): ApplicationStateRepositoryView 
   const error = query.error;
   const freshness = applicationStateFreshness(state, { transportError: error });
   return {
-    accessByAppId: accessByAppId(state),
     applicationState: state,
     applications: applications(state),
-    error,
     freshness,
-    healthByAppId: healthByAppId(state),
-    isFetching: query.isFetching,
-    isLoading: query.isLoading,
+    get isFetching() { return query.isFetching; },
     refresh: async () => {
       await queryClient.cancelQueries({ queryKey: applicationStateQueryKey });
       return queryClient.fetchQuery({
@@ -91,8 +81,6 @@ export function useApplicationStateRepository(): ApplicationStateRepositoryView 
         retry: false,
       });
     },
-    telemetryByAppId: telemetryByAppId(state),
-    updatedAt: applicationStateUpdatedAt(state),
   };
 }
 

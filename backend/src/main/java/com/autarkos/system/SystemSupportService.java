@@ -98,18 +98,18 @@ public class SystemSupportService {
                 context.version(),
                 context.failures().size(),
                 context.findings(),
-                unifiedIssues(),
+                unifiedIssues(context.setup()),
                 context.redactionRules(),
                 context.commands(),
                 context.checkedAt()), SupportModels.SupportSummary.class);
     }
 
-    List<AutarkOsIssue> unifiedIssues() {
+    List<AutarkOsIssue> unifiedIssues(SystemSetupModels.SystemSetupStatus setup) {
         if (systemSummaryProvider == null) {
             return List.of();
         }
         try {
-            return systemSummaryProvider.summary().issues();
+            return systemSummaryProvider.issues(setup);
         } catch (RuntimeException exception) {
             return List.of();
         }
@@ -261,13 +261,13 @@ public class SystemSupportService {
             return unavailableSummary("storage", "Storage");
         }
         try {
-            StorageModels.StorageReport report = storageService.report();
+            var report = storageService.overview();
             return new SupportModels.SupportDomainSummary(
                     "storage",
                     "Storage",
                     report.status(),
                     redact(report.headline()),
-                    redact(report.summary()) + " Apps using storage: " + report.apps().size() + ". Orphaned folders: " + report.orphanedData().size() + ".");
+                    redact(report.summary()) + " Apps using storage: " + report.apps().size() + ". Orphaned folders: " + report.orphanPaths().size() + ".");
         } catch (RuntimeException exception) {
             return failedSummary("storage", "Storage", exception);
         }
@@ -278,7 +278,7 @@ public class SystemSupportService {
             return unavailableSummary("backups", "Backups");
         }
         try {
-            BackupModels.BackupReport report = backupService.report();
+            BackupModels.ProtectionSummary report = backupService.protectionSummary();
             return new SupportModels.SupportDomainSummary(
                     "backups",
                     "Backups",

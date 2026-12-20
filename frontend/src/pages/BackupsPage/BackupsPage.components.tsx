@@ -26,6 +26,7 @@ export function RestoreFlowDialog({
   flow,
   loading,
   onClose,
+  onReturnFocus,
   onRestore,
   onRetryPlan,
   onTargetChange,
@@ -39,6 +40,7 @@ export function RestoreFlowDialog({
   flow: RestoreFlowState | null;
   loading: boolean;
   onClose: () => void;
+  onReturnFocus: () => void;
   onRestore: () => void;
   onRetryPlan: () => void;
   onTargetChange: (appId: string | null) => void;
@@ -62,7 +64,12 @@ export function RestoreFlowDialog({
 
   return (
     <Dialog open={Boolean(flow)} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-2xl overflow-y-auto border-sky-400/30 bg-slate-900 text-slate-100 sm:w-full">
+      <DialogContent
+        onCloseAutoFocus={event => {
+          event.preventDefault();
+          onReturnFocus();
+        }}
+        className="max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-2xl overflow-y-auto border-sky-400/30 bg-slate-900 text-slate-100 sm:w-full">
         <DialogHeader>
           <DialogTitle>{reviewingDetails ? details?.title || 'Restore point details' : submissionStarted ? 'Restore status' : flow?.phase === 'loading' ? 'Restore point details' : plan?.title || 'Restore backup'}</DialogTitle>
           <DialogDescription className="text-slate-400">

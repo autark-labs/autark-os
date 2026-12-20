@@ -64,6 +64,7 @@ class StorageServiceTests {
 
         StorageModels.StorageReport report = service.report();
 
+        assertThat(service.overview().status()).isEqualTo(report.status());
         assertThat(report.status()).isEqualTo("warning");
         assertThat(report.hostDisk().usedPercent()).isEqualTo(-1);
         assertThat(report.hostDisk().usableBytes()).isEqualTo(-1);
@@ -88,6 +89,10 @@ class StorageServiceTests {
 
         StorageModels.StorageReport report = service.report();
 
+        var overview = service.overview();
+        assertThat(overview.status()).isEqualTo(report.status());
+        assertThat(overview.apps()).extracting(InstalledApp::appId).containsExactly("homepage");
+        assertThat(overview.orphanPaths()).containsExactly(layout.appRoot("vaultwarden"));
         assertThat(report.apps()).extracting(StorageModels.AppStorageUsage::appId).containsExactly("homepage");
         assertThat(report.apps().getFirst().backupFrequency()).isEqualTo("daily");
         assertThat(repository.settingsFor("homepage").orElseThrow().backup().frequency()).isEqualTo("hourly");

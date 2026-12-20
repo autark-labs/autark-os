@@ -9,9 +9,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.BiConsumer;
+import java.util.function.Supplier;
 
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.stereotype.Service;
+import org.springframework.util.function.SingletonSupplier;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -58,6 +61,17 @@ public class ManagedStorageContractService {
     }
 
     public Contract require(InstalledApp app, RuntimeModels.AppRuntimeMetadata metadata, boolean verifyLive) {
+        return require(app, metadata, verifyLive ? dockerInventory::requireFresh : null);
+    }
+
+    // Never share this observation with a mutation or a subsequent report.
+    BiConsumer<InstalledApp, RuntimeModels.AppRuntimeMetadata> storageCheckForReport() {
+        Supplier<DockerInventorySnapshot> inventory = SingletonSupplier.of(dockerInventory::capture);
+        return (app, metadata) -> require(app, metadata, inventory);
+    }
+
+    private Contract require(InstalledApp app, RuntimeModels.AppRuntimeMetadata metadata,
+            Supplier<DockerInventorySnapshot> inventory) {
         Path appRoot = Path.of(app.runtimePath()).toAbsolutePath().normalize();
         ApplicationManifest manifest = readManifest(appRoot);
         List<RuntimeModels.ManagedMount> composeMounts = readComposeMounts(appRoot.resolve("compose.yaml"));
@@ -68,8 +82,8 @@ public class ManagedStorageContractService {
             throw blocked(app, "The saved Compose storage no longer matches the installed mount contract.");
         }
         Map<String, Path> protectedPaths = protectedPaths(app, manifest, composeMounts, appRoot);
-        if (verifyLive) {
-            verifyLive(app, composeMounts);
+        if (inventory != null) {
+            verifyLive(app, composeMounts, inventory.get());
         }
         return new Contract(app, protectedPaths);
     }
@@ -147,6 +161,7 @@ public class ManagedStorageContractService {
     }
 
     public Map<Path, CleanupAssessment> assessOrphans(List<Path> appRoots) {
+        if (appRoots.isEmpty()) return Map.of();
         Map<Path, CleanupAssessment> assessments = new LinkedHashMap<>();
         DockerInventorySnapshot snapshot;
         try {
@@ -294,8 +309,8 @@ public class ManagedStorageContractService {
         return protectedPaths;
     }
 
-    private void verifyLive(InstalledApp app, List<RuntimeModels.ManagedMount> expected) {
-        DockerInventorySnapshot snapshot = dockerInventory.requireFresh();
+    void verifyLive(InstalledApp app, List<RuntimeModels.ManagedMount> expected,
+            DockerInventorySnapshot snapshot) {
         snapshot.requireMutationOwnership(app.appId());
         List<DockerInventorySnapshot.Container> containers = snapshot.ownedContainerEvidenceFor(app.appId(), app.composeProject());
         if (containers.isEmpty()) return;

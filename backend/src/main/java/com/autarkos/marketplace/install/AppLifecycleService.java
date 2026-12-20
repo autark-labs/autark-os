@@ -110,14 +110,17 @@ public class AppLifecycleService {
     }
 
     public List<AppRuntimeView> listApps(DockerInventorySnapshot inventory) {
-        return managedInstalledApps().stream()
+        var apps = managedInstalledApps();
+        if (apps.isEmpty()) return List.of();
+        var access = privateAccessStateResolver.snapshot();
+        return apps.stream()
                 .filter(app -> !inventory.hasOwnershipConflict(app.appId()))
-                .map(app -> refresh(app, inventory, false))
+                .map(app -> refresh(app, inventory, access))
                 .toList();
     }
 
     public AppRuntimeView getApp(String appId) {
-        return refresh(requireManagedApp(appId, "manage"), dockerInventory.requireFresh(), false);
+        return refresh(requireManagedApp(appId, "manage"));
     }
 
     public RuntimeModels.AppTelemetry telemetry(String appId) {
@@ -895,10 +898,11 @@ public class AppLifecycleService {
     }
 
     private AppRuntimeView refresh(InstalledApp app) {
-        return refresh(app, dockerInventory.requireFresh(), false);
+        return refresh(app, dockerInventory.requireFresh(), privateAccessStateResolver.snapshot());
     }
 
-    private AppRuntimeView refresh(InstalledApp app, DockerInventorySnapshot inventory, boolean includeTelemetry) {
+    private AppRuntimeView refresh(InstalledApp app, DockerInventorySnapshot inventory,
+            PrivateAccessStateResolver.Snapshot access) {
         ApplicationManifest manifest = catalogService.findById(app.appId()).orElse(null);
         inventory.requireUsable();
         List<RuntimeModels.DockerContainerStatus> containers = inventory.ownedContainersFor(app.appId(), app.composeProject());
@@ -910,7 +914,6 @@ public class AppLifecycleService {
         List<com.autarkos.marketplace.model.ConfigurationItem> appConfiguration = manifest == null || manifest.configuration() == null ? List.of() : manifest.configuration();
         String accessUrl = runtimeStatusResolver.accessUrl(app, manifest, containers);
         InstallModels.InstallSettings settings = settingsPolicy.normalizeSettings(repository.settingsFor(app.appId()).orElseGet(() -> InstallModels.InstallSettings.defaults(accessUrl)), app, manifest, accessUrl);
-        RuntimeModels.AppTelemetry telemetry = includeTelemetry ? telemetry(containers) : RuntimeModels.AppTelemetry.unavailable();
         if (accessUrl != null && !accessUrl.equals(app.accessUrl()) && repository.settingsRecoveryFor(app.appId()).isEmpty()) {
             repository.save(new InstalledApp(
                     app.appId(),
@@ -939,14 +942,15 @@ public class AppLifecycleService {
                     settings.autoRepairEnabled()), app, manifest, accessUrl);
             repository.saveSettings(app.appId(), settings);
         }
-        PrivateAccessState privateAccess = privateAccessStateResolver.resolve(app.appId(), settings, accessUrl);
+        PrivateAccessState privateAccess = privateAccessStateResolver.resolve(
+                app.appId(), settings, accessUrl, access.status(), access.config());
         String verifiedPrivateUrl = privateAccess.verifiedPrivateUrl();
         GuideModels.PostInstallGuide usageGuide = usageGuide(manifest, accessUrl, verifiedPrivateUrl);
         GuideModels.AppSetupGuide setupGuide = setupGuide(manifest, accessUrl, verifiedPrivateUrl);
         AccessModels.AccessDesiredState desiredAccess = settingsPolicy.desiredAccessState(settings, manifest, accessUrl, privateAccess);
         AccessModels.AccessObservedState observedAccess = settingsPolicy.observedAccessState(settings, accessUrl, privateAccess);
         AccessModels.AppAccessRoute accessRoute = settingsPolicy.accessRoute(settings, accessUrl, observedAccess, privateAccess);
-        AppHealthSnapshot healthSnapshot = healthService.healthSnapshot(app, manifest, containers, status);
+        AppHealthSnapshot healthSnapshot = healthService.healthSnapshot(app, manifest, status, accessUrl, settings, privateAccess);
         repository.updateStatus(app.appId(), healthSnapshot.status());
         String remediationStatus = healthSnapshot.status();
         String backupState = backupState(app.appId(), settings);
@@ -975,7 +979,7 @@ public class AppLifecycleService {
                 settings.backup().label(),
                 backupState,
                 settings,
-                telemetry,
+                RuntimeModels.AppTelemetry.unavailable(),
                 healthSnapshot,
                 usageGuide,
                 setupGuide,
@@ -1031,10 +1035,6 @@ public class AppLifecycleService {
                         "username", environment.getOrDefault("COUCHDB_USER", "autarkos"),
                         "password", environment.getOrDefault("COUCHDB_PASSWORD", ""),
                         "database", "obsidian"));
-    }
-
-    private RuntimeModels.AppTelemetry telemetry(List<RuntimeModels.DockerContainerStatus> containers) {
-        return appTelemetryService.telemetryForContainers(containers);
     }
 
     private String firstPresent(String... values) {

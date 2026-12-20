@@ -38,6 +38,16 @@ public final class BackupModels {
             List<String> details) {
     }
 
+    public record ProtectionSummary(
+            String status,
+            String headline,
+            int totalApps,
+            int protectedApps,
+            int failedBackups,
+            List<RestorePoint> recentRestorePoints,
+            BackupDestination destination) {
+    }
+
     public record BackupReport(
             String status,
             String headline,

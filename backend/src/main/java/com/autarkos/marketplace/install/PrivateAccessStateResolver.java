@@ -25,11 +25,18 @@ final class PrivateAccessStateResolver {
     }
 
     PrivateAccessState resolve(String appId, InstallModels.InstallSettings settings, String accessUrl) {
+        var snapshot = snapshot();
+        return resolve(appId, settings, accessUrl, snapshot.status(), snapshot.config());
+    }
+
+    record Snapshot(TailscaleStatus status, TailscaleServeConfig config) { }
+
+    Snapshot snapshot() {
         TailscaleStatus tailscale = tailscaleService.status();
         TailscaleServeConfig config = tailscale.connected()
                 ? tailscaleService.serveConfig()
                 : TailscaleServeConfig.unavailable("not_connected", "Tailscale is not connected.", List.of());
-        return resolve(appId, settings, accessUrl, tailscale, config);
+        return new Snapshot(tailscale, config);
     }
 
     PrivateAccessState resolve(

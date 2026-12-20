@@ -288,9 +288,9 @@ function ReachabilityCard({
       className={cn(
         'overflow-hidden border-cyan-200/35 bg-cyan-950/80 p-0 shadow-sm shadow-cyan-950/25 transition hover:border-cyan-200/55 hover:bg-cyan-900/70',
         service.status === 'warning' && 'border-orange-300/45 bg-orange-950/75 shadow-orange-950/20 hover:border-orange-300/65 hover:bg-orange-900/70',
-        focused && 'border-cyan-200 bg-cyan-800/80 shadow-lg shadow-cyan-500/20 ring-2 ring-cyan-300/50',
         dragEnabled && 'cursor-grab active:cursor-grabbing',
         loading && 'animate-pulse opacity-80 ring-1 ring-cyan-300/40',
+        focused && 'border-cyan-200 bg-cyan-800/80 shadow-lg shadow-cyan-500/20 ring-2 ring-cyan-300/50',
       )}
       draggable={dragEnabled}
       id={reachabilityServiceElementId(service.id)}

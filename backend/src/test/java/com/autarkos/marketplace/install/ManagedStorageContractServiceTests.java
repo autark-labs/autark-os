@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -24,6 +25,30 @@ class ManagedStorageContractServiceTests {
 
     @TempDir
     Path tempDir;
+
+    @Test
+    void sharesLiveEvidenceOnlyWithinOneReportAndFailsClosedOnRefresh() throws Exception {
+        Path root = prepareRuntime();
+        var app = app(root);
+        var metadata = metadata(ManagedStorageContractService.readComposeMounts(root.resolve("compose.yaml")));
+        var captures = new AtomicInteger();
+        var inventory = DockerInventoryTestData.service(() -> captures.incrementAndGet() == 1
+                ? DockerInventoryTestData.empty() : DockerInventoryTestData.unavailable("offline"));
+        var service = new ManagedStorageContractService(new ManifestYamlReader(), new ManifestValidator(),
+                inventory, new AppRuntimeMetadataReader());
+
+        assertThat(service.assessOrphans(List.of())).isEmpty();
+        var check = service.storageCheckForReport();
+        assertThat(captures.get()).isZero();
+        check.accept(app, metadata);
+        check.accept(app, metadata);
+        assertThat(captures.get()).isOne();
+        assertThatThrownBy(() -> service.require(app, metadata, true)).hasMessageContaining("offline");
+        var refresh = service.storageCheckForReport();
+        assertThatThrownBy(() -> refresh.accept(app, metadata)).hasMessageContaining("offline");
+        assertThatThrownBy(() -> refresh.accept(app, metadata)).hasMessageContaining("offline");
+        assertThat(captures.get()).isEqualTo(3);
+    }
 
     @Test
     void provesSavedComposeMetadataAndLiveMountsAsOneContract() throws Exception {
@@ -62,7 +87,11 @@ class ManagedStorageContractServiceTests {
                         new RuntimeModels.DockerResourceClassification(
                                 DockerResourceOwnership.OWNED, "vaultwarden", "appinst_vaultwarden", "autarkos_current_vaultwarden"))));
 
-        assertThatThrownBy(() -> service(snapshot).require(app(appRoot), metadata(mounts), true))
+        var contracts = service(snapshot);
+        assertThatThrownBy(() -> contracts.verifyLive(app(appRoot), mounts, snapshot))
+                .isInstanceOf(InstallationException.class)
+                .hasMessageContaining("live container does not use its recorded durable storage");
+        assertThatThrownBy(() -> contracts.require(app(appRoot), metadata(mounts), true))
                 .isInstanceOf(InstallationException.class)
                 .hasMessageContaining("live container does not use its recorded durable storage");
     }

@@ -108,12 +108,12 @@ public class AppRecoveryService {
 
     public Optional<AppRecoveryModels.RecoveryPlan> applicablePlan(
             String appId,
-            List<ObservedService> evidence) {
+            List<ObservedService> evidence, boolean registered) {
         List<ObservedService> containers = strictDockerEvidence(appId, evidence);
         boolean currentRuntimeObserved = containers.stream().anyMatch(service ->
                 "owned_managed".equals(service.ownershipState())
                         && dockerOwnership.currentIdentity().instanceId().equals(service.autarkOsInstanceId()));
-        if (!currentRuntimeObserved && installedApps.findAppById(appId).isEmpty()) {
+        if (!currentRuntimeObserved && !registered) {
             return Optional.empty();
         }
         AppRecoveryModels.RecoveryPlan plan = buildPlan(appId, containers);

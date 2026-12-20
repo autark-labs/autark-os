@@ -9,20 +9,16 @@ import java.util.stream.Collectors;
 import com.autarkos.api.AutarkOsStates;
 import com.autarkos.marketplace.install.models.InstallModels;
 import com.autarkos.marketplace.install.models.ReliabilityModels;
-import com.autarkos.network.tailscale.TailscaleServeConfig;
 import com.autarkos.network.tailscale.TailscaleService;
-import com.autarkos.network.tailscale.TailscaleStatus;
 
 /** Builds the repository-backed reliability view used by monitoring and support. */
 public final class AppReliabilityService {
 
     private final InstalledAppRepository repository;
-    private final TailscaleService tailscaleService;
     private final PrivateAccessStateResolver privateAccessStateResolver;
 
     public AppReliabilityService(InstalledAppRepository repository, TailscaleService tailscaleService) {
         this.repository = repository;
-        this.tailscaleService = tailscaleService;
         this.privateAccessStateResolver = new PrivateAccessStateResolver(repository, tailscaleService);
     }
 
@@ -126,13 +122,11 @@ public final class AppReliabilityService {
     }
 
     private Map<String, PrivateAccessState> privateAccessStates(List<InstalledApp> apps) {
-        TailscaleStatus tailscale = tailscaleService.status();
-        TailscaleServeConfig config = tailscale.connected()
-                ? tailscaleService.serveConfig()
-                : TailscaleServeConfig.unavailable("not_connected", "Tailscale is not connected.", List.of());
+        if (apps.isEmpty()) return Map.of();
+        var snapshot = privateAccessStateResolver.snapshot();
         return apps.stream().collect(Collectors.toMap(
                 InstalledApp::appId,
-                app -> privateAccessStateResolver.resolve(app.appId(), settingsFor(app), app.accessUrl(), tailscale, config),
+                app -> privateAccessStateResolver.resolve(app.appId(), settingsFor(app), app.accessUrl(), snapshot.status(), snapshot.config()),
                 (left, right) -> left));
     }
 

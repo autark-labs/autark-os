@@ -256,3 +256,43 @@ test('launcher cards keep selection, geometry and focus while hovering without b
     await expect(card.getByRole('button', { name: /^Copy Vaultwarden/ })).toHaveCSS('opacity', '1');
   }
 });
+
+test('warm navigation keeps the latest inventory across Home, My Apps and Discover', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  let catalogs = 0;
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/discover/apps') catalogs++;
+  });
+  const warm = page.waitForResponse(response => response.url().endsWith('/api/discover/apps'));
+  await page.goto('/home');
+  await warm;
+  const snapshot: ApplicationState = await page.evaluate(async () => (await fetch('/api/application-state')).json());
+  const app = snapshot.applications.find(item => item.relationship === 'managed')!;
+  app.name = app.runtime!.appName = 'Renamed vault';
+  snapshot.updatedAt = '2025-01-16T12:00:00Z';
+  await page.route('**/api/application-state/refresh', route => route.fulfill({ json: snapshot }));
+  const refresh = async () => {
+    await page.getByRole('button', { name: 'App information', exact: true }).click();
+    await page.getByRole('button', { name: 'Refresh app information' }).click();
+    await page.keyboard.press('Escape');
+  };
+  await refresh();
+  await expect(page.getByRole('region', { name: 'Your Apps' })).toContainText(app.name);
+  await page.getByRole('link', { name: 'My Apps', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Manage Renamed vault', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Discover', exact: true }).first().click();
+  const catalog = page.getByRole('combobox', { name: 'Catalog' });
+  await catalog.focus();
+  await page.keyboard.press('Enter');
+  await page.getByRole('option', { name: 'All apps' }).click();
+  await expect(page.getByRole('button', { name: 'Select Renamed vault', exact: true })).toBeVisible();
+  expect(catalogs).toBe(1);
+
+  snapshot.updatedAt = '2025-01-14T12:00:00Z';
+  app.name = app.runtime!.appName = 'Older vault';
+  await refresh();
+  await expect(page.getByRole('button', { name: 'App refresh paused' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Select Renamed vault', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Home', exact: true }).first().click();
+  await expect(page.getByRole('region', { name: 'Your Apps' })).toContainText('Renamed vault');
+});

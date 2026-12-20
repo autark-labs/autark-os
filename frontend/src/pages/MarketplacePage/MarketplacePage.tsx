@@ -84,8 +84,7 @@ function MarketplacePage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<MarketplaceStatusFilter>('all');
   const [catalogScope, setCatalogScope] = useState('starter');
-  const [setupAnswers, setSetupAnswers] = useState<Record<string, unknown>>({});
-  const [setupAnswersAppId, setSetupAnswersAppId] = useState<string | null>(null);
+  const [setupDraft, setSetupDraft] = useState<{ appId: string; answers: Record<string, unknown> } | null>(null);
   const [backupAppId, setBackupAppId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -138,7 +137,12 @@ function MarketplacePage() {
       ? selectedApplication.availableActions.some(action => action.id === 'install_copy' && !action.disabled)
       : selectedApplication.relationship === 'available' && !selectedApplication.primaryAction.disabled
   ));
-  const previewEnabled = installReviewOpen && setupAnswersAppId === selectedApp?.id && applicationState.freshness.isCurrent;
+  const setupAnswers = useMemo(() => {
+    if (!selectedView) return {};
+    if (setupDraft?.appId === selectedView.application.id) return setupDraft.answers;
+    return Object.fromEntries(selectedView.setupSchema.inputs.map(input => [input.id, input.defaultValue ?? '']));
+  }, [selectedView, setupDraft]);
+  const previewEnabled = installReviewOpen && applicationState.freshness.isCurrent;
   const installPreviewQuery = useDiscoverInstallPreviewQuery(selectedApp?.id ?? null, setupAnswers, previewEnabled);
   const installPreview = previewEnabled && installPreviewQuery.isSuccess && !installPreviewQuery.isFetching ? installPreviewQuery.data : null;
   const previewError = installPreviewQuery.isError && !installPreviewQuery.isFetching ? apiErrorMessage(installPreviewQuery.error) : '';
@@ -197,12 +201,8 @@ function MarketplacePage() {
   }, [installReviewOpen]);
 
   useEffect(() => {
-    if (!selectedView || setupAnswersAppId === selectedView.application.id) {
-      return;
-    }
-    setSetupAnswers(Object.fromEntries(selectedView.setupSchema.inputs.map(input => [input.id, input.defaultValue ?? ''])));
-    setSetupAnswersAppId(selectedView.application.id);
-  }, [selectedView, setupAnswersAppId]);
+    if (setupDraft && setupDraft.appId !== selectedApp?.id) setSetupDraft(null);
+  }, [selectedApp?.id, setupDraft]);
 
   async function installApp(appId = selectedApp?.id) {
     if (!appId) {
@@ -305,8 +305,7 @@ function MarketplacePage() {
     if (!selectedApp) {
       return;
     }
-    setSetupAnswers(nextAnswers);
-    setSetupAnswersAppId(selectedApp.id);
+    setSetupDraft({ appId: selectedApp.id, answers: nextAnswers });
   }
 
   function dismissStartHere() {
@@ -514,6 +513,33 @@ function DiscoverGuidedHeader({ error, lastRefreshAt, onRefresh, refreshing }: {
   );
 }
 
+const catalogOptions = [
+  { value: 'starter', label: 'Starter apps' },
+  { value: 'ready', label: 'Ready apps' },
+  { value: 'all', label: 'All apps' },
+];
+const categoryOptions = categories.map(value => ({ value, label: value === 'All' ? 'All categories' : value }));
+
+function BrowseFilter({ label, value, options, onChange }: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  // Radix mounts even closed options for typeahead. Prepare them on keyboard focus or first open.
+  const [ready, setReady] = useState(false);
+  return (
+    <Select value={value} onValueChange={onChange} onOpenChange={() => setReady(true)}>
+      <SelectTrigger aria-label={label} onFocus={() => setReady(true)}>
+        <SelectValue>{options.find(option => option.value === value)?.label}</SelectValue>
+      </SelectTrigger>
+      {ready && <SelectContent>{options.map(option => (
+        <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+      ))}</SelectContent>}
+    </Select>
+  );
+}
+
 function MarketplaceBrowseSidebar({ catalogScope, onCatalogScopeChange, category, onCategoryChange }: {
   catalogScope: string;
   onCatalogScopeChange: (scope: string) => void;
@@ -522,14 +548,8 @@ function MarketplaceBrowseSidebar({ catalogScope, onCatalogScopeChange, category
 }) {
   return <aside className="flex min-h-0 flex-col gap-3 border-b border-border bg-app-surface p-3 xl:border-b-0 xl:border-r">
     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Browse</p>
-    <Select value={catalogScope} onValueChange={onCatalogScopeChange}>
-      <SelectTrigger aria-label="Catalog"><SelectValue /></SelectTrigger>
-      <SelectContent><SelectItem value="starter">Starter apps</SelectItem><SelectItem value="ready">Ready apps</SelectItem><SelectItem value="all">All apps</SelectItem></SelectContent>
-    </Select>
-    <Select value={category} onValueChange={onCategoryChange}>
-      <SelectTrigger aria-label="Category"><SelectValue /></SelectTrigger>
-      <SelectContent>{categories.map(value => <SelectItem key={value} value={value}>{value === 'All' ? 'All categories' : value}</SelectItem>)}</SelectContent>
-    </Select>
+    <BrowseFilter label="Catalog" value={catalogScope} onChange={onCatalogScopeChange} options={catalogOptions} />
+    <BrowseFilter label="Category" value={category} onChange={onCategoryChange} options={categoryOptions} />
     {catalogScope === 'all' && <p className="text-xs text-muted-foreground">Includes advanced and experimental apps. Review each app’s support notes before installing.</p>}
   </aside>;
 }

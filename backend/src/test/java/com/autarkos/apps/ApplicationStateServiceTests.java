@@ -50,9 +50,9 @@ class ApplicationStateServiceTests {
     void queuedAndRunningInstallJobsReachInventoryBeforeAnyRuntimeExists() {
         var inventory = mock(ApplicationInventoryService.class);
         var active = new AtomicReference<>(List.of(lifecycleJob("install", "install_app", "syncthing", "queued", "start", "2026-06-21T12:00:00Z")));
-        org.mockito.Mockito.when(inventory.apps(org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.anyMap()))
+        org.mockito.Mockito.when(inventory.apps(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.anyMap()))
                 .thenAnswer(invocation -> {
-                    java.util.Map<String, com.autarkos.api.AppOperationView> operations = invocation.getArgument(2);
+                    java.util.Map<String, com.autarkos.api.AppOperationView> operations = invocation.getArgument(3);
                     assertThat(operations).containsKey("syncthing");
                     assertThat(operations.get("syncthing").kind()).isEqualTo("installing");
                     assertThat(operations.get("syncthing").jobId()).isEqualTo("install");
@@ -64,7 +64,7 @@ class ApplicationStateServiceTests {
         active.set(List.of(lifecycleJob("install", "install_app", "syncthing", "running", "start", "2026-06-21T12:00:01Z")));
         service.refreshNow();
         org.mockito.Mockito.verify(inventory, org.mockito.Mockito.times(2)).apps(
-                org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.anyMap());
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.anyMap());
     }
 
     @Test
@@ -651,7 +651,7 @@ class ApplicationStateServiceTests {
     private ApplicationInventoryService inventory() {
         return new ApplicationInventoryService(null, null, null, null, null) {
             @Override
-            public List<ApplicationView> apps(List<ObservedService> observed, List<AppRuntimeView> runtime, java.util.Map<String, com.autarkos.api.AppOperationView> operations) {
+            public List<ApplicationView> apps(com.autarkos.host.DockerInventorySnapshot inventory, List<ObservedService> observed, List<AppRuntimeView> runtime, java.util.Map<String, com.autarkos.api.AppOperationView> operations) {
                 List<ApplicationView> applications = new ArrayList<>();
                 for (AppRuntimeView app : runtime) {
                     applications.add(application(app.appId(), app.appName(), "", app, null,

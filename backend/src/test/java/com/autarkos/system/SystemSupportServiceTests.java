@@ -212,6 +212,6 @@ class SystemSupportServiceTests {
                 Instant.parse("2026-06-20T12:00:00Z"));
         SystemSupportService service = new SystemSupportService(null, null, null, command -> new SystemSupportService.CommandResult(0, ""), () -> summary);
 
-        assertThat(service.unifiedIssues()).containsExactly(issue);
+        assertThat(service.unifiedIssues(mock(SystemSetupModels.SystemSetupStatus.class))).containsExactly(issue);
     }
 }

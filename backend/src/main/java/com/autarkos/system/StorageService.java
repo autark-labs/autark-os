@@ -75,40 +75,50 @@ public class StorageService {
         this.fileOpsService = fileOpsService;
     }
 
-    public StorageModels.StorageReport report() {
+    record Overview(String status, String headline, String summary,
+            StorageModels.StorageUsage hostDisk, StorageModels.StorageUsage runtimeDisk,
+            List<InstalledApp> apps, List<Path> orphanPaths) { }
+
+    Overview overview() {
         Path runtimeRoot = runtimeLayout.runtimeRoot();
-        Path appsRoot = runtimeRoot.resolve("apps").normalize();
+        ensure(runtimeRoot);
+        var apps = managedApps.managedApps();
+        Set<String> installedIds = apps.stream().map(InstalledApp::appId).collect(HashSet::new, Set::add, Set::addAll);
+        var host = diskUsage("Host disk", runtimeRoot);
+        var runtime = directoryUsage("Autark-OS data", runtimeRoot, host.totalBytes(), host.usableBytes());
+        var orphans = orphanPaths(runtimeRoot.resolve("apps").normalize(), installedIds);
+        String status = status(host.usedPercent(), orphans.size());
+        maybeLogWarning(status, host, orphans.size());
+        return new Overview(status, headline(status), summary(status, host, runtime, orphans.size()),
+                host, runtime, apps, orphans);
+    }
+
+    public StorageModels.StorageReport report() {
         BackupModels.BackupDestination backupDestination = backupDestinationService.current();
         Path backupsRoot = backupDestination != null && backupDestination.ready()
                 ? Path.of(backupDestination.configuredPath()).normalize()
-                : runtimeRoot.resolve("backups").normalize();
-        ensure(runtimeRoot);
-
-        List<InstalledApp> installedApps = managedApps.managedApps();
+                : runtimeLayout.runtimeRoot().resolve("backups").normalize();
+        var overview = overview();
+        var hostDisk = overview.hostDisk();
         ProjectSettings routineSettings = projectSettings.current();
-        Set<String> installedIds = installedApps.stream().map(InstalledApp::appId).collect(HashSet::new, Set::add, Set::addAll);
-        StorageModels.StorageUsage hostDisk = diskUsage("Host disk", runtimeRoot);
-        StorageModels.StorageUsage runtimeDisk = directoryUsage("Autark-OS data", runtimeRoot, hostDisk.totalBytes(), hostDisk.usableBytes());
         StorageModels.StorageUsage backupStorage = backupDestination != null && !backupDestination.ready()
                 ? new StorageModels.StorageUsage("Backup destination unavailable", backupDestination.configuredPath(), -1, -1, -1, -1)
                 : backupDirectoryUsage(backupsRoot);
-        List<StorageModels.AppStorageUsage> apps = installedApps.stream()
+        List<StorageModels.AppStorageUsage> apps = overview.apps().stream()
                 .map(app -> appStorage(app, backupState(app.appId()), routineSettings))
                 .sorted(Comparator.comparingLong(StorageModels.AppStorageUsage::usedBytes).reversed())
                 .toList();
         recordStorageSamples(apps);
-        List<StorageModels.OrphanedStorage> orphaned = orphanedStorage(appsRoot, installedIds);
+        List<StorageModels.OrphanedStorage> orphaned = orphanedStorage(overview.orphanPaths());
         InstallStorageSafety installSafety = installSafety(hostDisk.usableBytes());
-        String status = status(hostDisk.usedPercent(), orphaned.size());
-        List<StorageModels.StorageRecommendation> recommendations = recommendations(status, hostDisk, backupStorage, orphaned, apps, backupDestination);
-        maybeLogWarning(status, hostDisk, orphaned.size());
+        List<StorageModels.StorageRecommendation> recommendations = recommendations(overview.status(), hostDisk, backupStorage, orphaned, apps, backupDestination);
 
         return new StorageModels.StorageReport(
-                status,
-                headline(status),
-                summary(status, hostDisk, runtimeDisk, orphaned.size()),
+                overview.status(),
+                overview.headline(),
+                overview.summary(),
                 hostDisk,
-                runtimeDisk,
+                overview.runtimeDisk(),
                 backupStorage,
                 apps,
                 orphaned,
@@ -206,31 +216,34 @@ public class StorageService {
         storageSampleRepository.deleteBefore(sampledAt.minus(STORAGE_SAMPLE_RETENTION).toString());
     }
 
-    private List<StorageModels.OrphanedStorage> orphanedStorage(Path appsRoot, Set<String> installedIds) {
+    private List<Path> orphanPaths(Path appsRoot, Set<String> installedIds) {
         if (!Files.isDirectory(appsRoot)) {
             return List.of();
         }
         try (Stream<Path> stream = Files.list(appsRoot)) {
-            List<Path> orphanPaths = stream
+            return stream
                     .filter(Files::isDirectory)
                     .filter(path -> !installedIds.contains(path.getFileName().toString()))
-                    .toList();
-            java.util.Map<Path, ManagedStorageContractService.CleanupAssessment> assessments = storageContracts.assessOrphans(orphanPaths);
-            return orphanPaths.stream()
-                    .map(path -> {
-                        ManagedStorageContractService.CleanupAssessment assessment = assessments.get(path);
-                        return new StorageModels.OrphanedStorage(
-                                path.getFileName().toString(),
-                                path.toAbsolutePath().normalize().toString(),
-                                fileOperations.directorySize(path),
-                                assessment.allowed(),
-                                assessment.allowed() ? null : assessment.reason());
-                    })
-                    .sorted(Comparator.comparingLong(StorageModels.OrphanedStorage::usedBytes).reversed())
                     .toList();
         } catch (IOException exception) {
             return List.of();
         }
+    }
+
+    private List<StorageModels.OrphanedStorage> orphanedStorage(List<Path> orphanPaths) {
+        java.util.Map<Path, ManagedStorageContractService.CleanupAssessment> assessments = storageContracts.assessOrphans(orphanPaths);
+        return orphanPaths.stream()
+                .map(path -> {
+                    ManagedStorageContractService.CleanupAssessment assessment = assessments.get(path);
+                    return new StorageModels.OrphanedStorage(
+                            path.getFileName().toString(),
+                            path.toAbsolutePath().normalize().toString(),
+                            fileOperations.directorySize(path),
+                            assessment.allowed(),
+                            assessment.allowed() ? null : assessment.reason());
+                })
+                .sorted(Comparator.comparingLong(StorageModels.OrphanedStorage::usedBytes).reversed())
+                .toList();
     }
 
     private List<InstalledApp> managedInstalledApps() {

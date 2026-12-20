@@ -92,7 +92,11 @@ class ProcessHostDockerContainerDiscoveryTests {
                     assertThat(command).hasSize(5).endsWith("example");
                     return new CommandExecutionResult(0, List.of("/example\t[]"), false);
                 }
-                assertThat(command).contains("{{json .}}");
+                assertThat(command).startsWith("docker", "ps", "-a", "--format").hasSize(5);
+                assertThat(command[4]).doesNotContain("{{json .}}", ".Size");
+                for (String field : List.of("Names", "Image", "Status", "Labels", "Ports")) {
+                    assertThat(command[4]).contains("\"" + field + "\":{{json ." + field + "}}");
+                }
                 return new CommandExecutionResult(0,
                         List.of("{\"Names\":\"example\",\"Labels\":\"description=first line\\nsecond\\tline,app=test\"}"), false);
             }

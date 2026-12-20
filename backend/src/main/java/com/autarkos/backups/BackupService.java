@@ -9,15 +9,16 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 
 import org.springframework.stereotype.Service;
 
 import com.autarkos.activity.ActivityLogService;
 import com.autarkos.api.AutarkOsStates;
+import com.autarkos.host.DockerInventorySnapshot;
 import com.autarkos.fileops.AutarkOsFileOpsService;
 import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
 import com.autarkos.marketplace.install.AppLifecycleService;
-import com.autarkos.marketplace.install.AppRuntimeFiles;
 import com.autarkos.marketplace.install.InstallationException;
 import com.autarkos.marketplace.install.InstalledApp;
 import com.autarkos.marketplace.install.InstalledAppRepository;
@@ -65,7 +66,7 @@ public class BackupService {
         BackupContractService backupContractService = new BackupContractService(catalogService);
         this.backupArchiveService = new BackupArchiveService(fileOperations, fileOpsService, backupDestinationService, backupRepository, installedAppRepository, catalogService, activityLogService);
         this.backupVerificationService = backupArchiveService.verification();
-        this.backupReportService = new BackupReportService(installedAppRepository, backupRepository, projectSettingsService, catalogService, fileOperations, backupContractService, this::backupRoot, backupDestinationService, this::backupUnavailableReason, jobs);
+        this.backupReportService = new BackupReportService(installedAppRepository, backupRepository, projectSettingsService, catalogService, fileOperations, backupContractService, managedApps, backupDestinationService, jobs);
         RestoreSimulationService restoreSimulationService = new RestoreSimulationService(backupContractService, this::backupRoot);
         this.restorePlanner = new RestorePlanner(backupRepository, backupContractService, backupVerificationService, restoreSimulationService, this::managedInstalledApps, backupDestinationService::archiveAvailable, this::backupUnavailableReason, this::restoreAppIdentity);
         this.restoreExecutor = new RestoreExecutor(backupRepository, installedAppRepository, activityLogService, appLifecycleService, backupArchiveService, backupVerificationService, restorePlanner, managedApps, progress);
@@ -74,6 +75,11 @@ public class BackupService {
     public BackupModels.BackupReport report() {
         reconcileUnavailableRestorePoints();
         return backupReportService.report(managedInstalledApps());
+    }
+
+    public BackupModels.ProtectionSummary protectionSummary() {
+        reconcileUnavailableRestorePoints();
+        return backupReportService.protectionSummary(managedInstalledApps());
     }
 
     public BackupModels.BackupDestination destination() {
@@ -131,24 +137,13 @@ public class BackupService {
                 () -> runFullBackupUnlocked(source));
     }
 
+    public Function<ManagedAppAttestationService.Result, String> inventoryBackupCheck(DockerInventorySnapshot inventory) {
+        return backupReportService.inventoryBackupCheck(inventory);
+    }
+
     /** Shared manual-backup eligibility; routine enrollment is deliberately independent. */
     public String backupUnavailableReason(InstalledApp app) {
-        if (!AppRuntimeFiles.hasComposeFile(app.runtimePath())) {
-            return "The original Compose file is missing. Review recovery in My Apps before backing up this app.";
-        }
-        var contract = backupContract(app);
-        if (contract.reviewRequired()) return contract.summary();
-        if (installedAppRepository.settingsRecoveryFor(app.appId()).isPresent()) {
-            return "This app has an unfinished settings change. Use Repair in My Apps first.";
-        }
-        var destination = backupDestinationService.current();
-        if (!destination.ready()) return destination.message();
-        try {
-            managedApps.durableStorage(app, true);
-        } catch (RuntimeException failure) {
-            return "The managed data for this app could not be confirmed. Review it in My Apps before backing it up.";
-        }
-        return "";
+        return backupReportService.backupUnavailableReason(app);
     }
 
     List<InstalledApp> backupEligibleApps(boolean routine) {

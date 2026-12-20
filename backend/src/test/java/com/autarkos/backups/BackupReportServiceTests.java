@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -15,6 +14,7 @@ import com.autarkos.jobs.AutarkOsJob;
 import com.autarkos.jobs.AutarkOsJobService;
 import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
 import com.autarkos.marketplace.install.InstalledAppRepository;
+import com.autarkos.marketplace.install.ManagedAppAttestationService;
 import com.autarkos.system.ProjectSettings;
 import com.autarkos.system.ProjectSettingsService;
 import com.autarkos.system.RuntimeFileOperations;
@@ -115,8 +115,8 @@ class BackupReportServiceTests {
     private BackupReportService service() {
         return new BackupReportService(mock(InstalledAppRepository.class), mock(BackupRepository.class),
                 mock(ProjectSettingsService.class), mock(MarketplaceCatalogService.class), mock(RuntimeFileOperations.class),
-                mock(BackupContractService.class), () -> Path.of("/tmp/autark-os-backups"),
-                mock(BackupDestinationService.class), app -> "", jobs);
+                mock(BackupContractService.class), mock(ManagedAppAttestationService.class),
+                mock(BackupDestinationService.class), jobs);
     }
 
     private ProjectSettings settings(String frequency, String time, String zone) {
