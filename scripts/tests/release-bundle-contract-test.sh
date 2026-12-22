@@ -304,6 +304,22 @@ fi
 grep -q 'release scope does not match' "${tmp_dir}/scope.log"
 [[ ! -e "${tmp_dir}/wrong-scope" ]]
 
+# Test sources and preview assets must fail before any profile-specific checks.
+for asset in static/e2e/join.spec.ts 'com/example/AppTests$Nested.class' static/assets/index.js.map static/design/preview.html; do
+  cp "${fake_jar}" "${tmp_dir}/dev.jar"
+  python3 - "${tmp_dir}/dev.jar" "${asset}" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "a") as jar:
+    jar.writestr("BOOT-INF/classes/" + sys.argv[2], "")
+PY
+  if AUTARK_OS_BACKEND_JAR="${tmp_dir}/dev.jar" AUTARK_OS_BUILD_SHA=contract-build-sha       "${repo_root}/scripts/build-release-bundle.sh" --skip-build --version 1.2.3       --architecture "${architecture}" --output-dir "${tmp_dir}/dev" >"${tmp_dir}/dev.log" 2>&1; then
+    echo "Packaged development file: ${asset}" >&2
+    exit 1
+  fi
+  grep -q 'Development content in backend jar' "${tmp_dir}/dev.log"
+  [[ ! -e "${tmp_dir}/dev" ]]
+done
+
 # A matching version, build SHA and scope cannot vouch for stale compiled code.
 python3 - "${fake_jar}" <<'PY'
 import sys, zipfile

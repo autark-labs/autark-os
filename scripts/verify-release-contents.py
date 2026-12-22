@@ -11,10 +11,10 @@ SCOPE = "beta-scope.json"
 # Ordinary catalog manifests, icons and prose about third-party apps are public.
 PRIVATE_PATH = re.compile(
     r"(?:^|/)(?:household(?:[./_-]|$)|nextcloud/guided\.ya?ml$|"
-    r"core-integration\.patch$|build-private-pi\.sh$|pi-profile/|"
+    r"(?:design|wireframes)/option-c/|core-integration\.patch$|build-private-pi\.sh$|pi-profile/|"
     r"activation-code\.txt$|privateScopeTests\.|autark-pro-agent/)", re.I)
 PRIVATE_CONTENT = re.compile(
-    rb"nextcloud(?:install|invitation|owner|profile)|household(?:setup|view|plan|store)|"
+    rb"wireframes[/]option-c/|nextcloud(?:install|invitation|owner|profile)|household(?:setup|view|plan|store)|"
     rb"household/(?:join|preview)|installations[/]nextcloud|wireframe\.household|"
     rb"(?:installation|member)\.authorize|pro[_]setup|review setup in autark [p]ro|"
     rb"nextcloud[/]web-secrets|household (?:invitation|setup) .{1,3} autark pro|join your [h]ousehold|"

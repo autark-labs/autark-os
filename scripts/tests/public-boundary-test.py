@@ -51,6 +51,8 @@ class BoundaryTests(unittest.TestCase):
             ("catalog/apps/nextcloud/guided.yaml", ""),
             ("frontend/src/wireframes/household/main.tsx", ""),
             ("test/renamed.spec.ts", "member." + "authorize"),
+            ("design/option-c/frontend/index.html", ""),
+            ("preview.html", "wireframes/" + "option-c/main.tsx"),
             ("notes.patch", "wireframe." + "household.v1"),
         ]:
             with self.subTest(path=path):
