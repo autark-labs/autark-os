@@ -19,6 +19,8 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.autarkos.activity.ActivityLogService;
 import com.autarkos.backups.RecoveryOperationCoordinator;
@@ -41,6 +43,7 @@ import com.autarkos.marketplace.model.ApplicationManifest;
 import com.autarkos.marketplace.runtime.AutarkOsRuntimeProperties;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
 import com.autarkos.system.AutarkOsIdentity;
+import com.autarkos.system.BetaScope;
 
 class AppRecoveryServiceTests {
 
@@ -91,17 +94,22 @@ class AppRecoveryServiceTests {
                 com.autarkos.testsupport.JpaTestRepositories.defaultProjectSettings());
     }
 
-    @Test
-    void restoresOnlyALostCurrentInstanceRegistrationWithExactSettings() throws Exception {
+    @ParameterizedTest
+    @CsvSource({"vaultwarden,true", "grafana,false"})
+    void restoresOnlyALostCurrentInstanceRegistrationWithExactSettings(
+            String id, boolean eligibleForNewInstall) throws Exception {
+        manifest = catalog.findById(id).orElseThrow();
+        when(dockerOwnership.composeProject(id)).thenReturn("autarkos_current_" + id);
+        assertThat(BetaScope.allowsInstall(id)).isEqualTo(eligibleForNewInstall);
         Path appRoot = writeRuntime(true);
         ObservedService evidence = evidence("owned_managed", appRoot, "current-instance");
         InstallModels.InstallSettings settings = InstallModels.InstallSettings.defaults("http://localhost:8090");
         stubEvidence(evidence);
-        when(installedApps.findAppById("vaultwarden")).thenReturn(Optional.empty());
-        when(installedApps.settingsFor("vaultwarden")).thenReturn(Optional.of(settings));
+        when(installedApps.findAppById(manifest.id())).thenReturn(Optional.empty());
+        when(installedApps.settingsFor(manifest.id())).thenReturn(Optional.of(settings));
 
-        AppRecoveryModels.RecoveryPlan plan = service.plan("vaultwarden");
-        service.apply("vaultwarden", new AppRecoveryModels.RecoveryApplyRequest(plan.planId()));
+        AppRecoveryModels.RecoveryPlan plan = service.plan(manifest.id());
+        service.apply(manifest.id(), new AppRecoveryModels.RecoveryApplyRequest(plan.planId()));
 
         assertThat(plan.reason()).isEqualTo("current_instance_registration_lost");
         assertThat(plan.applicable()).isTrue();
@@ -341,30 +349,38 @@ class AppRecoveryServiceTests {
                 .replace("autarkos_current_vaultwarden", "autarkos_previous_vaultwarden"));
     }
 
+    private String containerPort() {
+        return manifest.runtime().ports().getFirst().split(":")[1];
+    }
+
+    private String dataTarget() {
+        return manifest.runtime().volumes().getFirst().split(":")[1];
+    }
+
     private Path writeRuntime(boolean compose) throws Exception {
-        Path appRoot = runtimeRoot.resolve("apps/vaultwarden");
+        Path appRoot = runtimeRoot.resolve("apps/" + manifest.id());
         Files.createDirectories(appRoot);
         new CatalogPackageCopier().copyManifest(manifest, appRoot);
         Files.writeString(appRoot.resolve("autark-os-app.json"), """
                 {
-                  "appInstanceId": "appinst_vaultwarden",
-                  "catalogAppId": "vaultwarden",
+                  "appInstanceId": "appinst_%1$s",
+                  "catalogAppId": "%1$s",
                   "instanceId": "current-instance",
-                  "composeProject": "autarkos_current_vaultwarden",
-                  "manifestVersion": "%s",
+                  "composeProject": "autarkos_current_%1$s",
+                  "manifestVersion": "%2$s",
                   "createdAt": "2026-09-12T12:00:00Z"
                 }
-                """.formatted(manifest.version()));
+                """.formatted(manifest.id(), manifest.version()));
         if (compose) {
             Files.writeString(appRoot.resolve("compose.yaml"), """
                     services:
                       %s:
                         image: %s
                         ports:
-                          - "8090:80"
+                          - "8090:%s"
                         volumes:
-                          - "%s:/data"
-                    """.formatted(manifest.runtime().containerName(), manifest.runtime().image(), appRoot.resolve("data")));
+                          - "%s:%s"
+                    """.formatted(manifest.runtime().containerName(), manifest.runtime().image(), containerPort(), appRoot.resolve("data"), dataTarget()));
         }
         return appRoot;
     }
@@ -386,18 +402,18 @@ class AppRecoveryServiceTests {
             String liveImage) {
         Instant now = Instant.parse("2026-09-12T12:00:00Z");
         return new ObservedService(
-                "docker:vaultwarden", "docker", "vaultwarden", "Vaultwarden", "http://localhost:8090",
-                "LAN", "vaultwarden", "label", ownership, runtimeState,
+                "docker:" + manifest.id(), "docker", manifest.id(), manifest.name(), "http://localhost:8090",
+                "LAN", manifest.id(), "label", ownership, runtimeState,
                 ownerInstance, now, now,
                 "{\"dataPaths\":\"" + appRoot
-                        + "\",\"appInstanceId\":\"appinst_vaultwarden\",\"ports\":\"0.0.0.0:8090->80/tcp\""
+                        + "\",\"appInstanceId\":\"appinst_" + manifest.id() + "\",\"ports\":\"0.0.0.0:8090->" + containerPort() + "/tcp\""
                         + ",\"image\":\"" + liveImage + "\",\"composeService\":\"" + manifest.runtime().containerName() + "\""
                         + ",\"liveMounts\":[{\"type\":\"bind\",\"source\":\"" + liveDataPath
-                        + "\",\"target\":\"/data\",\"readOnly\":false}]}");
+                        + "\",\"target\":\"" + dataTarget() + "\",\"readOnly\":false}]}");
     }
 
     private void stubEvidence(ObservedService evidence) {
-        when(observedServices.servicesForCatalogApp("vaultwarden")).thenReturn(List.of(evidence));
+        when(observedServices.servicesForCatalogApp(manifest.id())).thenReturn(List.of(evidence));
         when(observedServices.observedServices()).thenReturn(List.of(evidence));
     }
 }

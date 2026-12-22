@@ -6,11 +6,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import com.autarkos.activity.ActivityLogService;
 import com.autarkos.apps.ApplicationView;
 import com.autarkos.marketplace.api.MarketplaceExceptionHandler;
+import com.autarkos.marketplace.catalog.ManifestValidator;
+import com.autarkos.marketplace.catalog.ManifestYamlReader;
+import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
 import com.autarkos.system.BetaScope;
 
 class DiscoverControllerTests {
@@ -19,7 +23,9 @@ class DiscoverControllerTests {
         var service = mock(DiscoverService.class);
         var mvc = MockMvcBuilders.standaloneSetup(new DiscoverController(service))
                 .setControllerAdvice(new MarketplaceExceptionHandler(mock(ActivityLogService.class))).build();
-        for (String app : List.of("immich", "obsidian-livesync", "portainer", "pi-hole", "paperless-ngx", "unknown")) {
+        var catalog = new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator());
+        var excluded = catalog.findAll().stream().map(app -> app.id()).filter(id -> !BetaScope.allowsInstall(id));
+        for (String app : Stream.concat(excluded, Stream.of("unknown")).toList()) {
             mvc.perform(get("/api/discover/apps/" + app)).andExpect(status().isNotFound());
             for (var request : List.of(get("/api/discover/apps/" + app + "/setup-schema"),
                     post("/api/discover/apps/" + app + "/install-preview"),

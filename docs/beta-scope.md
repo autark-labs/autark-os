@@ -8,6 +8,27 @@ Run `bash scripts/check-pro-public-boundary.sh` before committing. It checks the
 
 Qualification is **pending**, not passed. Restricting scope does not fix or certify installation, runtime reconciliation or restore safety. The remaining remediation stories and a real-host rehearsal are release gates.
 
+## CE01 release inventory · 2026-12-22
+
+This inventory describes the current source and local build. Published versions can lag behind it. The installer checks [host compatibility](../scripts/supported-host-matrix.env) separately from release qualification.
+
+| Target | Available in the build | Deferred or outside scope | Evidence still required |
+| --- | --- | --- | --- |
+| Debian 12 amd64 | Portable installer, local setup, Core lifecycle, optional private access and recovery below | Public beta deferrals below | Clean install, interruption, reboot, update and rollback on one recorded host. All 35 owner workflows and populated restores remain open. |
+| Raspberry Pi 5 arm64 | Same Core policy on accepted Debian or Raspberry Pi OS hosts. ARM64 image variants exist. | Separate smoke testing only. No Pi-specific eligibility expansion. | Repeat on healthy storage with recorded power, disk, Docker and browser conditions. Verify responsiveness, restart and data integrity. |
+| Other accepted combinations | Debian 13, Ubuntu 24.04/26.04 on amd64 or arm64, Raspberry Pi OS 11–13 on arm64, and other Debian 12 arm64 systems use the same Core policy. | No additional release targets promised. | Independent installer, runtime and recovery evidence per combination. |
+| Outside the installer matrix | No supported installation path claimed | Unsupported hosts and alternate installers | Require a separate qualification decision. |
+
+### Decisions carried forward from MVP-01–15
+
+- **01, 09–11** — Discover permits 35 candidates among 49 catalog manifests. The three starters are suggestions. The other 14 remain outside new setup, preview and installation. The September startup evidence below covers containers only. Core updates and managed-app updates have distinct policies.
+- **02–03** — Command timeouts, inventory reconciliation and health reporting exist. Validate slow or unavailable Docker and stale observations before relying on owner-facing status.
+- **04–08** — Stopped-app copies, restore planning, rollback, operation coordination and data-preserving uninstall exist. Rehearse permissions, interrupted swaps, competing operations, failed restarts and preservation of stopped state with populated data. Registration recovery requires matching ownership evidence. It does not transfer ownership or restore lost files.
+- **12** — Local admin protection and support diagnostics exist. Recheck authorization, redaction and absence of private assets on the actual release.
+- **13–15** — This page owns current scope. Historical plans describe prior work. Only retire guidance or duplicated code after checking active consumers.
+
+Run `backend/gradlew -p backend test bootJar` from Core. SimpleCatalogContractTests covers the roster. DiscoverControllerTests checks every excluded manifest plus an unknown ID before calling the service. AppRecoveryServiceTests plans and applies lost-registration recovery for both eligible Vaultwarden and excluded Grafana with temporary files and simulated Docker observations. Keep the website overview and both downloadable summaries aligned with these counts.
+
 ## Primary qualification target
 
 - Debian 12 amd64, systemd, Docker Engine with Compose v2, local Linux filesystem storage.

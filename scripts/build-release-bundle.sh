@@ -443,10 +443,20 @@ verify_backend_jar_identity() {
   local jar="$1"
   local jar_version jar_sha jar_date
   python3 - "${jar}" "${REPO_ROOT}/backend/src/main/resources/beta-scope.json" <<'PYTHON'
-import sys, zipfile
+import re, sys, zipfile
 from pathlib import Path
 
+# Applies to every distribution before its profile-specific content check.
+development = re.compile(
+    r"(?:^|/)(?:tests?|__tests__|fixtures|__fixtures__|e2e|wireframes?|design|storybook|testsupport)/"
+    r"|\.(?:spec|test|stories)\.[cm]?[jt]sx?$|\.map$|Tests?(?:\$[^/]*)?\.class$|\.patch$", re.I)
 with zipfile.ZipFile(sys.argv[1]) as jar:
+    for name in jar.namelist():
+        # This production record displays catalog qualification evidence.
+        if name == "BOOT-INF/classes/com/autarkos/marketplace/model/CatalogSmokeTest.class":
+            continue
+        if development.search(name):
+            sys.exit(f"Development content in backend jar at {name!r}")
     scope = "BOOT-INF/classes/beta-scope.json"
     if jar.namelist().count(scope) != 1 or jar.read(scope) != Path(sys.argv[2]).read_bytes():
         sys.exit("Backend jar release scope does not match this checkout. Rebuild the release.")
