@@ -4,6 +4,12 @@ This guide is for contributors working from a source checkout. It is separate
 from the appliance installer: do not use a development checkout as beta
 qualification evidence.
 
+## Test environment
+
+Use a disposable Debian 12 amd64 VM with systemd, Docker and Compose for routine development. Keep the dashboard on loopback and use synthetic accounts and data. Save a powered-off checkpoint before each destructive rehearsal. Reset only the test guest. Never attach a household disk, copy production credentials or target an everyday appliance.
+
+Repeat release installation on ARM64 before hardware qualification. Emulation checks architecture and packaging. Use dedicated hardware for real browser latency, power, thermal, removable-drive and reboot evidence. See [current scope and release gates](beta-scope.md).
+
 ## Prerequisites
 
 - Java 21 (the backend Gradle toolchain)
@@ -202,38 +208,8 @@ The bundler checks every runtime ELF file's glibc requirements using `readelf`
 declared host for that architecture: glibc 2.36 on AMD64 and 2.31 on ARM64.
 This check does not replace running the finished artifact on the target host.
 
-The ARM64 runtime is copied into the bundle and never executed on this
-workstation. This avoids QEMU, Docker Buildx, cross-compiling, and Pi-side build
-work while preserving the same installer and application payload.
+The builder packages the ARM64 runtime without executing it. Boot the bundle in an ARM64 guest for a packaging check.
 
-## Test A Release On A Reachable Pi
+## Hardware qualification
 
-Use [`tools/dev-pi.sh`](../tools/dev-pi.sh) from this workstation to control a
-development Pi through ordinary SSH. It is a developer-only helper and is not
-included in release artifacts. It uses the Pi's installed `autark-os update`
-flow rather than copying files into `/opt` itself, so a deployment keeps normal
-checksum verification, update snapshots, health verification and rollback.
-
-Create the ignored local target configuration:
-
-```bash
-cat > tools/dev-pi.env <<'EOF'
-AUTARK_PI_HOST=your-pi-host-or-address
-AUTARK_PI_USER=your-ssh-user
-EOF
-```
-
-Then use one terminal on this workstation:
-
-```bash
-tools/dev-pi.sh status
-tools/dev-pi.sh deploy --bundle-dir /absolute/path/to/extracted-arm64-release-bundle
-tools/dev-pi.sh collect
-tools/dev-pi.sh tunnel --local-port 18082
-```
-
-`deploy`, `verify`, `collect`, and `logs` may request the Pi user's sudo
-password in the local terminal. Do not add a broad passwordless-sudo rule just
-to automate this. The helper writes its logs and downloaded redacted support
-bundles under `.autark-os-dev/pi/`, which is ignored by Git. The tunnel exposes
-the Pi UI locally at `http://localhost:18082`; stop it with `Ctrl+C`.
+Reserve [the Pi helper](../tools/dev-pi.sh) for a dedicated test device. Leave the default target unset. When hardware testing is needed, specify a private target file with `AUTARK_PI_CONFIG` for that command and verify the host before deployment. Run `tools/dev-pi.sh --help` for configuration and operations. Keep collected logs and support bundles private.
