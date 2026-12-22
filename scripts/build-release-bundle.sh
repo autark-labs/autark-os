@@ -442,6 +442,16 @@ jar_manifest_value() {
 verify_backend_jar_identity() {
   local jar="$1"
   local jar_version jar_sha jar_date
+  python3 - "${jar}" "${REPO_ROOT}/backend/src/main/resources/beta-scope.json" <<'PYTHON'
+import sys, zipfile
+from pathlib import Path
+
+with zipfile.ZipFile(sys.argv[1]) as jar:
+    scope = "BOOT-INF/classes/beta-scope.json"
+    if jar.namelist().count(scope) != 1 or jar.read(scope) != Path(sys.argv[2]).read_bytes():
+        sys.exit("Backend jar release scope does not match this checkout. Rebuild the release.")
+PYTHON
+  python3 "${SCRIPT_DIR}/verify-release-contents.py" "${jar}"
   jar_version="$(jar_manifest_value "${jar}" Implementation-Version)"
   jar_sha="$(jar_manifest_value "${jar}" Autark-OS-Build-Sha)"
   jar_date="$(jar_manifest_value "${jar}" Autark-OS-Build-Date)"

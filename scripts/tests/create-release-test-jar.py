@@ -27,3 +27,5 @@ output = Path(args.output)
 output.parent.mkdir(parents=True, exist_ok=True)
 with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as jar:
     jar.writestr("META-INF/MANIFEST.MF", manifest)
+    jar.write(Path(__file__).resolve().parents[2] / "backend/src/main/resources/beta-scope.json",
+              "BOOT-INF/classes/beta-scope.json")

@@ -49,6 +49,7 @@ tasks.register('buildFrontend', Exec) {
 	description = 'Build the Autark-OS frontend for inclusion in the production backend jar.'
 	workingDir frontendDir
 	commandLine 'yarn', 'build'
+	inputs.files('src/main/resources/beta-scope.json', 'src/main/resources/spa-route-manifest.json')
 	inputs.files(fileTree(frontendDir) {
 		exclude 'node_modules/**'
 		exclude 'dist/**'

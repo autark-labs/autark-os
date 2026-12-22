@@ -51,10 +51,14 @@ public final class BetaScope {
         }
     }
 
-    public record Scope(List<App> apps, boolean proInstallationAvailable,
+    public record Scope(List<App> apps, List<String> guidedApps, boolean proInstallationAvailable,
             boolean automaticRepairDefault) {
         public Scope {
             apps = List.copyOf(apps);
+            guidedApps = List.copyOf(guidedApps);
+            if (!guidedApps.isEmpty()) {
+                throw new IllegalArgumentException("Guided installation is unavailable in this release.");
+            }
         }
     }
 }

@@ -65,7 +65,8 @@ class NormalizedHostSnapshotAssemblerTests {
                         "defaults.access")
                 .doesNotContain("device.name");
         assertThat(serialized)
-                .doesNotContain(
+                .contains("\"applicationExceptions\":", "\"conflictCategories\":")
+                .doesNotContain("\"foundServices\":",
                         "secret-build-sha",
                         "/secret/",
                         "secret-installation-id",

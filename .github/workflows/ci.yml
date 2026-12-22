@@ -61,6 +61,7 @@ jobs:
           AUTARK_OS_BUILD_SHA="${GITHUB_SHA}" \
           AUTARK_OS_BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             ./backend/gradlew -p backend bootJar --console=plain
+          python3 scripts/verify-release-contents.py backend/build/libs/autark-os-backend-0.0.0-ci.jar
           bash scripts/tests/release-contract-suite.sh
 
       - name: Enforce public/private Pro boundary

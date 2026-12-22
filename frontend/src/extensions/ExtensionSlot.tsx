@@ -1,7 +1,8 @@
+import betaScope from '@beta-scope';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { showActionNotification } from '@/lib/actionNotifications';
+import { OPEN_ACTIVITY_EVENT, showActionNotification, showJobNotification } from '@/lib/actionNotifications';
 import { extensionAction } from './extensionActions';
 import { cn } from '@/lib/utils';
 import {
@@ -56,6 +57,10 @@ export function ExtensionSlot({
         }
         unmount = await extension.module.mount({
           apiBase: extension.apiBase,
+          installableApps: surface === 'pro.dashboard' && betaScope.proInstallationAvailable
+            ? [...betaScope.guidedApps] : [],
+          onJob: showJobNotification,
+          openActivity: () => window.dispatchEvent(new CustomEvent(OPEN_ACTIVITY_EVENT, { detail: { tab: 'now' } })),
           act: async (actionId, payload) => {
             const result = await extensionAction(extension.apiBase, surface, actionId, payload);
             void queryClient.invalidateQueries({ queryKey: ['pro'] });

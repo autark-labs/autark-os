@@ -9,6 +9,9 @@ export type ExtensionUiManifest = {
 
 export type ExtensionHostContext = {
   apiBase: string;
+  installableApps?: string[];
+  openActivity?: () => void;
+  onJob?: (job: import('@/types/jobs').AutarkOsJob) => void;
   element: HTMLElement;
   navigate: (routeId: string, actionId?: string) => void;
   surface: string;

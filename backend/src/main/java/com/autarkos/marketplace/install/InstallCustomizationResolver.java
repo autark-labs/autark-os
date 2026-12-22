@@ -27,7 +27,11 @@ public class InstallCustomizationResolver {
 
     public RuntimeModels.ResolvedRuntimeConfiguration resolve(ApplicationManifest manifest, InstallOptionsRequest request) {
         InstallOptionsRequest options = request == null ? InstallOptionsRequest.defaults() : request;
-        Map<String, List<String>> servicePorts = portAllocator.resolveServicePorts(manifest, options.ports());
+        return resolveWithPorts(manifest, options, portAllocator.resolveServicePorts(manifest, options.ports()));
+    }
+
+    RuntimeModels.ResolvedRuntimeConfiguration resolveWithPorts(ApplicationManifest manifest,
+            InstallOptionsRequest options, Map<String, List<String>> servicePorts) {
         List<String> ports = servicePorts.values().stream().flatMap(List::stream).toList();
         String mode = accessMode(manifest, options.access());
         String accessUrl = portAllocator.accessUrl(manifest, ports);

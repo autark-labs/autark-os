@@ -4,9 +4,10 @@ import java.time.Instant;
 import java.time.Duration;
 import java.util.Set;
 import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.annotation.JsonSerialize;
 import com.autarkos.pro.agent.ProAgentClientException;
 
-public record ExtensionActionResult(String schemaVersion, String outcome, JsonNode payload, Summary summary) {
+public record ExtensionActionResult(String schemaVersion, String outcome, @JsonSerialize(converter = ExtensionPayload.class) JsonNode payload, Summary summary) {
     public record Summary(Instant asOf, int activeFindingCount, String highestSeverity) { }
 
     public void validate() {

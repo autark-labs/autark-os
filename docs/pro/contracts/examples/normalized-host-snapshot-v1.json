@@ -20,9 +20,7 @@
       "jobConflict": null
     }
   ],
-  "foundServices": {
-    "found": 0,
-    "pinned": 0,
+  "applicationExceptions": {
     "recoverable": 0,
     "blocked": 0,
     "conflictCategories": []

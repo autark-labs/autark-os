@@ -12,7 +12,7 @@ import com.autarkos.apps.ApplicationView;
 import com.autarkos.apps.ApplicationStateService;
 import com.autarkos.api.AutarkOsStates;
 import com.autarkos.jobs.AutarkOsJob;
-import com.autarkos.jobs.AutarkOsJobOutcome;
+import com.autarkos.marketplace.install.InstallJob;
 import com.autarkos.jobs.AutarkOsJobService;
 import com.autarkos.jobs.AutarkOsJobStep;
 import com.autarkos.marketplace.api.InstallOptionsRequest;
@@ -79,22 +79,22 @@ public class DiscoverService {
         Map<String, Object> parameters = Map.of("answers", answers.values(),
                 "reinstall", request != null && request.reinstallRequested(),
                 "duplicateAcknowledged", request != null && request.duplicateAcknowledgedRequested());
-        var existing = jobService.existingForRequest(AutarkOsStates.JobType.INSTALL_APP, appId, installJobSteps(manifest.name()), parameters);
+        var existing = jobService.existingForRequest(AutarkOsStates.JobType.INSTALL_APP, appId, InstallJob.installJobSteps(manifest.name()), parameters);
         if (existing.isPresent()) return existing.get();
         DiscoverInstallModels.DiscoverInstallPreview preview = previewService.preview(manifest, answersRequest);
         if (!preview.valid()) {
             throw new IllegalArgumentException(preview.blockingIssues().getFirst().message());
         }
-        AutarkOsJob job = jobService.startWithJob(AutarkOsStates.JobType.INSTALL_APP, appId, installJobSteps(manifest.name()), parameters, activeJob -> {
+        AutarkOsJob job = jobService.startWithJob(AutarkOsStates.JobType.INSTALL_APP, appId, InstallJob.installJobSteps(manifest.name()), parameters, activeJob -> {
             setupService.persist(appId, manifest.id(), answers);
             List<AutarkOsJobStep> liveSteps = new ArrayList<>();
             InstallOptionsRequest installOptions = installOptions(preview.installOptions(), request);
             InstallModels.InstallResult result = marketplaceInstallService.install(manifest, installOptions, step -> {
-                liveSteps.add(installStep(step));
+                liveSteps.add(InstallJob.installStep(step));
                 jobService.recordProgress(activeJob.jobId(), List.copyOf(liveSteps));
             });
             applicationStateService.invalidate();
-            return installOutcome(result);
+            return InstallJob.installOutcome(result);
         });
         applicationStateService.invalidate();
         return job;
@@ -136,30 +136,5 @@ public class DiscoverService {
             case "infrastructure" -> "Infrastructure";
             default -> kind == null ? "App" : kind.replace("-", " ");
         };
-    }
-
-    private List<AutarkOsJobStep> installJobSteps(String appName) {
-        return List.of(
-                AutarkOsJobStep.pending("validate_setup", "Checking setup choices"),
-                AutarkOsJobStep.pending("prepare_storage", "Preparing storage"),
-                AutarkOsJobStep.pending("start_app", "Starting " + appName),
-                AutarkOsJobStep.pending("check_app", "Checking that it opens"),
-                AutarkOsJobStep.pending("finish", "Finishing install"));
-    }
-
-    private AutarkOsJobOutcome installOutcome(InstallModels.InstallResult result) {
-        List<AutarkOsJobStep> steps = result.steps().stream()
-                .map(this::installStep)
-                .toList();
-        if ("failed".equals(result.status())) {
-            return AutarkOsJobOutcome.failed(result.message(), steps);
-        }
-        return AutarkOsJobOutcome.succeeded(result.message(), steps);
-    }
-
-    private AutarkOsJobStep installStep(InstallModels.InstallStep step) {
-        String id = step.label().toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "");
-        String status = "failed".equals(step.status()) ? "failed" : "completed".equals(step.status()) ? "succeeded" : step.status();
-        return new AutarkOsJobStep(id.isBlank() ? "install_step" : id, step.label(), status, step.detail(), null, step.timestamp());
     }
 }
