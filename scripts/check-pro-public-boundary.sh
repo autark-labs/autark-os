@@ -3,6 +3,7 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
+python3 scripts/verify-release-contents.py --source
 
 fail() {
   printf 'public extension boundary violation: %s\n' "$1" >&2
@@ -30,7 +31,7 @@ forbidden_paths=(
 )
 
 for path in "${forbidden_paths[@]}"; do
-  if [[ -f "$path" ]]; then
+  if [[ -f "$path" ]] || git ls-files --error-unmatch -- "$path" >/dev/null 2>&1; then
     fail "private feature material is tracked at $path"
   fi
   if [[ -d "$path" ]] && [[ -n "$(find "$path" -type f -print -quit)" ]]; then

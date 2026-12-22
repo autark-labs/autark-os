@@ -10,7 +10,6 @@
     "generatedAt",
     "system",
     "apps",
-    "foundServices",
     "access",
     "backups",
     "storage",
@@ -20,6 +19,7 @@
     "recentEvents",
     "partial"
   ],
+  "oneOf": [{"required": ["applicationExceptions"]}, {"required": ["foundServices"]}],
   "properties": {
     "schemaVersion": {
       "$ref": "common-v1.schema.json#/$defs/schemaVersion"
@@ -54,6 +54,30 @@
       "maxItems": 500,
       "items": {
         "$ref": "#/$defs/app"
+      }
+    },
+    "applicationExceptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["recoverable", "blocked", "conflictCategories"],
+      "properties": {
+        "recoverable": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "blocked": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "conflictCategories": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]{0,63}$"
+          }
+        }
       }
     },
     "foundServices": {

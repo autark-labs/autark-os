@@ -19,3 +19,5 @@ jobs:
 
       - name: Check public/private repository boundary
         run: bash scripts/check-pro-public-boundary.sh
+      - name: Exercise staged, untracked and packaged boundary regressions
+        run: python3 scripts/tests/public-boundary-test.py

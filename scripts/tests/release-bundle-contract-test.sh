@@ -280,3 +280,41 @@ assert plan["host"]["supportedHostPolicyVersion"] == "2"
 assert plan["artifact"]["artifactArchitecture"] == expected
 assert plan["artifact"]["runtimeArchitecture"] == expected
 PY
+
+# Even with matching version and revision, an alternate policy must never
+# enter the public bundle through the prebuilt-JAR path.
+python3 - "${fake_jar}" "${tmp_dir}/other.jar" <<'PY'
+import json, sys, zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as source, zipfile.ZipFile(sys.argv[2], 'w') as other:
+    for name in source.namelist():
+        data = source.read(name)
+        if name == "BOOT-INF/classes/beta-scope.json":
+            scope = json.loads(data)
+            scope.update(proInstallationAvailable=True, guidedApps=["fixture-app"])
+            data = json.dumps(scope)
+        other.writestr(name, data)
+PY
+if AUTARK_OS_BACKEND_JAR="${tmp_dir}/other.jar" AUTARK_OS_BUILD_SHA=contract-build-sha \
+    "${repo_root}/scripts/build-release-bundle.sh" --skip-build --version 1.2.3 \
+    --architecture "${architecture}" --output-dir "${tmp_dir}/wrong-scope" >"${tmp_dir}/scope.log" 2>&1; then
+  echo 'A backend with a different release scope was packaged.' >&2
+  exit 1
+fi
+grep -q 'release scope does not match' "${tmp_dir}/scope.log"
+[[ ! -e "${tmp_dir}/wrong-scope" ]]
+
+# A matching version, build SHA and scope cannot vouch for stale compiled code.
+python3 - "${fake_jar}" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "a") as jar:
+    jar.writestr("BOOT-INF/classes/static/assets/main.js", b"/api/v1/house" + b"hold/join")
+PY
+if AUTARK_OS_BACKEND_JAR="${fake_jar}" AUTARK_OS_BUILD_SHA=contract-build-sha \
+    "${repo_root}/scripts/build-release-bundle.sh" --skip-build --version 1.2.3 \
+    --architecture "${architecture}" --output-dir "${tmp_dir}/contaminated" >"${tmp_dir}/contents.log" 2>&1; then
+  echo 'Private browser content was packaged.' >&2
+  exit 1
+fi
+grep -q 'Private feature material in JAR' "${tmp_dir}/contents.log"
+[[ ! -e "${tmp_dir}/contaminated" ]]

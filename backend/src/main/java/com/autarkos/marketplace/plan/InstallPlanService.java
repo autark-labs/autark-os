@@ -28,7 +28,10 @@ public class InstallPlanService {
     }
 
     public InstallPlan generatePlan(ApplicationManifest manifest, InstallOptionsRequest options) {
-        RuntimeModels.ResolvedRuntimeConfiguration runtimeConfiguration = customizationResolver.resolve(manifest, options);
+        return planForRuntime(manifest, customizationResolver.resolve(manifest, options));
+    }
+
+    public InstallPlan planForRuntime(ApplicationManifest manifest, RuntimeModels.ResolvedRuntimeConfiguration runtimeConfiguration) {
         List<String> publishedPorts = com.autarkos.marketplace.install.ComposeRenderer.scopedPorts(manifest, runtimeConfiguration.ports(), runtimeConfiguration.accessMode());
         FriendlyInstallPlan friendly = new FriendlyInstallPlan(
                 manifest.name() + " will be prepared with Autark-OS managed storage, networking, access, and backups.",

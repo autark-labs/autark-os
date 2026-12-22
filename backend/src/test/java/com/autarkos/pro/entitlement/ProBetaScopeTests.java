@@ -1,6 +1,8 @@
 package com.autarkos.pro.entitlement;
 
+import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import com.autarkos.system.BetaScope;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import org.junit.jupiter.api.Test;
@@ -11,6 +13,15 @@ import com.autarkos.marketplace.api.MarketplaceExceptionHandler;
 import com.autarkos.pro.module.ProModuleManager;
 
 class ProBetaScopeTests {
+    @Test
+    void publicBuildKeepsInstallationRestrictions() {
+        var scope = BetaScope.CURRENT;
+        assertThat(scope.proInstallationAvailable()).isFalse();
+        assertThat(scope.guidedApps()).isEmpty();
+        assertThat(scope.automaticRepairDefault()).isFalse();
+        assertThat(BetaScope.allowsInstall("nextcloud")).isFalse();
+    }
+
     @Test
     void newProWorkIsRejectedButExistingStatusAndRemovalRemainAccessible() throws Exception {
         var service = mock(ProEntitlementService.class);
