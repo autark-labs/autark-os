@@ -119,5 +119,3 @@ Before release:
 - Prove excluded direct API requests cannot create jobs or resources, and excluded existing apps remain represented and manageable.
 - Prove Core works with Pro absent/unavailable and Tailscale signed out; verify desktop and narrow-screen navigation.
 - Resolve remaining P0 findings. Record evidence before changing `qualificationStatus` or describing the release as ready.
-
-Historical document removal belongs to the documentation-cleanup story. Delete obsolete `docs/development` material after consolidating still-needed information; do not create another archive of duplicated plans. This scope change itself removes no historical documents or user data.
