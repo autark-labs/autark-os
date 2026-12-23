@@ -1,3 +1,4 @@
+import { SetupProgress } from './OnboardingPage/SetupProgress';
 import { useState } from 'react';
 import { Lock, ShieldCheck } from 'lucide-react';
 import { AdminSecurityAPIClient, type AdminSecurityStatus } from '@/api/AdminSecurityAPIClient';
@@ -68,12 +69,18 @@ function AdminSecurityGate({ status, onAuthenticated, sessionEndedReason = null 
         )}
 
         {!status.claimed ? (
-          <div className="mt-5 rounded-lg border border-cyan-300/20 bg-cyan-500/10 p-4 text-sm text-cyan-100">
-            <p className="font-semibold text-white">Get the code from this server</p>
-            <p className="mt-1 leading-6 text-slate-300">Open a terminal on the Autark-OS device and run:</p>
-            <code className="mt-2 block overflow-x-auto rounded-md border border-sky-400/20 bg-slate-950 px-3 py-2 text-xs text-slate-100">{status.setupCodeCommand}</code>
-            <p className="mt-2 text-xs leading-5 text-slate-400">Administrator approval is required. The code is never sent to an unclaimed browser.</p>
-          </div>
+          <>
+            <SetupProgress current="Owner" />
+            <div className="mt-5 rounded-lg border border-cyan-300/20 bg-cyan-500/10 p-4 text-sm text-cyan-100">
+              <p className="font-semibold text-white">Use the one-time code from installation</p>
+              <p className="mt-1 leading-6 text-slate-300">The code proves you have access to this server. Keep it private.</p>
+              <details className="mt-2">
+                <summary className="cursor-pointer">Can’t find the code?</summary>
+                <p className="mt-2">Run this on the server with administrator approval.</p>
+                <code className="mt-2 block break-all text-xs">{status.setupCodeCommand}</code>
+              </details>
+            </div>
+          </>
         ) : (
           <div className="mt-5 rounded-lg border border-sky-400/20 bg-slate-800/60 p-4 text-sm text-slate-300">
             <p className="font-semibold text-white">Forgot the password?</p>

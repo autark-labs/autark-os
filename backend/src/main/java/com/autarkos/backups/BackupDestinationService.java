@@ -73,13 +73,46 @@ public class BackupDestinationService {
         return inspectExternal(requested, null, false);
     }
 
+    public record DriveChoice(String label, String path, String identity, long usableBytes) {}
+
+    /** Only local data mounts. Never create a backup folder while listing choices. */
+    public List<DriveChoice> mountedDrives() {
+        try (var mounts = Files.lines(Path.of("/proc/self/mounts"))) {
+            return mounts.map(BackupDestinationService::dataMount)
+                    .filter(java.util.Objects::nonNull).distinct()
+                    .map(this::driveChoice).filter(java.util.Objects::nonNull).toList();
+        } catch (IOException | java.io.UncheckedIOException unavailable) {
+            return List.of();
+        }
+    }
+
+    static Path dataMount(String line) {
+        String[] fields = line.split(" ", 4);
+        if (fields.length < 4 || !fields[0].startsWith("/dev/") || !fields[3].startsWith("rw,")) return null;
+        Path mount = Path.of(fields[1].replace("\\040", " ")).normalize();
+        return mount.startsWith("/mnt") || mount.startsWith("/media") || mount.startsWith("/run/media")
+                ? mount : null;
+    }
+
+    DriveChoice driveChoice(Path mount) {
+        if (!Files.isDirectory(mount)) return null;
+        var result = inspectExternal(mount.resolve("autark-os-backups"), null, false);
+        if (!result.ready() || !mount.toString().equals(result.mountPoint())) return null;
+        return new DriveChoice(mount.getFileName().toString(), result.configuredPath(),
+                result.deviceIdentity(), result.usableBytes());
+    }
+
     /** Validates, probes, then persists the new destination. */
-    public synchronized BackupModels.BackupDestination configure(String requestedPath) {
+    public BackupModels.BackupDestination configure(String requestedPath) {
+        return configure(requestedPath, null);
+    }
+
+    public synchronized BackupModels.BackupDestination configure(String requestedPath, String expectedIdentity) {
         Path requested = parseRequestedPath(requestedPath);
         Path internal = internalRoot();
         BackupModels.BackupDestination candidate = samePath(requested, internal)
                 ? inspectInternal(internal)
-                : inspectExternal(requested, null, true);
+                : inspectExternal(requested, expectedIdentity, true);
         if (!candidate.ready()) {
             throw new InstallationException(candidate.message());
         }
@@ -180,9 +213,13 @@ public class BackupDestinationService {
             if (probe) {
                 inspector.createDirectories(requested);
                 rejectSymlinkSegments(requested);
-                probeWrite(requested);
             }
-            Inspection inspection = inspector.inspect(requested);
+            Inspection inspection = inspector.inspect(!probe && Files.notExists(requested) && expectedIdentity == null
+                    ? existingBase : requested);
+            if (!sameIdentity(inspection.identity(), baseInspection.identity())) {
+                return unavailable("external", requested, "swapped", "The backup drive changed. Reconnect it and try again.", "Reconnect drive");
+            }
+            if (probe) probeWrite(requested);
             if (!inspection.writable()) {
                 return destination("external", "read_only", requested, inspection, false,
                         "The mounted backup drive is read-only for Autark-OS.", "Fix drive permissions");

@@ -1705,6 +1705,18 @@ install_service() {
 }
 
 
+# Show first-claim proof only to the administrator running a fresh install.
+# The installer log is readable by other users. Never send this through tee.
+show_owner_code() {
+  [[ "$EUID" -eq 0 && -t 0 && -t 1 && -z "${INSTALLER_LOGGER_PID}" ]] || return 0
+  [[ "${NO_START}" -eq 0 && "${DRY_RUN}" -eq 0 && "${JSON_OUTPUT}" -eq 0 ]] || return 0
+  local proof
+  proof="$(runtime_dir)/config/admin-setup-code"
+  [[ -f "$proof" && ! -L "$proof" && -O "$proof" ]] || return 0
+  printf '\nEnter this one-time setup code in your dashboard. Keep it private.\n'
+  head -n 1 -- "$proof" || printf 'Use the local recovery command above to retrieve your code.\n'
+}
+
 print_next_steps() {
   local port="${SERVER_PORT_OVERRIDE:-8082}"
   local lan_ip=""
@@ -1775,7 +1787,7 @@ Useful commands:
   autark-os logs
 
 If this is a headless or remote homelab host, use the LAN URL from another device on the same network.
-The setup code is intentionally available only from the server's local root-authorized command above.
+If the installer does not show a setup code, use the local administrator command above.
 
 NEXT
 }
@@ -1868,6 +1880,10 @@ main() {
     [[ "${INSTALL_SESSION_ACTIVE}" -eq 0 ]] || write_installer_state "running" "${LAST_COMPLETED_STAGE}"
   fi
 
+  local fresh_owner=0
+  if [[ ! -e "$(runtime_dir)/autark-os.db" && ! -e "$(runtime_dir)/config/admin-setup-code" ]]; then
+    fresh_owner=1
+  fi
   begin_install_stage "service-install"
   install_service
   complete_install_stage "service-install"
@@ -1877,6 +1893,8 @@ main() {
   CURRENT_INSTALL_STAGE="completed"
   [[ "${INSTALL_SESSION_ACTIVE}" -eq 0 ]] || write_installer_state "completed" "${LAST_COMPLETED_STAGE}"
   print_next_steps
+  finish_installer_logging
+  if [[ "$fresh_owner" -eq 1 ]]; then show_owner_code; fi
   open_browser_when_available
 }
 

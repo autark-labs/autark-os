@@ -23,16 +23,16 @@ async function setupState(page: Page, step = 3) {
 test('external manual backups retain destination and posture through back, reload and finish', async ({ page }) => {
   const { state, writes } = await setupState(page);
   await page.getByRole('button', { name: 'External backup location', exact: false }).click();
+  await page.getByText('Advanced · Enter a mounted folder').click();
   await page.getByRole('textbox', { name: 'Backup destination', exact: true }).fill('/mnt/test-drive/autark-backups');
   await page.getByRole('checkbox', { name: /Run routine backups/ }).uncheck();
-  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByRole('button', { name: 'Review setup', exact: true }).click();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Backup destination', exact: true })).toHaveValue('/mnt/test-drive/autark-backups');
   await expect(page.getByRole('checkbox', { name: /Run routine backups/ })).not.toBeChecked();
   await page.reload();
   await expect(page.getByRole('textbox', { name: 'Backup destination', exact: true })).toHaveValue('/mnt/test-drive/autark-backups');
-  await page.getByRole('button', { name: 'Continue', exact: true }).click();
-  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByRole('button', { name: 'Review setup', exact: true }).click();
   await page.route('**/api/system/onboarding/complete', route => { state.status = 'complete'; return route.fulfill({ json: state }); });
   await page.getByRole('button', { name: 'Finish setup', exact: true }).click();
   await expect(page).toHaveURL(/\/home$/);
@@ -48,8 +48,8 @@ for (const posture of ['routine', 'later'] as const) {
     const { state } = await setupState(page);
     if (posture === 'later') await page.getByRole('button', { name: /^Configure backups later/ }).click();
     else await page.getByRole('checkbox', { name: /Run routine backups/ }).uncheck();
+    await page.getByRole('button', { name: 'Review setup', exact: true }).click();
     await page.getByRole('button', { name: 'Back', exact: true }).click();
-    await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await page.reload();
     await expect(page.getByRole('button', { name: posture === 'later' ? /^Configure backups later/ : /^Same-device backups/ })).toHaveAttribute('aria-pressed', 'true');
     expect(state.backupPosture).toBe(posture);
@@ -60,6 +60,7 @@ for (const posture of ['routine', 'later'] as const) {
 test('pending save freezes choices and failed save retains edits for retry', async ({ page }) => {
   await setupState(page);
   await page.getByRole('button', { name: /^External backup location/ }).click();
+  await page.getByText('Advanced · Enter a mounted folder').click();
   const destination = page.getByRole('textbox', { name: 'Backup destination', exact: true });
   await destination.fill('/mnt/disconnected/backups');
   let release!: () => void;
@@ -69,14 +70,14 @@ test('pending save freezes choices and failed save retains edits for retry', asy
     await pending;
     return route.fulfill({ status: 409, json: { message: 'The backup drive is disconnected. Reconnect it and try again.' } });
   });
-  await page.getByRole('button', { name: 'Continue', exact: true }).click();
+  await page.getByRole('button', { name: 'Review setup', exact: true }).click();
   await expect(destination).toBeDisabled();
   await expect(page.getByRole('button', { name: /^Same-device backups/ })).toBeDisabled();
   release();
   await expect(page.getByRole('alert')).toContainText('disconnected');
   await expect(destination).toBeEnabled();
   await expect(destination).toHaveValue('/mnt/disconnected/backups');
-  await expect(page.getByRole('button', { name: 'Continue', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Review setup', exact: true })).toBeEnabled();
 });
 
 for (const committed of [true, false]) {
@@ -109,6 +110,7 @@ test('fresh server blocker replaces stale ready state after Finish', async ({ pa
   await expect(page.getByRole('alert')).toContainText('Runtime storage is not writable');
   await expect(page.getByRole('button', { name: 'Finish setup', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByText('Access and optional apps').click();
   for (const app of ['FreshRSS', 'Homepage', 'Syncthing']) await expect(page.getByRole('button', { name: new RegExp(`^${app}`) })).toHaveAttribute('aria-pressed', 'false');
 });
 
@@ -148,4 +150,35 @@ test('first-load failure is unavailable and retry restores saved choices', async
   unavailable = false;
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
   await expect(page.getByRole('button', { name: /^Same-device backups/ })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('quick setup shows the fixed drive, keeps existing apps separate and saves an empty shortlist', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const { state, writes } = await setupState(page, 0);
+  state.appDrive = 'Maple SSD · 714 GB free';
+  state.backupDrives = [{ label: 'River USB', path: '/mnt/river/autark-os-backups', identity: 'river-id', usableBytes: 10000000000 }];
+  const host = await page.evaluate(async () => (await fetch('/api/system/setup-status')).json());
+  host.existingInstall.resources = [{ id: 'prior', label: 'Previous library', summary: 'Owned by another installation' }];
+  await page.route('**/api/system/setup-status', route => route.fulfill({ json: host }));
+  let installs = 0;
+  page.on('request', request => { if (request.url().endsWith('/install')) installs++; });
+  await page.reload();
+  await expect(page.getByText('Server', { exact: true })).toHaveAttribute('aria-current', 'step');
+  await expect(page.getByText(/Previous library/)).toBeVisible();
+  await expect(page.getByText(/Maple SSD/)).toBeVisible();
+  await page.getByLabel('Device name').fill('Lake House');
+  await page.getByRole('button', { name: /^External backup location/ }).click();
+  await page.getByRole('button', { name: /^River USB/ }).click();
+  await page.getByText('Access and optional apps').click();
+  await page.getByRole('button', { name: /^Homepage/ }).click();
+  await page.getByRole('button', { name: 'Clear shortlist' }).click();
+  await page.getByRole('button', { name: 'Review setup' }).click();
+  await expect(page.getByText('No starter apps')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Lake House')).toBeVisible();
+  await expect(page.getByText(/Previous library/)).toBeVisible();
+  expect(writes).toEqual([expect.objectContaining({ currentStep: 5, recommendedApps: [], backupDriveIdentity: 'river-id',
+    deviceName: 'Lake House', backupDestination: '/mnt/river/autark-os-backups' })]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(installs).toBe(0);
 });

@@ -10,11 +10,14 @@ async function openRoute(page: Page, path: string, scenario: FixtureScenario = '
 
 test('setup, app management, and Access controls work with the keyboard', async ({ page }) => {
   await openRoute(page, '/setup', 'onboarding');
-  const continueButton = page.getByRole('button', { name: /^Continue$/i });
-  await continueButton.focus();
-  await expect(continueButton).toBeFocused();
+  const server = await page.evaluate(async () => (await fetch('/api/system/onboarding')).json());
+  await page.route('**/api/system/onboarding', route =>
+    route.fulfill({ json: { ...server, ...route.request().postDataJSON() } }));
+  const reviewButton = page.getByRole('button', { name: 'Review setup' });
+  await reviewButton.focus();
+  await expect(reviewButton).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(continueButton).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Review your choices' })).toBeVisible();
 
   await openRoute(page, '/apps');
   await page.getByRole('radio', { name: 'Grid view' }).click();

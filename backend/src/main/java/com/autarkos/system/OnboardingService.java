@@ -20,7 +20,7 @@ import com.autarkos.backups.BackupDestinationService;
 @Service
 public class OnboardingService {
 
-    private static final List<String> DEFAULT_RECOMMENDED_APPS = BetaScope.CURRENT.apps().stream()
+    private static final List<String> ELIGIBLE_STARTERS = BetaScope.CURRENT.apps().stream()
             .filter(BetaScope.App::starter).map(BetaScope.App::id).toList();
 
     private final ProjectSettingsRepository settingsRepository;
@@ -63,14 +63,25 @@ public class OnboardingService {
                 value(values, "privateAccessChoice", connected ? "already-connected" : "local-only"),
                 settings.automaticBackupsEnabled(),
                 settings.backupFrequency(),
-                listValue(values, "onboardingRecommendedApps", DEFAULT_RECOMMENDED_APPS).stream().filter(DEFAULT_RECOMMENDED_APPS::contains).toList(),
+                listValue(values, "onboardingRecommendedApps", List.of()).stream().filter(ELIGIBLE_STARTERS::contains).toList(),
                 listValue(values, "onboardingCompletedSteps", List.of()).stream()
                         .filter(step -> !"tailscale".equals(step) || connected).toList(),
                 doctor,
                 instantValue(values, "onboardingUpdatedAt"),
                 value(values, "onboardingBackupPosture", !destination.equals(defaultBackupDestination().toString()) ? "external"
                         : settings.automaticBackupsEnabled() ? "routine" : "later"),
-                BetaScope.CURRENT.apps().stream().filter(BetaScope.App::starter).toList());
+                BetaScope.CURRENT.apps().stream().filter(BetaScope.App::starter).toList(),
+                appDrive(), backupDestinationService == null || SetupCompletionState.isComplete(values)
+                        ? List.of() : backupDestinationService.mountedDrives());
+    }
+
+    private String appDrive() {
+        try {
+            var store = Files.getFileStore(runtimeLayout.runtimeRoot());
+            return store.name() + " · " + store.getUsableSpace() / 1_000_000_000 + " GB free";
+        } catch (IOException unavailable) {
+            return "Storage information unavailable";
+        }
     }
 
     @Transactional
@@ -99,8 +110,17 @@ public class OnboardingService {
         }
         if (destination != null) {
             String configuredDestination;
-            if (backupDestinationService != null) configuredDestination = backupDestinationService.configure(destination).configuredPath();
-            else {
+            if (backupDestinationService != null) {
+                var current = backupDestinationService.current();
+                if (current.configuredPath().equals(destination)) {
+                    if (!"later".equals(posture) && !current.ready()) throw new InstallationException(current.message());
+                    configuredDestination = current.configuredPath();
+                } else if (request.backupDriveIdentity() != null && "external".equals(posture)) {
+                    configuredDestination = backupDestinationService.configure(destination, request.backupDriveIdentity()).configuredPath();
+                } else {
+                    configuredDestination = backupDestinationService.configure(destination).configuredPath();
+                }
+            } else {
                 configuredDestination = cleanBackupDestination(destination);
                 updates.put("backupDestination", configuredDestination);
             }
@@ -116,7 +136,7 @@ public class OnboardingService {
             updates.put("privateAccessChoice", cleanPrivateAccessChoice(request.privateAccessChoice()));
         }
         if (request.recommendedApps() != null) {
-            updates.put("onboardingRecommendedApps", encodeList(request.recommendedApps().stream().filter(DEFAULT_RECOMMENDED_APPS::contains).toList()));
+            updates.put("onboardingRecommendedApps", encodeList(request.recommendedApps().stream().filter(ELIGIBLE_STARTERS::contains).toList()));
         }
         if (request.completedSteps() != null) {
             updates.put("onboardingCompletedSteps", encodeList(request.completedSteps().stream()
@@ -153,6 +173,13 @@ public class OnboardingService {
     public OnboardingModels.OnboardingState complete(boolean acknowledgeOptionalWork) {
         var values = settingsRepository.readAll();
         if (SetupCompletionState.isComplete(values)) return state();
+        if (backupDestinationService != null && "external".equals(values.get("onboardingBackupPosture"))) {
+            var destination = backupDestinationService.current();
+            if (!destination.ready()) throw new InstallationException(destination.message());
+            if (!"external".equals(destination.kind())) {
+                throw new InstallationException("Go back and confirm your backup drive before finishing setup.");
+            }
+        }
         var doctor = doctorService.status();
         var readiness = doctor.readiness();
         if (!readiness.canCompleteOnboarding()) throw new InstallationException(readiness.summary());

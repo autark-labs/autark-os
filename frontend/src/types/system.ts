@@ -188,6 +188,8 @@ export type SystemReadinessStatus = {
 };
 
 export type OnboardingState = {
+  appDrive?: string;
+  backupDrives?: { label: string; path: string; identity: string; usableBytes: number }[];
   status: 'not_started' | 'in_progress' | 'complete' | string;
   currentStep: number;
   deviceName: string;
@@ -206,6 +208,7 @@ export type OnboardingState = {
 };
 
 export type OnboardingUpdateRequest = {
+  backupDriveIdentity?: string;
   backupPosture?: 'routine' | 'external' | 'later';
   acknowledgeOptionalWork?: boolean;
   status?: string;

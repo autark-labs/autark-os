@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { SetupProgress } from './SetupProgress';
+import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
 import betaScope from '@beta-scope';
 import type { ReactNode } from 'react';
-import { CheckCircle2, ChevronLeft, ChevronRight, HardDrive, Loader2, Network, ServerCog, ShieldCheck, Sparkles } from 'lucide-react';
+import { CheckCircle2, ChevronLeft, ChevronRight, HardDrive, Loader2, ServerCog, ShieldCheck } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { SystemAPIClient } from '@/api/SystemAPIClient';
 import { apiErrorMessage } from '@/api/httpClient';
@@ -17,11 +19,10 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import type { OnboardingState, SystemSetupStatus } from '@/types/system';
 import {
-  clampOnboardingStep,
+  REVIEW_STEP,
   draftFromState,
   completedOnboardingSteps,
-  onboardingSteps,
-  validateOnboardingStep,
+  validateServer,
   type BackupPosture,
   type OnboardingDraft,
   type PrivateAccessChoice,
@@ -37,7 +38,7 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
   const [state, setState] = useState<OnboardingState | null>(null);
   const [setupStatus, setSetupStatus] = useState<SystemSetupStatus | null>(null);
   const [draft, setDraft] = useState<OnboardingDraft>(emptyDraft());
-  const [step, setStep] = useState(0);
+  const inventory = useApplicationStateRepository();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [advancedFinish, setAdvancedFinish] = useState(false);
@@ -54,7 +55,7 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
       setState(nextState);
       setSetupStatus(nextSetup);
       setDraft(draftFromState(nextState));
-      setStep(clampOnboardingStep(nextState.currentStep));
+
     } catch (loadError) {
       if (loadRequestId.current !== requestId) return;
       setError(apiErrorMessage(loadError, 'Setup could not be loaded.'));
@@ -70,74 +71,52 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
     };
   }, [load]);
 
-  const defaultBackupDestination = state ? `${state.runtimePath}/backups` : '';
   const readiness = state?.doctor.readiness;
-  const current = onboardingSteps[step];
-  const isReviewStep = current?.id === 'review';
+  const isReviewStep = (state?.currentStep ?? 0) >= REVIEW_STEP;
   const canFinish = Boolean(readiness?.canCompleteOnboarding && (!readiness.finishAnywayRequiresAdvanced || advancedFinish));
-  const existingInstall = setupStatus?.existingInstall;
-  const showExistingInstallWarning = Boolean(existingInstall?.conflict || (setupStatus?.devMode && existingInstall?.resources?.length));
+  const existing = inventory.applications.filter(app => app.relationship !== 'available');
+  const choices = starterApps.filter(app => !existing.some(item => item.id === app.id));
+  const selected = choices.filter(app => draft.selectedApps.includes(app.id));
 
-  const persistDraft = useCallback(async (nextStep: number) => {
-    if (!state) return null;
-    const destination = draft.backupPosture === 'external' ? draft.backupDestination.trim() : defaultBackupDestination;
-    const nextState = await SystemAPIClient.updateOnboarding({
-      status: 'in_progress',
-      currentStep: nextStep,
-      deviceName: step === 0 ? draft.deviceName.trim() : undefined,
-      backupDestination: step === 3 ? destination : undefined,
-      backupPosture: step === 3 ? draft.backupPosture : undefined,
-      automaticBackupsEnabled: step === 3 ? (draft.backupPosture === 'later' ? false : draft.automaticBackups) : undefined,
-      privateAccessChoice: step === 2 ? draft.privateAccessChoice : undefined,
-      recommendedApps: step === 4 ? draft.selectedApps : undefined,
-      completedSteps: completedOnboardingSteps(nextStep, state.tailscaleConnected),
-    });
-    setState(nextState);
-    setDraft(draftFromState(nextState));
-    setStep(clampOnboardingStep(nextStep));
-    return nextState;
-  }, [defaultBackupDestination, draft, state, step]);
-
-  const moveBack = useCallback(async () => {
-    const previousStep = Math.max(0, step - 1);
-    if (previousStep === step || !state) return;
+  async function move(review: boolean) {
+    if (!state || saving) return;
+    const validation = review && validateServer(draft);
+    if (validation) {
+      setError(validation);
+      return;
+    }
     setSaving(true);
     setError(null);
+    setAdvancedFinish(false);
     try {
-      const validation = validateOnboardingStep(step, draft);
-      if (validation) { setError(validation); return; }
-      await persistDraft(previousStep);
+      const destination = draft.backupDestination.trim();
+      const next = await SystemAPIClient.updateOnboarding({
+        status: 'in_progress',
+        currentStep: review ? REVIEW_STEP : 0,
+        ...(review && {
+          deviceName: draft.deviceName.trim(),
+          backupDestination: draft.backupPosture === 'external' ? destination : undefined,
+          backupDriveIdentity: draft.backupPosture === 'external'
+            ? state.backupDrives?.find(drive => drive.path === destination)?.identity : undefined,
+          backupPosture: draft.backupPosture,
+          automaticBackupsEnabled: draft.backupPosture !== 'later' && draft.automaticBackups,
+          privateAccessChoice: draft.privateAccessChoice,
+          recommendedApps: selected.map(app => app.id),
+          completedSteps: completedOnboardingSteps(state.tailscaleConnected),
+        }),
+      });
+      setState(next);
+      setDraft(draftFromState(next));
+      window.scrollTo(0, 0);
     } catch (saveError) {
       setError(apiErrorMessage(saveError, 'Autark-OS could not save setup progress.'));
     } finally {
       setSaving(false);
     }
-  }, [draft, persistDraft, state, step]);
-
-  const moveNext = useCallback(async () => {
-    const validation = validateOnboardingStep(step, draft);
-    if (validation) {
-      setError(validation);
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    try {
-      await persistDraft(Math.min(step + 1, onboardingSteps.length - 1));
-    } catch (saveError) {
-      setError(apiErrorMessage(saveError, 'Autark-OS could not save this setup step.'));
-    } finally {
-      setSaving(false);
-    }
-  }, [draft, persistDraft, step]);
+  }
 
   const finish = useCallback(async () => {
     if (!state || !readiness) return;
-    const validation = validateOnboardingStep(3, draft);
-    if (validation) {
-      setError(validation);
-      return;
-    }
     if (!readiness.canCompleteOnboarding) {
       setError(readiness.summary);
       return;
@@ -160,13 +139,16 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
         return;
       }
       const refreshed = await SystemAPIClient.onboarding().catch(() => null);
-      if (refreshed) setState(refreshed);
+      if (refreshed) {
+        setState(refreshed);
+        setDraft(draftFromState(refreshed));
+      }
       setAdvancedFinish(false);
       setError(apiErrorMessage(saveError, 'Setup could not be confirmed. Your choices are retained; check readiness and try again.'));
     } finally {
       setSaving(false);
     }
-  }, [advancedFinish, draft, onComplete, readiness, state]);
+  }, [advancedFinish, onComplete, readiness, state]);
 
   const updateDraft = useCallback((updates: Partial<OnboardingDraft>) => {
     setDraft((currentDraft) => ({ ...currentDraft, ...updates }));
@@ -181,16 +163,6 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
     }));
   }, []);
 
-  const stepContent = useMemo(() => {
-    if (!state || !current) return null;
-    if (current.id === 'device') return <DeviceStep deviceName={draft.deviceName} onDeviceNameChange={(deviceName) => updateDraft({ deviceName })} />;
-    if (current.id === 'readiness') return <ReadinessStep existingInstall={existingInstall} setupStatus={setupStatus} state={state} showExistingInstallWarning={showExistingInstallWarning} />;
-    if (current.id === 'access') return <AccessStep draft={draft} onChange={updateDraft} state={state} />;
-    if (current.id === 'backups') return <BackupsStep backupFrequency={state?.backupFrequency} defaultDestination={defaultBackupDestination} draft={draft} onChange={updateDraft} />;
-    if (current.id === 'apps') return <AppsStep selectedApps={draft.selectedApps} onToggleApp={toggleApp} />;
-    return <ReviewStep advancedFinish={advancedFinish} draft={draft} onAdvancedFinishChange={setAdvancedFinish} readiness={readiness} state={state} />;
-  }, [advancedFinish, current, defaultBackupDestination, draft, existingInstall, readiness, setupStatus, showExistingInstallWarning, state, toggleApp, updateDraft]);
-
   if (loading) return <OnboardingLoadingState />;
   if (!state) return <OnboardingLoadError message={error || 'Setup could not be loaded.'} onRetry={() => void load()} />;
 
@@ -199,29 +171,65 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
       <section className="mx-auto grid max-w-4xl gap-5">
         <header className="rounded-2xl border border-sky-400/30 bg-slate-900 p-6 shadow-xl shadow-slate-950/30 md:p-8">
           <MetadataBadge tone="info">First boot</MetadataBadge>
-          <h1 className="mt-4 text-3xl font-black tracking-normal text-white md:text-5xl">Set up Autark-OS</h1>
-          <p className="mt-3 max-w-2xl text-base leading-7 text-slate-300">A few guided choices will prepare this device for your first apps. You can revisit optional choices later.</p>
-          <ol className="mt-6 grid grid-cols-3 gap-2 sm:grid-cols-6" aria-label="Setup progress">
-            {onboardingSteps.map((item, index) => (
-              <li className="min-w-0" key={item.id}>
-                <div className={cn('h-1 rounded-full', index < step ? 'bg-emerald-400' : index === step ? 'bg-cyan-300' : 'bg-slate-700')} />
-                <span aria-current={index === step ? 'step' : undefined} className={cn('mt-2 block truncate text-xs font-semibold', index === step ? 'text-cyan-100' : index < step ? 'text-emerald-200' : 'text-slate-400')}>{item.label}</span>
-              </li>
-            ))}
-          </ol>
+          <h1 className="mt-3 text-3xl font-black text-white">Set up Autark-OS</h1>
+          <SetupProgress current={isReviewStep ? 'Review' : 'Server'} />
         </header>
+
+        <WizardCard icon={isReviewStep ? ShieldCheck : ServerCog}
+          title={isReviewStep ? 'Review your choices' : 'Make it yours'}
+          text={isReviewStep ? 'Your settings are saved. Finishing setup won’t install any apps.' : 'Choose how this server stores your data.'}>
+          <fieldset className="grid min-w-0 gap-5" disabled={saving}>
+            {(existing.length > 0 || setupStatus?.existingInstall?.resources?.length || setupStatus?.existingInstall?.conflict) ? (
+              <aside className="rounded-xl border border-amber-300/30 bg-amber-500/10 p-4 text-sm text-amber-100">
+                <h3 className="font-semibold">Found on this server</h3>
+                {existing.map(app => <p key={app.id}>{app.name} · {app.relationshipLabel}</p>)}
+                {setupStatus?.existingInstall?.resources?.filter(resource => !existing.some(app => app.evidence?.resourceId === resource.id))
+                  .map(resource => <p key={resource.id}>{resource.label} · {resource.summary}</p>)}
+                <p className="mt-2">Setup leaves existing apps and files in place. Review them in My Apps after setup.</p>
+              </aside>
+            ) : null}
+            {!inventory.freshness.isCurrent && (
+              <p role="status" className="text-sm text-amber-100">App inventory is being checked or unavailable. Review existing apps in My Apps before installing anything.</p>
+            )}
+            {isReviewStep ? (
+              <ReviewStep advancedFinish={advancedFinish} draft={draft} onAdvancedFinishChange={setAdvancedFinish}
+                readiness={readiness} state={state} shortlist={selected.map(app => app.label).join(', ')} />
+            ) : (
+              <>
+                <DeviceStep deviceName={draft.deviceName} onDeviceNameChange={deviceName => updateDraft({ deviceName })} />
+                <div>
+                  <h3 className="flex items-center gap-2 font-semibold"><HardDrive className="size-5 text-cyan-300" />Apps and data</h3>
+                  <p className="mt-1 break-words text-sm text-slate-300">Drive chosen during installation · {state.appDrive || state.runtimePath}</p>
+                </div>
+                <BackupsStep state={state} draft={draft} onChange={updateDraft} />
+                <details className="rounded-xl border border-sky-400/25 p-4">
+                  <summary className="cursor-pointer font-semibold text-cyan-200">Access and optional apps</summary>
+                  <div className="mt-4 grid gap-4">
+                    <AccessStep draft={draft} onChange={updateDraft} state={state} />
+                    <h3 className="font-semibold">Save ideas for Discover</h3>
+                    <p className="text-sm text-slate-300">Choose any suggestions you like, or leave the list empty. Nothing is installed during setup.</p>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      {choices.map(app => <ChoiceCard active={draft.selectedApps.includes(app.id)} detail={app.detail} key={app.id} label={app.label} onClick={() => toggleApp(app.id)} />)}
+                    </div>
+                    {selected.length > 0 && <ProjectDarkControlButton onClick={() => updateDraft({ selectedApps: [] })} type="button">Clear shortlist</ProjectDarkControlButton>}
+                  </div>
+                </details>
+              </>
+            )}
+            <details className="text-sm text-slate-300" open={!readiness?.canCompleteOnboarding || undefined}>
+              <summary className="cursor-pointer font-semibold">Server checks · {readiness?.headline}</summary>
+              <ReadinessStep state={state} />
+            </details>
+          </fieldset>
+        </WizardCard>
 
         {error && <div className="rounded-xl border border-red-300/25 bg-red-500/10 p-4 text-sm text-red-100" role="alert">{error}</div>}
 
-        <WizardCard icon={iconForStep(current.id)} text={descriptionForStep(current.id)} title={current.label}>
-          <fieldset className="min-w-0" disabled={saving}>{stepContent}</fieldset>
-        </WizardCard>
-
         <footer className="flex flex-col-reverse gap-3 rounded-2xl border border-sky-400/25 bg-slate-900 p-4 shadow-xl shadow-slate-950/25 sm:flex-row sm:items-center sm:justify-between">
-          <ProjectDarkControlButton disabled={saving || step === 0} onClick={() => void moveBack()} type="button">
+          {isReviewStep ? <ProjectDarkControlButton disabled={saving} onClick={() => void move(false)} type="button">
             <ChevronLeft className="size-4" />
             Back
-          </ProjectDarkControlButton>
+          </ProjectDarkControlButton> : <p className="text-sm text-slate-300">Review saves your settings. No apps will be installed.</p>}
           {isReviewStep ? (
             <DisabledAction disabled={saving || !canFinish} reason={saving ? 'Autark-OS is already saving setup.' : readiness?.summary || 'Review setup before finishing.'}>
               <ProjectPrimaryButton disabled={saving || !canFinish} onClick={() => void finish()} type="button">
@@ -230,9 +238,9 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
               </ProjectPrimaryButton>
             </DisabledAction>
           ) : (
-            <ProjectPrimaryButton disabled={saving} onClick={() => void moveNext()} type="button">
+            <ProjectPrimaryButton disabled={saving} onClick={() => void move(true)} type="button">
               {saving ? <Loader2 className="size-4 animate-spin" /> : <ChevronRight className="size-4" />}
-              Continue
+              Review setup
             </ProjectPrimaryButton>
           )}
         </footer>
@@ -253,21 +261,10 @@ function DeviceStep({ deviceName, onDeviceNameChange }: { deviceName: string; on
   );
 }
 
-function ReadinessStep({ existingInstall, setupStatus, state, showExistingInstallWarning }: { existingInstall?: SystemSetupStatus['existingInstall'] | null; setupStatus: SystemSetupStatus | null; state: OnboardingState; showExistingInstallWarning: boolean }) {
+function ReadinessStep({ state }: { state: OnboardingState }) {
   const readiness = state.doctor.readiness;
   return (
-    <div className="grid gap-4">
-      <div className={cn('rounded-xl border p-4', readiness.canCompleteOnboarding ? 'border-emerald-300/25 bg-emerald-500/10 text-emerald-100' : 'border-amber-300/25 bg-amber-500/10 text-amber-100')}>
-        <p className="font-semibold">{readiness.headline}</p>
-        <p className="mt-1 text-sm leading-6 opacity-85">{readiness.summary}</p>
-      </div>
-      {showExistingInstallWarning && (
-        <div className="rounded-xl border border-amber-300/25 bg-amber-500/10 p-4 text-amber-100">
-          <p className="font-semibold">{existingInstall?.headline || 'Existing apps found on this server'}</p>
-          <p className="mt-1 text-sm leading-6">{existingInstall?.summary || 'Autark-OS will keep these services separate until you review them after setup.'}</p>
-          <p className="mt-2 text-xs text-amber-100/75">{existingInstall?.resources?.length || 0} resource{existingInstall?.resources?.length === 1 ? '' : 's'} found{setupStatus?.devMode ? ` in ${setupStatus.instanceSlug || 'the isolated development instance'}` : ''}.</p>
-        </div>
-      )}
+    <div className="mt-3 grid gap-4">
       <div className="grid gap-3 md:grid-cols-2">
         {readiness.groups.map((group) => (
           <div className="rounded-xl border border-sky-400/25 bg-slate-800 p-4" key={group.id}>
@@ -303,29 +300,51 @@ function AccessStep({ draft, onChange, state }: { draft: OnboardingDraft; onChan
   );
 }
 
-function BackupsStep({ backupFrequency, defaultDestination, draft, onChange }: { backupFrequency?: string; defaultDestination: string; draft: OnboardingDraft; onChange: (updates: Partial<OnboardingDraft>) => void }) {
+function BackupsStep({ state, draft, onChange }: { state: OnboardingState; draft: OnboardingDraft; onChange: (updates: Partial<OnboardingDraft>) => void }) {
+  const { backupFrequency, backupDrives = [] } = state;
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-3">
+      <h3 className="font-semibold">Routine backups</h3>
       <div className="grid gap-3 md:grid-cols-3">
         <ChoiceCard active={draft.backupPosture === 'routine'} detail="Keep restore points on this device for routine recovery." label="Same-device backups" onClick={() => onChange({ automaticBackups: true, backupPosture: 'routine' })} />
         <ChoiceCard active={draft.backupPosture === 'external'} detail="Use a mounted external drive or off-device folder." label="External backup location" onClick={() => onChange({ automaticBackups: true, backupPosture: 'external' })} />
         <ChoiceCard active={draft.backupPosture === 'later'} detail="Skip routine backups for now; manual backups remain available." label="Configure backups later" onClick={() => onChange({ automaticBackups: false, backupPosture: 'later' })} />
       </div>
-      {draft.backupPosture === 'external' && <div className="grid gap-2"><label className="grid gap-2 text-sm font-semibold text-white" htmlFor="backup-destination">Backup destination<Input className="border-sky-400/25 bg-slate-800 text-white" id="backup-destination" onChange={(event) => onChange({ backupDestination: event.target.value })} placeholder="/mnt/backup-drive/autark-os-backups" value={draft.backupDestination} /></label><p className="text-xs leading-5 text-slate-400">Use a folder on a mounted external drive. Autark-OS checks that it is writable, has room, is not a link, and is not on this device’s runtime drive before it accepts the location.</p></div>}
-      {draft.backupPosture !== 'later' && <label className="flex items-center gap-3 rounded-xl border border-sky-400/25 bg-slate-800 p-4"><Checkbox checked={draft.automaticBackups} onCheckedChange={(checked) => onChange({ automaticBackups: Boolean(checked) })} /><span><span className="block font-semibold text-white">Run routine backups</span><span className="text-sm text-slate-400">{draft.backupPosture === 'external' ? draft.backupDestination || 'Choose a destination above.' : `Use ${defaultDestination}`}</span></span></label>}
-      <p className="text-sm leading-6 text-slate-400">Routine backups use one shared {backupFrequency || 'configured'} schedule, managed in Settings. They temporarily stop participating apps while their data is copied, then resume apps that were running. Same-device restore points help with app mistakes. Use an external location to protect against drive failure. If that drive is disconnected later, Autark-OS pauses backups instead of silently saving them on this device.</p>
+      {draft.backupPosture === 'external' && <>
+        {backupDrives.map(drive => <ChoiceCard key={drive.path} label={drive.label}
+          detail={Math.floor(drive.usableBytes / 1e9) + ' GB free · ' + drive.path}
+          active={drive.path === draft.backupDestination} onClick={() => onChange({ backupDestination: drive.path })} />)}
+        {!backupDrives.length && <p className="text-sm text-slate-300">No eligible mounted drives found. Connect a backup drive before setup or choose Configure backups later.</p>}
+        <details open={draft.backupDestination && !backupDrives.some(d => d.path === draft.backupDestination) ? true : undefined}>
+          <summary className="cursor-pointer text-sm text-cyan-200">Advanced · Enter a mounted folder</summary>
+          <label className="mt-3 grid gap-2 text-sm font-semibold text-white">Backup destination
+            <Input className="border-sky-400/25 bg-slate-800" onChange={event => onChange({ backupDestination: event.target.value })} value={draft.backupDestination} />
+          </label>
+        </details>
+      </>}
+      {draft.backupPosture !== 'later' && <label className="flex items-center gap-3 rounded-xl border border-sky-400/25 bg-slate-800 p-4"><Checkbox checked={draft.automaticBackups} onCheckedChange={(checked) => onChange({ automaticBackups: Boolean(checked) })} /><span><span className="block font-semibold text-white">Run routine backups</span><span className="text-sm text-slate-400">{draft.backupPosture === 'external' ? draft.backupDestination || 'Choose a destination above.' : 'Save restore points on the app drive.'}</span></span></label>}
+      {draft.backupPosture !== 'later' && <p className="text-sm leading-6 text-slate-400">
+        {draft.automaticBackups && <>Backups run {backupFrequency || 'as scheduled'} and pause participating apps while copying data. </>}
+        {draft.backupPosture === 'external'
+          ? 'Backups pause if this drive disconnects.'
+          : 'Same-device backups cannot protect against drive failure.'}
+      </p>}
     </div>
   );
 }
 
-function AppsStep({ onToggleApp, selectedApps }: { onToggleApp: (appId: string) => void; selectedApps: string[] }) {
-  return <div className="grid gap-3 md:grid-cols-3">{starterApps.map((app) => <ChoiceCard active={selectedApps.includes(app.id)} detail={app.detail} key={app.id} label={app.label} onClick={() => onToggleApp(app.id)} />)}</div>;
-}
-
-function ReviewStep({ advancedFinish, draft, onAdvancedFinishChange, readiness, state }: { advancedFinish: boolean; draft: OnboardingDraft; onAdvancedFinishChange: (value: boolean) => void; readiness: OnboardingState['doctor']['readiness'] | undefined; state: OnboardingState }) {
+function ReviewStep({ advancedFinish, draft, onAdvancedFinishChange, readiness, state, shortlist }: { shortlist: string; advancedFinish: boolean; draft: OnboardingDraft; onAdvancedFinishChange: (value: boolean) => void; readiness: OnboardingState['doctor']['readiness'] | undefined; state: OnboardingState }) {
   return (
     <div className="grid gap-4">
-      <div className="grid gap-3 rounded-xl border border-sky-400/25 bg-slate-800 p-4 text-sm"><SummaryLine label="Device" value={draft.deviceName} /><SummaryLine label="Readiness" value={readiness?.headline || 'Checking'} /><SummaryLine label="Private access" value={privateAccessSummary(draft.privateAccessChoice, state.tailscaleConnected)} /><SummaryLine label="Backups" value={backupSummary(draft.backupPosture, draft.automaticBackups)} /><SummaryLine label="Starter apps" value={`${draft.selectedApps.length} selected`} /></div>
+      <div className="grid gap-3 rounded-xl border border-sky-400/25 bg-slate-800 p-4 text-sm">
+        <SummaryLine label="Server" value={draft.deviceName} />
+        <SummaryLine label="Apps and data" value={state.appDrive || state.runtimePath} />
+        <SummaryLine label="Access" value={privateAccessSummary(draft.privateAccessChoice, state.tailscaleConnected)} />
+        <SummaryLine label="Backups" value={backupSummary(draft.backupPosture, draft.automaticBackups)} />
+        {draft.backupPosture === 'external' && <SummaryLine label="Folder" value={draft.backupDestination} />}
+        <SummaryLine label="Discover shortlist" value={shortlist || 'No starter apps'} />
+      </div>
+      <p className="text-sm text-slate-300">Choosing a backup schedule does not create a backup. Check Backups for verified restore points.</p>
       {readiness?.finishAnywayRequiresAdvanced && readiness.canCompleteOnboarding && <label className="flex gap-3 rounded-xl border border-amber-300/25 bg-amber-500/10 p-4 text-sm text-amber-100"><Checkbox checked={advancedFinish} onCheckedChange={(checked) => onAdvancedFinishChange(Boolean(checked))} /><span><span className="block font-semibold">Finish with optional work remaining</span><span className="mt-1 block leading-6">You can return to Access or Diagnostics after setup to finish the remaining optional checks.</span></span></label>}
       {!readiness?.canCompleteOnboarding && <div className="rounded-xl border border-amber-300/25 bg-amber-500/10 p-4 text-sm text-amber-100">{readiness?.summary || 'Autark-OS is still checking whether setup can finish.'}</div>}
     </div>
@@ -333,7 +352,7 @@ function ReviewStep({ advancedFinish, draft, onAdvancedFinishChange, readiness, 
 }
 
 function ChoiceCard({ active, detail, label, onClick }: { active: boolean; detail: string; label: string; onClick: () => void }) {
-  return <button aria-pressed={active} className={cn('rounded-xl border p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950', active ? 'border-cyan-300/50 bg-cyan-400/10' : 'border-sky-400/25 bg-slate-800 hover:bg-slate-700')} onClick={onClick} type="button"><span className="font-semibold text-white">{label}</span><span className="mt-1 block text-sm leading-6 text-slate-400">{detail}</span></button>;
+  return <button aria-pressed={active} className={cn('min-w-0 break-words rounded-xl border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950', active ? 'border-cyan-300/50 bg-cyan-400/10' : 'border-sky-400/25 bg-slate-800 hover:bg-slate-700')} onClick={onClick} type="button"><span className="font-semibold text-white">{label}</span><span className="mt-1 block text-sm leading-5 text-slate-300">{detail}</span></button>;
 }
 
 function WizardCard({ children, icon: Icon, text, title }: { children: ReactNode; icon: LucideIcon; text: string; title: string }) {
@@ -351,7 +370,7 @@ function WizardCard({ children, icon: Icon, text, title }: { children: ReactNode
 }
 
 function SummaryLine({ label, value }: { label: string; value: string }) {
-  return <div className="flex justify-between gap-3 border-b border-sky-400/20 pb-2 last:border-0 last:pb-0"><span className="text-slate-400">{label}</span><span className="text-right font-semibold text-white">{value}</span></div>;
+  return <div className="flex justify-between gap-3 border-b border-sky-400/20 pb-2 last:border-0 last:pb-0"><span className="text-slate-400">{label}</span><span className="min-w-0 break-all text-right font-semibold text-white">{value}</span></div>;
 }
 
 function OnboardingLoadingState() {
@@ -363,24 +382,7 @@ function OnboardingLoadError({ message, onRetry }: { message: string; onRetry: (
 }
 
 function emptyDraft(): OnboardingDraft {
-  return { automaticBackups: true, backupDestination: '', backupPosture: 'routine', deviceName: 'Autark-OS', privateAccessChoice: 'local-only', selectedApps: starterApps.map((app) => app.id) };
-}
-
-function iconForStep(step: string): LucideIcon {
-  if (step === 'device') return ServerCog;
-  if (step === 'readiness') return ShieldCheck;
-  if (step === 'access') return Network;
-  if (step === 'backups') return HardDrive;
-  return Sparkles;
-}
-
-function descriptionForStep(step: string): string {
-  if (step === 'device') return 'Choose a name that makes this device easy to recognize.';
-  if (step === 'readiness') return 'Review the device checks Autark-OS needs before installing apps.';
-  if (step === 'access') return 'Choose how you want to reach apps from your own devices.';
-  if (step === 'backups') return 'Choose how restore points should be stored.';
-  if (step === 'apps') return 'Pick a few suggestions to explore after setup.';
-  return 'Review your choices before Autark-OS applies them.';
+  return { automaticBackups: true, backupDestination: '', backupPosture: 'routine', deviceName: 'Autark-OS', privateAccessChoice: 'local-only', selectedApps: [] };
 }
 
 function privateAccessSummary(choice: PrivateAccessChoice, connected: boolean) {
