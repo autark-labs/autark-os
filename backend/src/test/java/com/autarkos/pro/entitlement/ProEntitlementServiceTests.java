@@ -8,6 +8,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.PublicKey;
@@ -31,7 +32,11 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import com.autarkos.marketplace.runtime.AutarkOsRuntimeProperties;
+import com.autarkos.marketplace.runtime.RuntimeLayout;
+import com.autarkos.testsupport.JpaTestRepositories;
 import com.autarkos.pro.audit.ProAuditEvent;
 import com.autarkos.pro.audit.ProAuditEventType;
 import com.autarkos.pro.audit.ProAuditException;
@@ -71,7 +76,7 @@ class ProEntitlementServiceTests {
 
     private KeyPair issuerKeyPair;
     private final java.util.Map<String, PublicKey> trustedKeys = new java.util.HashMap<>();
-    private InMemoryRepository repository;
+    private ProEntitlementRepository repository;
     private FakeControlPlane controlPlane;
     private FakeIdentityService identityService;
     private java.util.concurrent.ExecutorService executor;
@@ -90,6 +95,50 @@ class ProEntitlementServiceTests {
     @AfterEach
     void tearDown() {
         executor.shutdownNow();
+    }
+
+    @Test
+    void reopensDeviceGrantOfflineAfterLeaseAndMaintenanceEnd(@TempDir Path root) throws Exception {
+        var properties = new AutarkOsRuntimeProperties();
+        properties.setRuntimeRoot(root.toString());
+        var layout = new RuntimeLayout(properties);
+        try {
+            repository = JpaTestRepositories.proEntitlementRepository(layout);
+            var online = service();
+            var activation = online.startActivation("AUTARK-PRO-ONE-TIME-CODE");
+            assertThat(online.completeActivation(activation.activationId()).entitlement().state())
+                    .isEqualTo(ProEntitlementState.ACTIVE);
+            var original = repository.load().orElseThrow();
+            JpaTestRepositories.close(layout);
+
+            repository = JpaTestRepositories.proEntitlementRepository(layout);
+            controlPlane.renewalFailure = new ProControlPlaneException(
+                    "control_plane_unavailable", "Control plane is unavailable.");
+            var clock = new MutableClock(ISSUED_AT.plus(Duration.ofDays(30)));
+            var offline = service(null, clock);
+            var expired = offline.refresh().entitlement();
+            assertThat(expired.state()).isEqualTo(ProEntitlementState.SUSPENDED_ONLINE);
+            assertThat(expired.localUseAllowed()).isTrue();
+            assertThat(expired.updatesAllowed()).isFalse();
+            assertThat(expired.hostedServicesAllowed()).isFalse();
+
+            clock.set(ISSUED_AT.plus(Duration.ofDays(1200)));
+            var retained = offline.moduleAuthorization();
+            assertThat(retained.entitlement().state()).isEqualTo(ProEntitlementState.RETAINED_USE);
+            assertThat(retained.entitlement().localUseAllowed()).isTrue();
+            assertThat(retained.entitlement().updatesAllowed()).isFalse();
+            assertThat(retained.entitlement().hostedServicesAllowed()).isFalse();
+            assertThat(repository.load().orElseThrow().durableGrantEnvelope())
+                    .isEqualTo(original.durableGrantEnvelope());
+
+            trustedKeys.put(KEY_ID, KeyPairGenerator.getInstance("Ed25519").generateKeyPair().getPublic());
+            var denied = offline.moduleAuthorization();
+            assertThat(denied.entitlement().state()).isEqualTo(ProEntitlementState.INVALID);
+            assertThat(denied.entitlement().localUseAllowed()).isFalse();
+            assertThat(denied.releaseChannel()).isNull();
+        } finally {
+            JpaTestRepositories.close(layout);
+        }
     }
 
     @Test
