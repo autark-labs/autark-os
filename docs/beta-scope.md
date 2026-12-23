@@ -86,7 +86,7 @@ The intended backup promise is narrow: stop the supported app as required, copy 
 ## What remains in Core
 
 - Local administrator authentication, Home, My Apps, a small Discover catalog, install/open/start/stop/restart and data-preserving uninstall.
-- Managed/found/linked ownership distinctions and existing reviewed recovery workflows.
+- Managed apps, found resources and reviewed recovery. Legacy linked shortcuts remain dormant. See the [app state contract](architecture.md#who-owns-each-app-fact).
 - Existing backup/restore capability checks, basic monitoring, action history and support diagnostics; their safety fixes remain release gates.
 - Optional Tailscale private access using Tailscale itself. Local operation does not require Tailscale, Pro, a hosted control plane or a native mobile client.
 - Advanced storage, diagnostics and activity remain behind the existing Advanced navigation. No new navigation system is introduced.

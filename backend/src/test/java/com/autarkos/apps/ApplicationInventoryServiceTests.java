@@ -227,6 +227,12 @@ class ApplicationInventoryServiceTests {
         ObservedServiceRepository observedRepository = observedRepository();
         ObservedService pinned = observed("manual:jellyfin", "jellyfin", "external", "pinned");
         observedRepository.upsert(pinned);
+        ApplicationView linkedOnly = app(service(installedRepository(), observedRepository), observedRepository, "jellyfin");
+        assertThat(linkedOnly.relationship()).isEqualTo(ApplicationRelationship.AVAILABLE);
+        assertThat(linkedOnly.runtime()).isNull();
+        assertThat(linkedOnly.evidence()).isNull();
+        assertThat(linkedOnly.availableActions()).extracting(ApplicationAction::id).doesNotContain("open", "manage");
+
         observedRepository.upsert(observed("docker:jellyfin", "jellyfin", "external_docker", "observed"));
 
         ApplicationView view = app(service(installedRepository(), observedRepository), observedRepository, "jellyfin");

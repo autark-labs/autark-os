@@ -454,3 +454,21 @@ test('incomplete inventory cannot expose stale catalog actions and Retry recover
   await page.getByRole('button', { name: 'Retry', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Recover app' }).first()).toBeVisible();
 });
+
+test('recovery success never launches the old observed address', async ({ page }) => {
+  await discoverFixture(page);
+  await page.route('**/api/app-recovery/immich/apply', route => route.fulfill({
+    json: { jobId: 'recovered', type: 'recover_app', subjectId: 'immich', status: 'succeeded', steps: [] },
+  }));
+  await page.goto('/apps?review=immich');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Recover app', exact: true }).click();
+  const finish = dialog.getByRole('button', { name: 'Return to My Apps' });
+  await expect(finish).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'Open Immich' })).toHaveCount(0);
+  const refreshed = page.waitForRequest('**/api/application-state/refresh');
+  await finish.click();
+  await refreshed;
+  await expect(page).toHaveURL(/\/apps$/);
+  await expect(dialog).toBeHidden();
+});

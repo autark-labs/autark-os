@@ -1,3 +1,4 @@
+import { isManagedApplication } from '@/repositories/applicationStateRepository.logic';
 import axios from 'axios';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -115,9 +116,8 @@ export const ApplicationsPage = () => {
   const managedCount = managedItems.length;
   const attentionCount = items.filter((item) => item.issues.length > 0 || ['degraded', 'missing', 'unknown'].includes(item.state)).length;
   const emptyState = emptyStateForApplicationCollection(collectionFilters, query);
-  const managedAppById = useMemo(() => new Map(appState.applications.flatMap((application) => (
-    application.relationship === 'managed' && application.runtime ? [[application.id, application.runtime] as const] : []
-  ))), [appState.applications]);
+  const managedAppById = useMemo(() => new Map(appState.applications.filter(isManagedApplication)
+    .map(application => [application.id, application.runtime] as const)), [appState.applications]);
   const selectedHasUnsavedSettings = Boolean(selectedItem && settingsDirtyByAppId[selectedItem.id]);
   const blocker = useBlocker(({ currentLocation, nextLocation }) => {
     const next = parseApplicationsDeepLink(nextLocation.search);

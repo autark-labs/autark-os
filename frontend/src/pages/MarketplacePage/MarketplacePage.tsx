@@ -1,3 +1,4 @@
+import { isManagedApplication } from '@/repositories/applicationStateRepository.logic';
 import betaScope from '@beta-scope';
 import { BackupReviewDialog } from '@/components/autark-os/BackupReviewDialog';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -105,7 +106,7 @@ function MarketplacePage() {
   const apps = useMemo<DiscoverAppView[]>(() => appsQuery.data ?? [], [appsQuery.data]);
   const lastRefreshAt = appsQuery.dataUpdatedAt > 0 ? new Date(appsQuery.dataUpdatedAt) : null;
   const installedById = useMemo(() => new Map(apps
-    .filter((view) => view.application.relationship === 'managed' && view.application.runtime)
+    .filter((view) => isManagedApplication(view.application))
     .map((view) => [view.application.id, view.application])), [apps]);
   const starterCatalogApps = useMemo(() => {
     const starterIds = new Set(starterCatalogForDiscover(apps.map((view) => view.app)).map((app: MarketplaceApp) => app.id));

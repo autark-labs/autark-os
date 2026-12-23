@@ -39,6 +39,20 @@ test('all selectors read the same canonical application collection', () => {
   assert.equal(telemetryByAppId(canonical).vaultwarden.cpuPercent, '2%');
 });
 
+test('a runtime alone cannot confer ownership and missing runtime never grants controls', () => {
+  const inventory = state({ applications: [
+    application('foreign', 'blocked', runtimeApp('foreign')),
+    application('recoverable', 'recovery_required', null),
+    application('incomplete', 'managed', null),
+    application('new', 'available', null),
+  ] });
+  assert.deepEqual(managedApplications(inventory), []);
+  assert.deepEqual(telemetryByAppId(inventory), {});
+  for (const app of inventory.applications) {
+    assert.equal(catalogAppIsManaged(inventory, app.id), false);
+  }
+});
+
 function state(overrides: Partial<ApplicationState> = {}): ApplicationState {
   return { applications: [], updatedAt, stale: false, refreshStatus: 'idle', refreshStartedAt: updatedAt, refreshCompletedAt: updatedAt, nextRefreshAt: '2026-06-21T12:00:10Z', lastError: null, ...overrides };
 }

@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import type { AppRuntimeView } from '@/types/app';
+import type { ApplicationView } from '@/types/applicationState';
 import type { NetworkDiagnosticsReport, PrivateAccessReconciliationReport, TailscaleStatus } from '@/types/network';
 import { buildNetworkIssues, buildReachabilityServices } from '../NetworkPage.logic';
 
+function managed(runtime: AppRuntimeView): ApplicationView {
+  return { id: runtime.appId, relationship: 'managed', availableActions: [], runtime } as ApplicationView;
+}
+
 test('reachability services include managed app icon URLs', () => {
   const services = buildReachabilityServices({
-    apps: [{
+    applications: [managed({
       appId: 'vaultwarden',
       appName: 'Vaultwarden',
       image: '/app-images/vaultwarden.svg',
@@ -14,7 +19,7 @@ test('reachability services include managed app icon URLs', () => {
       settings: { tailscaleEnabled: true },
       observedAccess: { privateUrl: 'https://vault.tailnet', privateLinkStatus: 'verified', localUrl: 'http://localhost:8080' },
       accessRoute: { privateUrl: 'https://vault.tailnet', privateLinkStatus: 'verified' },
-    } as unknown as AppRuntimeView],
+    } as unknown as AppRuntimeView)],
     reconciliation: null,
     tailscale: { connected: true } as unknown as TailscaleStatus,
   });
@@ -25,7 +30,7 @@ test('reachability services include managed app icon URLs', () => {
 
 test('requested but unverified private access keeps the app in its reachable local zone', () => {
   const services = buildReachabilityServices({
-    apps: [{
+    applications: [managed({
       appId: 'vaultwarden',
       appName: 'Vaultwarden',
       accessUrl: 'http://localhost:8090',
@@ -33,7 +38,7 @@ test('requested but unverified private access keeps the app in its reachable loc
       settings: { tailscaleEnabled: true },
       observedAccess: { privateUrl: null, privateLinkStatus: 'missing', localUrl: 'http://localhost:8090' },
       accessRoute: { primaryOpenUrl: 'http://localhost:8090', privateUrl: null, privateLinkStatus: 'missing' },
-    } as unknown as AppRuntimeView],
+    } as unknown as AppRuntimeView)],
     reconciliation: {
       apps: [{ appId: 'vaultwarden', status: 'missing', message: 'Private link is missing' }],
     } as never,
@@ -42,27 +47,28 @@ test('requested but unverified private access keeps the app in its reachable loc
 
   assert.equal(services[0].zone, 'local');
   assert.equal(services[0].privateUrl, null);
-  assert.equal(services[0].openUrl, 'http://localhost:8090');
+  assert.equal(services[0].localUrl, 'http://localhost:8090');
+  assert.equal(services[0].openUrl, null);
   assert.equal(services[0].status, 'warning');
 });
 
 test('reachability services prefer saved desired access mode before URL heuristics', () => {
   const services = buildReachabilityServices({
-    apps: [
-      {
+    applications: [
+      managed({
         appId: 'gitea',
         appName: 'Gitea',
         accessUrl: 'http://localhost:3000',
         desiredAccess: { mode: 'local' },
         settings: { desiredAccessMode: 'network', accessUrl: 'http://localhost:3000', tailscaleEnabled: false },
-      } as unknown as AppRuntimeView,
-      {
+      } as unknown as AppRuntimeView),
+      managed({
         appId: 'homepage',
         appName: 'Homepage',
         accessUrl: 'http://192.168.1.40:3000',
         desiredAccess: { mode: 'network' },
         settings: { desiredAccessMode: 'local', accessUrl: 'http://192.168.1.40:3000', tailscaleEnabled: false },
-      } as unknown as AppRuntimeView,
+      } as unknown as AppRuntimeView),
     ],
     reconciliation: null,
     tailscale: null,

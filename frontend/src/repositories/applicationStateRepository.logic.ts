@@ -1,4 +1,4 @@
-import type { AppTelemetry } from '@/types/app';
+import type { AppRuntimeView, AppTelemetry } from '@/types/app';
 import type { ApplicationState, ApplicationStateFreshness, ApplicationView } from '@/types/applicationState';
 
 export const applicationStateQueryKey = ['application-state'];
@@ -7,8 +7,12 @@ export function applications(state?: ApplicationState | null): ApplicationView[]
   return state?.applications ?? [];
 }
 
-export function managedApplications(state?: ApplicationState | null): ApplicationView[] {
-  return applications(state).filter((application) => application.relationship === 'managed' && application.runtime);
+export function isManagedApplication(application: ApplicationView): application is ApplicationView & { runtime: AppRuntimeView } {
+  return application.relationship === 'managed' && Boolean(application.runtime);
+}
+
+export function managedApplications(state?: ApplicationState | null) {
+  return applications(state).filter(isManagedApplication);
 }
 
 export function applicationOpenUrl(application?: Pick<ApplicationView, 'availableActions'> | null): string | undefined {
@@ -74,7 +78,7 @@ export function telemetryByAppId(state?: ApplicationState | null): Record<string
 }
 
 export function catalogAppIsManaged(state: ApplicationState | null | undefined, catalogAppId?: string | null) {
-  return Boolean(catalogAppId && applications(state).some((application) => application.id === catalogAppId && application.relationship === 'managed'));
+  return Boolean(catalogAppId && applications(state).some((application) => application.id === catalogAppId && isManagedApplication(application)));
 }
 
 function unavailableTelemetry(): AppTelemetry {
