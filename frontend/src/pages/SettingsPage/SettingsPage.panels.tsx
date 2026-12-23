@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Copy, HardDrive, HelpCircle, Loader2 } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
 import { apiErrorMessage } from '@/api/httpClient';
@@ -271,7 +272,8 @@ function RemoteAccessPanel({ apps, setup }: { apps: AppRuntimeView[] | null; set
   const privateApps = apps?.filter((app) => app.settings?.tailscaleEnabled || app.desiredAccess?.mode === 'private' || app.desiredAccess?.mode === 'local-and-private').length;
   return (
     <SettingsGroup description="Configure secure access from your private devices." title="Remote Access">
-      <ReadOnlyRow label="Tailscale status" note="Private links require a connected Tailscale device." value={setup?.tailscaleVersion || 'Not detected'} />
+      <Button asChild variant="outline"><Link to="/access?tab=advanced">Review private access</Link></Button>
+      <ReadOnlyRow label="Tailscale version" note="Private links require a connected Tailscale device." value={setup?.tailscaleVersion || 'Not detected'} />
       <ReadOnlyRow label="Private apps" note="Apps currently marked for private access." value={apps ? `${privateApps}` : 'App information unavailable'} />
     </SettingsGroup>
   );
@@ -376,7 +378,8 @@ function SetupCheckRow({ check, copied, onCopy }: { check: SystemSetupCheck; cop
           <p className="font-bold text-white">{check.label}</p>
           <p className="mt-1 text-sm text-slate-300">{check.message}</p>
           {check.detail && <p className="mt-2 break-words text-xs text-slate-500">{check.detail}</p>}
-          {check.actionCommand && <ProjectDarkControlButton className="mt-3 w-fit" onClick={() => onCopy(check.actionCommand || '', check.id)} size="sm" type="button"><Copy className="size-3.5" />{copied === check.id ? 'Copied' : check.actionLabel || 'Copy command'}</ProjectDarkControlButton>}
+          {check.id === 'tailscale' && check.status !== 'ok' && <Button asChild variant="outline"><Link to="/access?tab=advanced">Review private access</Link></Button>}
+          {check.id !== 'tailscale' && check.actionCommand && <ProjectDarkControlButton className="mt-3 w-fit" onClick={() => onCopy(check.actionCommand || '', check.id)} size="sm" type="button"><Copy className="size-3.5" />{copied === check.id ? 'Copied' : check.actionLabel || 'Copy command'}</ProjectDarkControlButton>}
         </div>
       </div>
     </div>

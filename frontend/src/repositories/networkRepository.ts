@@ -1,6 +1,8 @@
-import { queryOptions, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useAutarkOsJobsQuery, setAutarkOsJobCache, latestActiveJob } from './jobRepository';
+import { showActionNotification } from '@/lib/actionNotifications';
+import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { NetworkAPIClient } from '@/api/NetworkAPIClient';
-import type { NetworkDiagnosticsReport, PrivateAccessReconciliationReport, SystemSetupStatus, TailscaleConnectGuide, TailscaleDevice, TailscaleStatus } from '@/types/network';
+import type { NetworkDiagnosticsReport, PrivateAccessReconciliationReport, SystemSetupStatus, TailscaleDevice, TailscaleStatus } from '@/types/network';
 
 const liveNetworkQueryOptions = {
   refetchInterval: 10_000,
@@ -30,7 +32,6 @@ export type AccessNetworkRepositoryView = {
   devicesError: unknown;
   hasDeviceData: boolean;
   error: unknown;
-  guide: TailscaleConnectGuide | null;
   isFetching: boolean;
   isLoading: boolean;
   reconciliation: PrivateAccessReconciliationReport | null;
@@ -57,11 +58,30 @@ const diagnosticsOptions = queryOptions({
   queryFn: () => NetworkAPIClient.diagnostics(),
   ...liveNetworkQueryOptions,
 });
-const connectGuideOptions = queryOptions({
-  queryKey: networkQueryKeys.connectGuide,
-  queryFn: () => NetworkAPIClient.connectGuide(),
-  ...setupNetworkQueryOptions,
-});
+export function usePrivateAccessSetup() {
+  const client = useQueryClient();
+  const jobs = useAutarkOsJobsQuery();
+  const guide = useQuery({
+    queryKey: networkQueryKeys.connectGuide,
+    queryFn: () => NetworkAPIClient.connectGuide(),
+    gcTime: 0,
+    retry: false,
+    refetchInterval: query => query.state.data?.enrollmentUrl ? 10_000 : false,
+  });
+  const enable = useMutation({
+    mutationFn: NetworkAPIClient.enablePrivateAccess,
+    onSuccess: job => setAutarkOsJobCache(client, job),
+    onError: () => {
+      void jobs.refetch();
+      showActionNotification({ ok: false, severity: 'error', title: 'Setup could not be confirmed', message: 'Check Activity before trying again.' }, 'Private access');
+    },
+  });
+  const type = 'prepare_private_access';
+  const active = latestActiveJob(jobs.data, [type]);
+  const latest = jobs.data?.find(job => job.type === type);
+  return { guide, enable, busy: Boolean(active) || enable.isPending, failure: latest?.error?.message };
+}
+
 const setupStatusOptions = queryOptions({
   queryKey: networkQueryKeys.setupStatus,
   queryFn: () => NetworkAPIClient.setupStatus(),
@@ -77,7 +97,6 @@ export function prefetchAccess(client: QueryClient) {
   void client.prefetchQuery(tailscaleStatusOptions);
   void client.prefetchQuery(tailscaleDevicesOptions);
   void client.prefetchQuery(diagnosticsOptions);
-  void client.prefetchQuery(connectGuideOptions);
   void client.prefetchQuery(setupStatusOptions);
   void client.prefetchQuery(privateAccessReconciliationOptions);
 }
@@ -91,10 +110,9 @@ export function useAccessNetworkRepository(): AccessNetworkRepositoryView {
   const tailscaleQuery = useTailscaleStatusQuery();
   const devicesQuery = useQuery(tailscaleDevicesOptions);
   const diagnosticsQuery = useQuery(diagnosticsOptions);
-  const guideQuery = useQuery(connectGuideOptions);
   const setupQuery = useQuery(setupStatusOptions);
   const reconciliationQuery = usePrivateAccessReconciliationQuery();
-  const queries = [tailscaleQuery, devicesQuery, diagnosticsQuery, guideQuery, setupQuery, reconciliationQuery];
+  const queries = [tailscaleQuery, devicesQuery, diagnosticsQuery, setupQuery, reconciliationQuery];
 
   return {
     diagnostics: diagnosticsQuery.data ?? null,
@@ -102,7 +120,6 @@ export function useAccessNetworkRepository(): AccessNetworkRepositoryView {
     devicesError: devicesQuery.error,
     hasDeviceData: devicesQuery.data !== undefined,
     error: queries.find((query) => query.error)?.error ?? null,
-    guide: guideQuery.data ?? null,
     isFetching: queries.some((query) => query.isFetching),
     isLoading: queries.some((query) => query.isLoading),
     reconciliation: reconciliationQuery.data ?? null,

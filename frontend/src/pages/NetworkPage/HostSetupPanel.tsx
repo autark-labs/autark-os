@@ -29,7 +29,8 @@ export function HostSetupPanel({ setup }: { setup: SystemSetupStatus | null }) {
   }
 
   const needsSetup = setup.status === 'needs_admin_setup';
-  const checks = setup.checks ?? [];
+  const checks = (setup.checks ?? []).filter(check => check.id !== 'tailscale');
+  const needsService = checks.some(check => check.actionCommand === setup.installCommand && check.status !== 'ok');
 
   return (
     <NetworkPanel>
@@ -42,23 +43,23 @@ export function HostSetupPanel({ setup }: { setup: SystemSetupStatus | null }) {
             <h3 className="mt-3 text-lg font-bold text-slate-50">{setup.headline}</h3>
             <p className="mt-1 max-w-3xl text-sm leading-6 text-sky-100/70">{setup.summary}</p>
           </div>
-          <ProjectDarkControlButton onClick={() => copy(setup.installCommand, 'install')} type="button">
+          {needsService && <ProjectDarkControlButton onClick={() => copy(setup.installCommand, 'install')} type="button">
             <Copy className="size-4" />
             {copied === 'install' ? 'Copied' : 'Copy setup command'}
-          </ProjectDarkControlButton>
+          </ProjectDarkControlButton>}
         </div>
       <div className="grid gap-4">
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {checks.map((check) => <SetupCheckCard check={check} copied={copied} key={check.id} onCopy={copy} />)}
         </div>
-        <NetworkInset className="p-3">
+        {needsService && <NetworkInset className="p-3">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase text-sky-100/55">
             <Terminal className="size-3.5" />
             Recommended setup
           </div>
           <code className="mt-2 block select-text overflow-x-auto rounded-md bg-slate-900 px-3 py-2 text-sm text-cyan-100">{setup.installCommand}</code>
           <p className="mt-2 text-xs leading-5 text-sky-100/70">Run once on the Autark-OS host. It installs the root-run appliance service and prepares its runtime folders.</p>
-        </NetworkInset>
+        </NetworkInset>}
       </div>
     </NetworkPanel>
   );

@@ -35,10 +35,10 @@ export function NetworkIssuesPanel({ issues, stale, onReviewPrivateLinks, onRevi
                     </ProjectPrimaryButton>
                   ) : (
                     <ProjectDarkControlButton asChild size="sm">
-                      <Link to={issue.actionLabel?.toLowerCase().includes('connect') ? '/access?tab=advanced' : '/diagnostics'}>{issue.actionLabel?.toLowerCase().includes('connect') ? 'Connect this host' : 'Open diagnostics'}</Link>
+                      <Link to={isPrivateSetupIssue(issue.id) ? '/access?tab=advanced' : '/diagnostics'}>{isPrivateSetupIssue(issue.id) ? 'Review private access' : 'Open diagnostics'}</Link>
                     </ProjectDarkControlButton>
                   )}
-                  {issue.actionLabel && <span className="text-xs text-sky-100/55">{issue.actionLabel}</span>}
+                  {issue.actionLabel && !isPrivateSetupIssue(issue.id) && <span className="text-xs text-sky-100/55">{issue.actionLabel}</span>}
                 </div>
               </div>
             </NetworkInset>
@@ -46,4 +46,8 @@ export function NetworkIssuesPanel({ issues, stale, onReviewPrivateLinks, onRevi
         )}
     </NetworkPanel>
   );
+}
+
+function isPrivateSetupIssue(id: string) {
+  return ['tailscale-installed', 'tailscale-connected', 'tailscale-dns', 'private-apps'].includes(id);
 }

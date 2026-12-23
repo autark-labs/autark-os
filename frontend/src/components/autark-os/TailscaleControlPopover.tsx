@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, CircleAlert, Copy, ExternalLink, LockKeyhole, Network, RefreshCw, Terminal } from 'lucide-react';
+import { CheckCircle2, CircleAlert, Copy, ExternalLink, LockKeyhole, Network, RefreshCw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { invalidateNetworkQueries, usePrivateAccessReconciliationQuery, useTailscaleStatusQuery } from '@/repositories/networkRepository';
 import { DisabledAction } from '@/components/autark-os/DisabledAction';
@@ -17,16 +17,14 @@ import {
 } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 import { tailscaleControlActions, tailscaleControlView } from './TailscaleControlPopover.logic';
-import type { SystemSetupCheck } from '@/types/system';
 
 type TailscaleControlPopoverProps = {
   align?: 'center' | 'end' | 'start';
-  check?: SystemSetupCheck | null;
   className?: string;
   triggerLabel?: 'full' | 'compact';
 };
 
-export function TailscaleControlPopover({ align = 'end', check = null, className, triggerLabel = 'full' }: TailscaleControlPopoverProps) {
+export function TailscaleControlPopover({ align = 'end', className, triggerLabel = 'full' }: TailscaleControlPopoverProps) {
   const queryClient = useQueryClient();
   const statusQuery = useTailscaleStatusQuery();
   const reconciliationQuery = usePrivateAccessReconciliationQuery();
@@ -34,6 +32,7 @@ export function TailscaleControlPopover({ align = 'end', check = null, className
   const reconciliation = reconciliationQuery.data;
   const refreshing = statusQuery.isFetching || reconciliationQuery.isFetching;
   const [copied, setCopied] = useState(false);
+  const [open, setOpen] = useState(false);
   const view = tailscaleControlView(status, reconciliation);
   const actions = tailscaleControlActions(status ? { ...status, connected: view.connected, mock: view.mock } : null);
   const error = statusQuery.error ? (status ? 'Tailscale status could not refresh. Showing the last confirmed status.' : 'Tailscale status is unavailable. Check again to retry.')
@@ -56,18 +55,8 @@ export function TailscaleControlPopover({ align = 'end', check = null, className
     window.setTimeout(() => setCopied(false), 1600);
   }
 
-  async function copySetupCommand() {
-    const command = check?.actionCommand || 'sudo tailscale up';
-    const result = await copyText(command);
-    if (!result.ok) {
-      showActionNotification({ ok: false, severity: 'warning', title: 'Copy unavailable', message: result.message }, 'Copy unavailable');
-      return;
-    }
-    showActionNotification({ ok: true, severity: 'success', title: 'Tailscale command copied', message: 'Ready to paste.' }, 'Tailscale command copied');
-  }
-
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <ProjectDarkControlButton
           aria-label={`Tailscale: ${label}`}
@@ -94,7 +83,7 @@ export function TailscaleControlPopover({ align = 'end', check = null, className
 
         <div className="grid gap-2 rounded-lg border border-sky-400/25 bg-slate-800 p-3 text-xs">
           {status && <>
-            <StatusRow ready={!statusQuery.error && view.connected} label={view.mock ? 'Development mock' : statusQuery.error ? 'Sign-in status stale' : view.connected ? 'Signed in' : 'Not signed in'} />
+            <StatusRow ready={!statusQuery.error && view.connected} label={view.mock ? 'Development mock' : statusQuery.error ? 'Sign-in status stale' : view.connected ? 'Signed in' : status.state === 'needs_approval' ? 'Waiting for approval' : 'Not signed in'} />
             <StatusRow ready={!statusQuery.error && view.magicDnsReady} label={statusQuery.error || status.magicDnsReady == null ? 'MagicDNS unavailable' : view.magicDnsReady ? 'MagicDNS ready' : 'MagicDNS not ready'} />
             <StatusRow ready={!statusQuery.error && view.httpsReady} label={statusQuery.error || status.httpsReady == null ? 'HTTPS certificate support unavailable' : view.httpsReady ? 'HTTPS certificates supported' : 'HTTPS certificates not supported'} />
             <StatusRow ready={!error && view.serveReady} label={error || status.serveReady == null ? 'Serve readiness unavailable' : view.serveReady ? 'Serve ready' : 'Serve not ready'} />
@@ -106,14 +95,10 @@ export function TailscaleControlPopover({ align = 'end', check = null, className
           <p className="m-0 text-sky-100/55">Private links: <span className="text-sky-100/80">{view.privateLinksReady === null ? reconciliationQuery.isLoading ? 'Checking' : 'Unavailable' : `${view.privateLinksReady} ready${reconciliationQuery.error ? ' (last confirmed)' : ''}`}</span></p>
         </div>
 
-        {status && !view.connected && (
+        {status && !view.connected && status.state !== 'needs_approval' && (
           <div className="rounded-lg border border-orange-400/45 bg-orange-500/10 p-3 text-xs text-orange-100">
             <p className="m-0 font-semibold text-orange-200">Private access is optional.</p>
             <p className="m-0 mt-1 text-orange-100/75">Autark-OS still works on your home network. Sign in when you want private links from trusted devices.</p>
-            <button className="mt-2 inline-flex items-center gap-1 text-left font-mono text-[0.72rem] text-orange-100 hover:text-white" onClick={copySetupCommand} type="button">
-              <Terminal className="size-3.5" />
-              {check?.actionCommand || 'sudo tailscale up'}
-            </button>
           </div>
         )}
 
@@ -151,7 +136,7 @@ export function TailscaleControlPopover({ align = 'end', check = null, className
             }
             return (
               <ProjectDarkControlButton asChild key={action.id} size="sm">
-                <Link to={action.href || '/access'}>{action.label}</Link>
+                <Link onClick={() => setOpen(false)} to={action.href || '/access'}>{action.label}</Link>
               </ProjectDarkControlButton>
             );
           })}

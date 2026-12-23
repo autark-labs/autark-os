@@ -18,9 +18,6 @@ export type TailscaleConnectGuide = {
   headline: string;
   summary: string;
   steps: string[];
-  installUrl: string;
-  connectCommand: string;
-  advancedNote: string;
 };
 
 export type TailscaleDevice = {

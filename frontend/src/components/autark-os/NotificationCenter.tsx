@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { Bell, Check, ChevronRight, CircleAlert, Info, Loader2, X } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { invalidateNetworkQueries } from '@/repositories/networkRepository';
+import { systemQueryKeys } from '@/repositories/systemRepository';
 import { ActivityAPIClient } from '@/api/ActivityAPIClient';
 import { httpClient } from '@/api/httpClient';
 import { Button } from '@/components/ui/button';
@@ -69,6 +71,10 @@ function useNotificationState() {
       const previous = previousJobs.current.get(job.jobId);
       previousJobs.current.set(job.jobId, job.status);
       if ((previous === 'queued' || previous === 'running') && terminalJob(job)) {
+        if (job.type === 'prepare_private_access') {
+          void invalidateNetworkQueries(queryClient);
+          void queryClient.invalidateQueries({ queryKey: systemQueryKeys.all });
+        }
         if (job.type === 'storage_cleanup') void invalidateStorageCleanupQueries(queryClient);
         showJobNotification(job);
       }

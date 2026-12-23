@@ -38,6 +38,8 @@ class AdminEndpointAccessPolicyTests {
         assertThat(policy.accessMode("GET", "/api/admin/security/session")).isEqualTo(AccessMode.AUTHENTICATED);
         assertThat(policy.accessMode("POST", "/api/admin/security/logout")).isEqualTo(AccessMode.AUTHENTICATED);
         assertThat(policy.accessMode("GET", "/api/application-state")).isEqualTo(AccessMode.AUTHENTICATED);
+        assertThat(policy.accessMode("POST", "/api/network/tailscale/enable")).isEqualTo(AccessMode.AUTHENTICATED);
+        assertThat(policy.accessMode("GET", "/api/network/tailscale/connect-guide")).isEqualTo(AccessMode.AUTHENTICATED);
         assertThat(policy.accessMode("GET", "/api/network/tailscale/devices")).isEqualTo(AccessMode.AUTHENTICATED);
         assertThat(policy.accessMode("GET", "/api/system/support/logs")).isEqualTo(AccessMode.AUTHENTICATED);
         assertThat(policy.accessMode("POST", "/api/backups/full/run")).isEqualTo(AccessMode.AUTHENTICATED);

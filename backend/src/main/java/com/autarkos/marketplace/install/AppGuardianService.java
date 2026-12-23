@@ -2,6 +2,7 @@ package com.autarkos.marketplace.install;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -30,6 +31,7 @@ public class AppGuardianService {
     private final ActivityLogService activityLogService;
     private final AutomationService automationService;
     private final ApplicationStateService applicationStateService;
+    private final Map<String, Instant> privateLinkRetries = new HashMap<>();
     private final AtomicBoolean running = new AtomicBoolean(false);
 
     public AppGuardianService(InstalledAppRepository repository, AppLifecycleService appLifecycleService,
@@ -54,6 +56,7 @@ public class AppGuardianService {
         try {
             Map<String, AppRuntimeView> runtimeByAppId = ApplicationViews.managedRuntimes(applicationStateService.snapshot()).stream()
                     .collect(Collectors.toMap(AppRuntimeView::appId, view -> view, (left, right) -> left));
+            privateLinkRetries.keySet().retainAll(runtimeByAppId.keySet());
             for (InstalledApp app : managedInstalledAppsFromSnapshot(runtimeByAppId.keySet())) {
                 inspectApp(app, runtimeByAppId.get(app.appId()));
             }
@@ -66,6 +69,21 @@ public class AppGuardianService {
         if (runtimeView == null || runtimeView.healthSnapshot() == null) {
             return;
         }
+        AppHealthSnapshot snapshot = runtimeView.healthSnapshot();
+        // A requested link can become actionable after browser sign-in even when
+        // the local app is healthy. This never opts the app into container restarts.
+        if (AutarkOsStates.AppStatus.READY.equals(snapshot.dockerStatus()) && !snapshot.startupGrace()
+                && "reachable".equals(snapshot.localAccessStatus())) {
+            if ("missing".equals(snapshot.privateAccessStatus())) {
+                reconcilePrivateLink(app);
+                return;
+            }
+            privateLinkRetries.remove(app.appId());
+            // Never send an otherwise healthy app through generic repair for a
+            // pending sign-in, an uninspectable route or an occupied endpoint.
+            if (!"verified".equals(snapshot.privateAccessStatus())
+                    && !"not_configured".equals(snapshot.privateAccessStatus())) return;
+        }
         if (!automationService.recipeEnabled(AutomationService.RESTART_UNHEALTHY_APP)) {
             return;
         }
@@ -73,7 +91,6 @@ public class AppGuardianService {
         if (!settings.autoRepairEnabled()) {
             return;
         }
-        AppHealthSnapshot snapshot = runtimeView.healthSnapshot();
         if (!shouldRepair(snapshot) || recentlyAttempted(settings)) {
             return;
         }
@@ -93,6 +110,22 @@ public class AppGuardianService {
                 repository.recordEvent(app.appId(), "guardian_repair_failed", "Autark-OS could not repair " + app.appName() + ". Reason: " + failureReason(exception));
                 activityLogService.error("stability", "guardian_repair_failed", "Automatic repair failed for " + app.appName(), failureReason(exception), app.appId(), exception);
             }
+        }
+    }
+
+    private void reconcilePrivateLink(InstalledApp app) {
+        String appId = app.appId();
+        if (privateLinkRetries.getOrDefault(appId, Instant.EPOCH).isAfter(Instant.now())) return;
+        try {
+            if (appLifecycleService.reconcilePrivateLink(appId)) {
+                applicationStateService.refreshInBackground();
+            }
+        } catch (RecoveryOperationConflictException busy) {
+            // A backup or settings edit owns the lock. Try again on the next pass.
+        } catch (RuntimeException failure) {
+            privateLinkRetries.put(appId, Instant.now().plus(REPAIR_RATE_LIMIT));
+            activityLogService.warning("applications", "private_link_deferred", "Private link delayed for " + app.appName(),
+                    "Autark-OS will retry automatically. Check Access if the problem continues.", appId);
         }
     }
 

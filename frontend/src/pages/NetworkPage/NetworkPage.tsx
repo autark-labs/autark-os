@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { ProjectPrimaryButton } from '@/components/primitives/ProjectButtons';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Network } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -233,6 +234,9 @@ function NetworkPage() {
             <SearchFilterBar
               actions={(
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  {network.tailscale && !network.tailscale.connected && selectedTab !== 'advanced' && (
+                    <ProjectPrimaryButton size="sm" onClick={() => handleTabChange('advanced')}>{network.tailscale.state === 'needs_approval' ? 'Review approval' : 'Enable private access'}</ProjectPrimaryButton>
+                  )}
                   <ServiceTypeFilterDropdown filters={typeFilters} onChange={setTypeFilters} />
                   <TabsList className="min-w-0 max-w-full justify-start overflow-x-auto rounded-lg border border-sky-400/20 bg-slate-800 p-1" variant="default">
                     <TabsTrigger className="px-3 py-1.5 text-xs text-sky-100/60 data-active:bg-cyan-300/15 data-active:text-cyan-100" value="matrix">Matrix</TabsTrigger>
@@ -287,8 +291,8 @@ function NetworkPage() {
             </TabsContent>
             <TabsContent className="m-0 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1" value="advanced">
               <div className="grid gap-3">
+                <NetworkAdvancedPanel diagnostics={network.diagnostics} tailscale={network.tailscale} />
                 <HostSetupPanel setup={network.setupStatus} />
-                <NetworkAdvancedPanel diagnostics={network.diagnostics} guide={network.guide} tailscale={network.tailscale} />
               </div>
             </TabsContent>
           </Tabs>

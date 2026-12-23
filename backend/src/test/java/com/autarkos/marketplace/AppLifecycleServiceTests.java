@@ -1288,6 +1288,30 @@ class AppLifecycleServiceTests {
     }
 
     @Test
+    void signInCreatesOnlyMissingRequestedLinksWithoutRedeployingOrReplacingRoutes() {
+        assertThat(service.reconcilePrivateLink("vaultwarden")).isFalse();
+        repository.saveSettings("vaultwarden", new InstallModels.InstallSettings(
+                "http://localhost:8090", null, true, java.util.Map.of(), InstallModels.BackupPolicy.defaults(),
+                "local-and-private", "optional", 8090, "http", null, null, null, null, false));
+        tailscaleService.connected = false;
+        assertThat(service.reconcilePrivateLink("vaultwarden")).isFalse();
+        tailscaleService.connected = true;
+        assertThat(service.reconcilePrivateLink("vaultwarden")).isTrue();
+        var saved = repository.settingsFor("vaultwarden").orElseThrow();
+        assertThat(saved.privateAccessUrl()).startsWith("https://autark-os.example.ts.net:");
+        assertThat(saved.desiredAccessMode()).isEqualTo("local-and-private");
+        assertThat(saved.autoRepairEnabled()).isFalse();
+        assertThat(service.getApp("vaultwarden").healthSnapshot().privateAccessStatus()).isEqualTo("verified");
+        assertThat(service.reconcilePrivateLink("vaultwarden")).isFalse();
+        tailscaleService.lastLocalPort = 8123;
+        assertThat(service.reconcilePrivateLink("vaultwarden")).isFalse();
+        assertThat(tailscaleService.lastLocalPort).isEqualTo(8123);
+        assertThat(tailscaleService.disableCalled).isFalse();
+        assertThat(composeExecutor.upCalled).isFalse();
+        assertThat(composeExecutor.restartCalled).isFalse();
+    }
+
+    @Test
     void repairPreservesLegacyLanAndPrivateScopeWithoutRedeploy() throws Exception {
         repository.saveSettings("vaultwarden", new InstallModels.InstallSettings(
                 "http://localhost:8090", "https://autark-os.example.ts.net:12890", true,
@@ -1758,11 +1782,13 @@ class AppLifecycleServiceTests {
             return new TailscaleServeResult(true, "https://autark-os.example.ts.net:" + httpsPort, "Private HTTPS link is ready.", List.of("fake tailscale serve " + localPort));
         }
 
+        boolean connected = true;
         int statusReads;
 
         @Override
         public TailscaleStatus status() {
             statusReads++;
+            if (!connected) return new TailscaleStatus(true, false, "signed_out", "Signed out", null, null, List.of(), null, null, false, false, false);
             return new TailscaleStatus(true, true, "connected", "Connected", "autark-os", "autark-os.example.ts.net", List.of("100.64.0.1"), "example.ts.net", "owner", true, true, true);
         }
 

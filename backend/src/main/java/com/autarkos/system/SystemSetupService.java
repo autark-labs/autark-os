@@ -139,13 +139,13 @@ public class SystemSetupService {
     private SystemSetupModels.SystemSetupCheck tailscaleCheck() {
         TailscaleStatus status = tailscaleService.status();
         if (!status.installed()) {
-            return warn(SystemCapabilityCatalog.TAILSCALE, "Tailscale", "Tailscale is not installed.", "Private HTTPS app links need Tailscale.", "Install Tailscale", "https://tailscale.com/download");
+            return warn(SystemCapabilityCatalog.TAILSCALE, "Tailscale", "Tailscale is not installed.", "Private HTTPS app links need Tailscale.", "Enable private access", null);
         }
         if (!status.connected()) {
-            return warn(SystemCapabilityCatalog.TAILSCALE, "Tailscale", "Tailscale is installed but not connected.", status.message(), "Connect Tailscale", "tailscale up");
+            return warn(SystemCapabilityCatalog.TAILSCALE, "Tailscale", "Tailscale is installed but not connected.", status.message(), "Enable private access", null);
         }
         if (status.dnsName() == null || status.dnsName().isBlank()) {
-            return warn(SystemCapabilityCatalog.TAILSCALE, "Tailscale", "Tailscale is connected but MagicDNS is not ready.", "Enable MagicDNS and HTTPS certificates in the Tailscale admin console.", "Open Tailscale admin", "https://login.tailscale.com/admin/dns");
+            return warn(SystemCapabilityCatalog.TAILSCALE, "Tailscale", "Tailscale is connected but MagicDNS is not ready.", "Enable MagicDNS and HTTPS certificates in the Tailscale admin console.", "Review private access", null);
         }
         return ok(SystemCapabilityCatalog.TAILSCALE, "Tailscale", "Tailscale is connected.", status.dnsName(), null, null);
     }

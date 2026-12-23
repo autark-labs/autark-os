@@ -1,3 +1,4 @@
+import type { AutarkOsJob } from '@/types/jobs';
 import { httpClient } from './httpClient';
 import type { DeviceAccessReport, DeviceTrustMetadata, DeviceTrustUpdateRequest, NetworkDiagnosticsReport, PrivateAccessReconciliationReport, SystemSetupStatus, TailscaleConnectGuide, TailscaleDevice, TailscaleStatus } from '@/types/network';
 
@@ -29,6 +30,11 @@ export const NetworkAPIClient = {
 
   async privateAccessReconciliation() {
     const response = await httpClient.get<PrivateAccessReconciliationReport>('/api/network/private-access/reconciliation');
+    return response.data;
+  },
+
+  async enablePrivateAccess() {
+    const response = await httpClient.post<AutarkOsJob>('/api/network/tailscale/enable', {});
     return response.data;
   },
 

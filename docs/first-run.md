@@ -24,6 +24,25 @@ The setup screen asks for a few choices:
 
 Choose **Finish setup** when the review screen says the server is ready.
 
+## Enable private access
+
+Open **Access** and choose **Enable private access**. Review the changes and
+confirm on the setup card. Autark-OS installs Tailscale on this server if needed
+and starts it automatically at boot. If this server is already signed in, it
+keeps that connection. Signing in on a different computer does not connect the server.
+
+Choose **Sign in to Tailscale**, approve this server if requested, then return
+to Access. If prompted, review MagicDNS and HTTPS in your Tailscale account.
+Once connected, Autark-OS automatically creates missing private links for
+running apps already set to use private access. Your Tailscale rules control
+who can reach them. Local-only apps keep their current settings.
+Use **Matrix** to review sharing. If another service already uses a link,
+Autark-OS leaves it in place for you to review in **Access**.
+
+Automatic installation needs internet access, systemd and APT. It supports
+Debian and Raspberry Pi OS Bookworm or Trixie, and Ubuntu 22.04 or 24.04.
+You can continue using local access while setup is pending.
+
 ## Install your first app
 
 1. Open **Discover**.

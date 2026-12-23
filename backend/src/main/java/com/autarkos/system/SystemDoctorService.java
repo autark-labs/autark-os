@@ -132,9 +132,9 @@ public class SystemDoctorService {
             return new SystemSetupModels.SystemReadinessStatus(
                     "private_access_needs_tailscale",
                     "Private access needs Tailscale setup",
-                    "Local access can work now. Set up Tailscale when you want private app links.",
+                    "Local access is available. Access can guide you through Tailscale setup.",
                     true,
-                    true,
+                    SystemCapabilityCatalog.WARNING.equals(warnings.status()) || SystemCapabilityCatalog.WARNING.equals(storage.status()),
                     groups);
         }
         if (SystemCapabilityCatalog.WARNING.equals(warnings.status())) {

@@ -419,18 +419,41 @@ public class AppLifecycleService {
 
     public AppRuntimeView updateSettings(String appId, InstallModels.InstallSettings settings, String planId) {
         return recoveryOperations.runExclusive(RecoveryOperationCoordinator.Operation.APP_LIFECYCLE,
-                () -> updateSettingsUnlocked(appId, settings, planId, false));
+                () -> updateSettingsUnlocked(appId, settings, planId, SettingsAction.REVIEWED));
     }
 
-    private AppRuntimeView updateSettingsUnlocked(String appId, InstallModels.InstallSettings settings, String planId, boolean repairPrivate) {
+    private enum SettingsAction { REVIEWED, REPAIR, CREATE_MISSING_LINK }
+
+    public boolean reconcilePrivateLink(String appId) {
+        return recoveryOperations.runExclusive(RecoveryOperationCoordinator.Operation.APP_LIFECYCLE,
+                () -> updateSettingsUnlocked(appId, null, null, SettingsAction.CREATE_MISSING_LINK) != null);
+    }
+
+    private AppRuntimeView updateSettingsUnlocked(String appId, InstallModels.InstallSettings settings, String planId, SettingsAction action) {
+        boolean repairPrivate = action != SettingsAction.REVIEWED;
+        boolean createOnly = action == SettingsAction.CREATE_MISSING_LINK;
         InstalledApp app = requireManagedApp(appId, "update settings for");
         managedApps.durableStorage(app, true);
         DockerInventorySnapshot inventory = requireFreshMutationInventory(app);
         assertNoPendingSettingsRecovery(app);
         InstallModels.InstallSettings current = observedSettings(app, inventory);
-        InstallModels.InstallSettings sanitized = settingsPolicy.sanitize(settings, app);
+        if (createOnly) {
+            // The scheduled snapshot is only a hint. Recheck intent, ownership and the
+            // actual published port under the same lock as settings edits and recovery.
+            if (!current.tailscaleEnabled() || current.expectedLocalPort() == null) return null;
+            var containers = inventory.ownedContainersFor(appId, app.composeProject()).stream()
+                    .filter(container -> "running".equalsIgnoreCase(container.state())).toList();
+            Integer port = current.expectedLocalPort();
+            String published = runtimeStatusResolver.publishedAccessUrl(containers, port, port).orElse(null);
+            if (!port.equals(AppPrivateAccessPorts.portFromUrl(published))) return null;
+            tailscaleService.invalidateServeConfig();
+            var link = privateAccessStateResolver.resolve(appId, current, current.accessUrl());
+            if (!"missing".equals(link.status()) || link.expectedHttpsPort() == null) return null;
+        }
+        InstallModels.InstallSettings sanitized = settingsPolicy.sanitize(createOnly ? current : settings, app);
         validateAccessChange(appId, current, sanitized);
         InstallModels.AppSettingsChangePlan plan = settingsPolicy.settingsChangePlan(app, current, sanitized);
+        if (createOnly && (plan.redeployRequired() || !sanitized.tailscaleEnabled())) return null;
         repository.recordEvent(app.appId(), "settings_change_planned", plan.summary());
         activityInfo("settings_change_planned", "Settings change planned for " + app.appName(), plan.summary(), app.appId());
         if (!plan.saveAllowed()) {
@@ -458,6 +481,7 @@ public class AppLifecycleService {
         }
         if (privateChange && privatePort == null) throw new InstallationException("Check this app's private access before changing settings.");
         Integer previousPrivateTarget = privateChange ? previousPrivateTarget(current, privatePort) : null;
+        if (createOnly && previousPrivateTarget != null) return null;
         AppSettingsCheckpoint checkpoint = new AppSettingsCheckpoint(app, current,
                 redeploy == null ? null : redeploy.previousCompose(), redeploy != null && redeploy.running(),
                 redeploy == null ? List.of() : redeploy.previousContainers(), privatePort, privateChange, previousPrivateTarget, sanitized.expectedLocalPort());
@@ -527,7 +551,12 @@ public class AppLifecycleService {
         }
         repository.recordEvent(app.appId(), "settings_updated", "Updated application settings for " + app.appName() + ".");
         repository.recordEvent(app.appId(), "settings_apply_completed", "Applied settings for " + app.appName() + ".");
-        activitySuccess("settings_updated", "Updated settings for " + app.appName(), "Application settings were saved.", app.appId());
+        if (createOnly) {
+            activitySuccess("private_link_ready", "Private link ready for " + app.appName(),
+                    "Autark-OS created and verified the requested private link.", appId);
+        } else {
+            activitySuccess("settings_updated", "Updated settings for " + app.appName(), "Application settings were saved.", app.appId());
+        }
         return refresh(app);
     }
 
@@ -781,7 +810,7 @@ public class AppLifecycleService {
     private void repairPrivateAccess(InstalledApp app) {
         var current = observedSettings(app, requireFreshMutationInventory(app));
         if (!current.tailscaleEnabled()) throw new InstallationException("Review app settings to enable private access first.");
-        updateSettingsUnlocked(app.appId(), current, null, true);
+        updateSettingsUnlocked(app.appId(), current, null, SettingsAction.REPAIR);
     }
 
     private Integer previousPrivateTarget(InstallModels.InstallSettings current, int privatePort) {

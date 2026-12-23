@@ -82,10 +82,10 @@ test('One app issue opens that app and signed-out header reaches host-specific g
   await expect(page.getByRole('dialog', { name: /Vaultwarden/ })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Tailscale: Not signed in', exact: true }).click();
-  await page.getByRole('link', { name: 'Connect this host', exact: true }).click();
+  await page.getByRole('link', { name: 'Enable private access', exact: true }).click();
   await expect(page).toHaveURL(/tab=advanced/);
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('link', { name: 'Sign in this host', exact: true })).toHaveAttribute('href', 'https://login.tailscale.com/a/fixture-host');
+  await expect(page.getByRole('link', { name: 'Sign in to Tailscale', exact: true })).toHaveAttribute('href', 'https://login.tailscale.com/a/fixture-host');
 });
 
 test('LAN plus private is an explicit reviewed choice and app settings share the same review', async ({ page }) => {
@@ -187,4 +187,66 @@ test('Connected Tailscale with unsupported HTTPS keeps one waiting app issue and
   await expect(page).toHaveURL(/\/access\?tab=advanced$/);
   await expect(page.getByRole('heading', { name: 'Finish private-link setup', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'DNS and HTTPS settings', exact: true })).toHaveAttribute('href', 'https://login.tailscale.com/admin/dns');
+});
+
+for (const width of [390, 1440]) {
+  test(`guided private access survives reload and trusts only live status at ${width}px`, async ({ page }) => {
+    await installMockApi(page, 'idle');
+    await page.setViewportSize({ width, height: 844 });
+    let submissions = 0;
+    let status = 'missing';
+    const job = () => ({
+      type: 'prepare_private_access', subjectId: 'tailscale', jobId: 'prepare',
+      status: status === 'running' ? 'running' : 'succeeded', steps: [],
+      createdAt: '2026-12-22T10:00:00Z', updatedAt: '2026-12-22T10:00:01Z',
+    });
+    await page.route('**/api/network/tailscale/status', route => route.fulfill({ json: {
+      installed: status !== 'missing', connected: status === 'ready', state: status,
+      httpsReady: status === 'ready', magicDnsReady: status === 'ready', tailnetIps: [],
+    } }));
+    await page.route('**/api/network/tailscale/connect-guide', route => route.fulfill({ json: {
+      headline: 'Connect Autark-OS to Tailscale', enrollmentUrl: status === 'login' ? 'https://login.tailscale.com/a/fixture' : null,
+    } }));
+    await page.route('**/api/jobs', route => route.fulfill({ json: submissions ? [job()] : [] }));
+    await page.route('**/api/network/tailscale/enable', route => {
+      expect(route.request().method()).toBe('POST');
+      expect(route.request().postDataJSON()).toEqual({});
+      submissions++;
+      status = 'running';
+      return route.fulfill({ json: job() });
+    });
+    await page.goto('/access');
+    const enable = page.getByRole('button', { name: 'Enable private access', exact: true });
+    await enable.click();
+    await expect(page.getByText(/official Tailscale package source/)).toBeVisible();
+    await expect(page.getByText(/automatically creates missing links/)).toBeVisible();
+    expect(submissions).toBe(0);
+    await enable.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByText(/Preparing Tailscale on this server/)).toBeVisible();
+    await page.reload();
+    await expect(page.getByText(/Preparing Tailscale on this server/)).toBeVisible();
+    status = 'login';
+    await expect(page.getByRole('link', { name: 'Sign in to Tailscale' })).toHaveAttribute('href', 'https://login.tailscale.com/a/fixture');
+    status = 'needs_approval';
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'Approve this server' })).toBeVisible();
+    status = 'ready';
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await expect(page.getByText('Choose app access in the Matrix tab')).toBeVisible();
+    await expect(enable).toHaveCount(0);
+    expect(submissions).toBe(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  });
+}
+
+test('setup failure offers retry without displaying installer output', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  await page.route('**/api/network/tailscale/status', route => route.fulfill({ json: { installed: false, connected: false, state: 'not_installed' } }));
+  await page.route('**/api/network/tailscale/enable', route => route.fulfill({ status: 503, json: { message: 'raw installer output' } }));
+  await page.goto('/access?tab=advanced');
+  await page.getByRole('button', { name: 'Enable private access' }).click();
+  await expect(page.getByText('Check Activity for a running setup before trying again.')).toBeVisible();
+  await expect(page.getByText('raw installer output')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeEnabled();
 });
