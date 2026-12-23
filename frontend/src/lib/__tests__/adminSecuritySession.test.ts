@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { afterEach, test } from 'vitest';
-import { ADMIN_SESSION_EXPIRED_EVENT, clearLegacyAdminToken, markAdminSessionActive, notifyAdminSessionExpired } from '../adminSecuritySession';
+import { afterEach, test, vi } from 'vitest';
+import { ADMIN_SESSION_EXPIRED_EVENT, clearLegacyAdminToken, markAdminSessionActive, notifyAdminSessionExpired, sessionFetch } from '../adminSecuritySession';
 
 function memoryStorage() {
   const values = new Map();
@@ -11,7 +11,7 @@ function memoryStorage() {
   };
 }
 
-afterEach(() => markAdminSessionActive());
+afterEach(() => { vi.unstubAllGlobals(); markAdminSessionActive(); });
 
 test('removes the legacy plaintext browser token', () => {
   const storage = memoryStorage();
@@ -37,4 +37,20 @@ test('emits only one expired-session event for a burst of unauthorized requests'
   assert.equal(eventCount, 1);
 
   Object.defineProperty(globalThis, 'dispatchEvent', { configurable: true, value: previousDispatch });
+});
+
+test('a response from an old session cannot complete in the next one, even with a caller signal', async () => {
+  let finish!: (response: Response) => void;
+  const deferred = new Promise<Response>(resolve => { finish = resolve; });
+  const request = vi.fn().mockReturnValue(deferred);
+  vi.stubGlobal('fetch', request);
+  const caller = new AbortController();
+  const result = sessionFetch('/api/example', { signal: caller.signal });
+  notifyAdminSessionExpired();
+  assert.equal(request.mock.calls[0][1].signal.aborted, true);
+  assert.equal(caller.signal.aborted, false);
+  markAdminSessionActive();
+  finish(new Response('old result'));
+  await assert.rejects(result, { name: 'AbortError' });
+  assert.equal((await sessionFetch('/api/example', {})).status, 200);
 });

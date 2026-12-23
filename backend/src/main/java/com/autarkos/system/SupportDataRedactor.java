@@ -23,7 +23,7 @@ import tools.jackson.databind.node.StringNode;
 public final class SupportDataRedactor {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
-    private static final String SECRET_KEY = "(?:[a-z0-9_.-]*(?:password|passwd|token|secret|cookie|credential|api[_-]?key|auth[_-]?key|private[_-]?key|setup[_-]?code)|auth(?:orization)?|session(?:[_-]?id)?)";
+    private static final String SECRET_KEY = "(?:[a-z0-9_.-]*(?:password|passwd|token|secret|cookie|credential|api[_-]?key|auth[_-]?key|private[_-]?key|setup[_-]?code)|auth(?:orization)?|autark-os-admin-session|session(?:[_-]?id)?)";
     private static final String QUOTED_VALUE = "\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'";
     private static final Pattern SECRET_FIELD = Pattern.compile(SECRET_KEY, Pattern.CASE_INSENSITIVE);
     private static final Pattern SECRET_ASSIGNMENT = Pattern.compile("(?i)(?<![\\w.-])(" + SECRET_KEY + ")(\\s*[=:]\\s*)(?!Basic\\s|Bearer\\s)(" + QUOTED_VALUE + "|[^\\s,;\"'}]+)");

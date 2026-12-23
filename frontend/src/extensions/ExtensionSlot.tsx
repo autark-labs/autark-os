@@ -1,3 +1,4 @@
+import { sessionFetch } from '@/lib/adminSecuritySession';
 import betaScope from '@beta-scope';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -57,18 +58,22 @@ export function ExtensionSlot({
         }
         unmount = await extension.module.mount({
           apiBase: extension.apiBase,
+          request: (url, init) => sessionFetch(url, { ...init, signal: init.signal
+            ? AbortSignal.any([controller.signal, init.signal]) : controller.signal }),
           installableApps: surface === 'pro.dashboard' && betaScope.proInstallationAvailable
             ? [...betaScope.guidedApps] : [],
-          onJob: showJobNotification,
+          onJob: job => { if (!disposed) showJobNotification(job); },
           openActivity: () => window.dispatchEvent(new CustomEvent(OPEN_ACTIVITY_EVENT, { detail: { tab: 'now' } })),
           act: async (actionId, payload) => {
             const result = await extensionAction(extension.apiBase, surface, actionId, payload);
+            if (disposed) throw new DOMException("View closed", "AbortError");
             void queryClient.invalidateQueries({ queryKey: ['pro'] });
             return result;
           },
-          notify: (result) => { showActionNotification(result); },
+          notify: (result) => { if (!disposed) showActionNotification(result); },
           element: hostRef.current,
           navigate: (routeId, actionId) => {
+            if (disposed) return;
             const target = resolveExtensionNavigation(routeId, actionId);
             if (!target) {
               void recordRejectedExtensionNavigation(extensionId);

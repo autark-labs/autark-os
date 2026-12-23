@@ -46,6 +46,25 @@ class AdminSecurityServiceTests {
     }
 
     @Test
+    void onlyAnActiveOwnerCanEndOtherSessionsAndTheCurrentSessionIsPreserved() throws Exception {
+        var fixture = service(false);
+        var service = fixture.service();
+        var password = "correct horse battery staple";
+        var current = service.claim(new AdminClaimRequest(fixture.setupCode(), password), "owner");
+        var lost = service.login(new AdminLoginRequest(password), "other");
+        var cli = service.login(new AdminLoginRequest(password), "terminal");
+
+        assertThat(service.revokeOtherSessions("unrelated")).isFalse();
+        assertThat(service.authenticate(lost.token())).isTrue();
+        assertThat(service.revokeOtherSessions(current.token())).isTrue();
+        assertThat(service.renewSession(lost.token()).authorized()).isFalse();
+        assertThat(service.authenticate(cli.token())).isFalse();
+        assertThat(service.revokeOtherSessions(lost.token())).isFalse();
+        assertThat(service.authenticate(current.token())).isTrue();
+        assertThat(service.login(new AdminLoginRequest(password), "new").authorized()).isTrue();
+    }
+
+    @Test
     void rejectsWrongPasswordAndSupportsLogin() throws Exception {
         TestService fixture = service(false);
         fixture.service().claim(new AdminClaimRequest(fixture.setupCode(), "correct horse battery staple"), "claim-client");

@@ -1,3 +1,4 @@
+import { sessionFetch } from '../lib/adminSecuritySession';
 export async function extensionAction(
   apiBase: string,
   surface: string,
@@ -6,7 +7,7 @@ export async function extensionAction(
 ): Promise<{ outcome: string; payload: Record<string, unknown> }> {
   const body = JSON.stringify({ schemaVersion: '1', surface, actionId, payload });
   if (new TextEncoder().encode(body).length > 16 * 1024) throw new Error('This action is too large.');
-  const response = await fetch(`${apiBase}/actions`, {
+  const response = await sessionFetch(`${apiBase}/actions`, {
     method: 'POST', credentials: 'same-origin',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Autark-Extension-Action': '1' },
     body,

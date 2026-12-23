@@ -61,6 +61,13 @@ public class AdminSecurityController {
                 : ResponseEntity.status(HttpStatus.UNAUTHORIZED).header(HttpHeaders.CACHE_CONTROL, "no-store").body(session);
     }
 
+    @PostMapping("/logout-others")
+    public ResponseEntity<Void> logoutOthers(HttpServletRequest request) {
+        boolean revoked = service.revokeOtherSessions(AdminSessionTokenResolver.resolve(request));
+        return ResponseEntity.status(revoked ? HttpStatus.NO_CONTENT : HttpStatus.UNAUTHORIZED)
+                .header(HttpHeaders.CACHE_CONTROL, "no-store").build();
+    }
+
     @PostMapping("/logout")
     public ResponseEntity<AdminSecuritySession> logout(HttpServletRequest request) {
         service.logout(AdminSessionTokenResolver.resolve(request));

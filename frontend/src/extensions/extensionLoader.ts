@@ -1,3 +1,4 @@
+import { sessionFetch } from '../lib/adminSecuritySession';
 export type ExtensionUiManifest = {
   schemaVersion: '1';
   extensionId: string;
@@ -8,6 +9,7 @@ export type ExtensionUiManifest = {
 };
 
 export type ExtensionHostContext = {
+  request?: typeof sessionFetch;
   apiBase: string;
   installableApps?: string[];
   openActivity?: () => void;
@@ -44,7 +46,7 @@ export async function discoverExtension(
   const apiBase = `/api/v1/extensions/${encodeURIComponent(extensionId)}`;
   let response: Response;
   try {
-    response = await fetch(`${apiBase}/ui-manifest`, {
+    response = await sessionFetch(`${apiBase}/ui-manifest`, {
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
       signal: options.signal,

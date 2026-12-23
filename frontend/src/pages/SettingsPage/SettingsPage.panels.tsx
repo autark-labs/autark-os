@@ -1,3 +1,9 @@
+import { AdminSecurityAPIClient } from '@/api/AdminSecurityAPIClient';
+import { useAdminSessionControlsEnabled } from '@/contexts/AdminSessionContext';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
+} from '@/components/ui/alert-dialog';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, CheckCircle2, Copy, HardDrive, HelpCircle, Loader2 } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
@@ -258,11 +264,46 @@ function ApplicationsPanel({ apps, draft, onUpdate }: PanelProps & { apps: AppRu
 }
 
 function SecurityPanel({ setup }: { setup: SystemSetupStatus | null }) {
+  const protectedSession = useAdminSessionControlsEnabled();
+  const [busy, setBusy] = useState(false);
+
+  async function logoutOthers() {
+    setBusy(true);
+    try {
+      await AdminSecurityAPIClient.logoutOthers();
+      showActionNotification({ ok: true, title: 'Other dashboard sessions ended', message: 'This browser is still signed in.' });
+    } catch {
+      showActionNotification({ ok: false, severity: 'error', title: 'Could not confirm sign-out', message: 'Other sessions may still be active. Check your connection and try again.' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <SettingsGroup description="Configure security and access options." title="Security">
       <ReadOnlyRow label="Runtime user" note="The appliance backend runs as root." value={setup?.expectedUser || 'root'} />
       <ReadOnlyRow label="Docker socket access" note="Required for Autark-OS to manage containers." value={setup?.dockerVersion ? 'Available' : 'Not detected'} />
-      <ReadOnlyRow label="Administrator sessions" note="Browser sessions expire after inactivity and end whenever the backend restarts." value="Protected cookie" />
+      {protectedSession && <>
+        <ReadOnlyRow label="Administrator sessions" note="Browser sessions expire after inactivity and end whenever the backend restarts." value="Protected cookie" />
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button variant="outline" disabled={busy}>{busy ? 'Signing out other sessions…' : 'Sign out other sessions'}</Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Sign out other sessions?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Keep this browser signed in and end all other Autark-OS administrator sessions, including command-line sessions.
+                Anyone who knows the password can sign in again. Separate app logins and private network access stay active.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction onClick={() => void logoutOthers()}>Sign out other sessions</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </>}
       <ReadOnlyRow label="Lost password" note="Run this command on the Autark-OS server. It preserves apps, settings, and backups." value="sudo autark-os admin reset-password" />
     </SettingsGroup>
   );

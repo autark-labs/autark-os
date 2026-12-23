@@ -37,7 +37,7 @@ function AdminSecurityGate({ status, onAuthenticated, sessionEndedReason = null 
         setError(session.message || 'Autark-OS could not verify this admin login.');
         return;
       }
-      markAdminSessionActive();
+      markAdminSessionActive(true);
       onAuthenticated();
     } catch (submitError) {
       setError(apiErrorMessage(submitError, 'Autark-OS could not verify this admin login.'));
@@ -64,7 +64,7 @@ function AdminSecurityGate({ status, onAuthenticated, sessionEndedReason = null 
           <div className="mt-5 rounded-lg border border-amber-300/25 bg-amber-500/10 p-3 text-sm text-amber-100" role="status">
             {sessionEndedReason === 'logout'
               ? 'You are logged out. Log in again when you are ready.'
-              : 'Your administrator session expired. Log in again to continue.'}
+              : 'Your administrator session ended. Log in again to continue.'}
           </div>
         )}
 

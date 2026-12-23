@@ -1,3 +1,4 @@
+import { sessionFetch } from '../lib/adminSecuritySession';
 import { appRoutes } from '@/appRouteManifest';
 
 export type ExtensionRouteId =
@@ -127,7 +128,7 @@ export function readExtensionNavigationState(value: unknown): ExtensionNavigatio
  */
 export function recordRejectedExtensionNavigation(extensionId: string) {
   const apiBase = `/api/v1/extensions/${encodeURIComponent(extensionId)}`;
-  return fetch(`${apiBase}/navigation-rejections`, {
+  return sessionFetch(`${apiBase}/navigation-rejections`, {
     credentials: 'same-origin',
     keepalive: true,
     method: 'POST',

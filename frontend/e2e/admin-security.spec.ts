@@ -133,3 +133,76 @@ test('an expired cookie session returns an unauthorized deep link to one login f
   await expect(page).toHaveURL(/\/backups$/);
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
+
+for (const width of [390, 1280]) {
+  test(`owner can end other sessions from Security at ${width}px without signing out here`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await installMockApi(page, 'auth-claimed');
+    let attempts = 0;
+    await page.route('**/api/admin/security/logout-others', route => {
+      expect(route.request().method()).toBe('POST');
+      return route.fulfill({ status: ++attempts === 1 ? 503 : 204 });
+    });
+    await page.goto('/settings');
+    await page.getByRole('textbox', { name: 'Admin password' }).fill(password);
+    await page.getByRole('button', { name: 'Log in', exact: true }).click();
+    const settings = page.getByRole('dialog', { name: 'Autark-OS settings' });
+    await settings.getByRole('button', { name: /^Network/ }).click();
+    const trigger = settings.getByRole('button', { name: 'Sign out other sessions' });
+    const confirm = page.getByRole('alertdialog');
+    await trigger.click();
+    await expect(confirm).toContainText('Separate app logins');
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+    expect(attempts).toBe(0);
+    for (const result of ['Could not confirm sign-out', 'Other dashboard sessions ended']) {
+      await trigger.click();
+      await confirm.getByRole('button', { name: 'Sign out other sessions' }).click();
+      await expect(page.getByText(result, { exact: true }).first()).toBeVisible();
+      await expect(trigger).toBeEnabled();
+    }
+    await expectNoHorizontalOverflow(page);
+    expect(attempts).toBe(2);
+  });
+}
+
+test('another tab ending access clears pending work and cached recommendations', async ({ page, context }) => {
+  await installMockApi(page, 'auth-claimed');
+  await page.goto('/storage');
+  await page.getByRole('textbox', { name: 'Admin password' }).fill(password);
+  await page.getByRole('button', { name: 'Log in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Storage', level: 1 })).toBeVisible();
+  await page.evaluate(() => localStorage.setItem('autark-os:dismissed-recommendations', '{"one":"owner-only"}'));
+  const sibling = await context.newPage();
+  await sibling.goto('/favicon.ico');
+  await sibling.evaluate(() => new BroadcastChannel('autark-os-admin-session').postMessage('logout'));
+  await expect(page.getByRole('heading', { name: 'Unlock this dashboard' })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('autark-os:dismissed-recommendations'))).toBeNull();
+  expect(await page.evaluate(async () => (await import('/src/repositories/queryClient.ts')).queryClient.getQueryCache().getAll().length)).toBe(0);
+});
+
+test('a denied extension request ends the owner view', async ({ page }) => {
+  await installMockApi(page, 'auth-claimed');
+  await page.goto('/home');
+  await page.getByRole('textbox', { name: 'Admin password' }).fill(password);
+  await page.getByRole('button', { name: 'Log in', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Log out of Autark-OS' }).first()).toBeVisible();
+  await page.route('**/api/v1/extensions/*/ui-manifest', route => route.fulfill({ status: 401 }));
+  await page.getByRole('link', { name: 'Discover', exact: true }).first().click();
+  await expect(page.getByRole('heading', { name: 'Unlock this dashboard' })).toBeVisible();
+});
+
+test('a revoked owner cannot use the sign-out control to claim a successful change', async ({ page }) => {
+  await installMockApi(page, 'auth-claimed');
+  await page.goto('/settings');
+  await page.getByRole('textbox', { name: 'Admin password' }).fill(password);
+  await page.getByRole('button', { name: 'Log in', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: 'Autark-OS settings' });
+  await settings.getByRole('button', { name: /^Network/ }).click();
+  await settings.getByRole('button', { name: 'Sign out other sessions' }).click();
+  await page.route('**/api/admin/security/logout-others', route => route.fulfill({ status: 401 }));
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Sign out other sessions' }).click();
+  await expect(page.getByRole('heading', { name: 'Unlock this dashboard' })).toBeVisible();
+  await expect(page.getByText('Other dashboard sessions ended')).toHaveCount(0);
+  await expect(settings).toHaveCount(0);
+});
