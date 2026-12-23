@@ -34,6 +34,6 @@ class BackupRetentionPolicyTests {
 
     private RestorePoint point(long id, String createdAt, String verificationStatus) {
         return new RestorePoint(id, "vaultwarden", "Vaultwarden", "app", "automatic", "vaultwarden", "completed", "/tmp/archive-" + id + ".zip", 1,
-                "Backup completed.", verificationStatus, "", "", "", "cold_file", 1, "high", null, Instant.parse(createdAt));
+                "Backup completed.", verificationStatus, "", "", "", "cold_file", 1, "", "high", null, Instant.parse(createdAt));
     }
 }

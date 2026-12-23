@@ -33,6 +33,24 @@ import com.autarkos.system.StorageService;
 class RecoveryOperationCoordinatorTests {
 
     @Test
+    void plannedDowntimeOnlyCoversParticipatingAppsUntilTheOperationEnds() {
+        var coordinator = new RecoveryOperationCoordinator();
+        assertThatThrownBy(() -> coordinator.runExclusive(RecoveryOperationCoordinator.Operation.FULL_BACKUP, () -> {
+            coordinator.expectCheckpointDowntime("first");
+            coordinator.expectCheckpointDowntime("second");
+            assertThat(coordinator.plannedDowntime("first")).isTrue();
+            assertThat(coordinator.plannedDowntime("second")).isTrue();
+            assertThat(coordinator.plannedDowntime("other")).isFalse();
+            throw new IllegalStateException("interrupted");
+        })).isInstanceOf(IllegalStateException.class);
+        assertThat(coordinator.plannedDowntime("first")).isFalse();
+        coordinator.runExclusive(RecoveryOperationCoordinator.Operation.RESTORE, () -> {
+            assertThat(coordinator.plannedDowntime("second")).isFalse();
+            return null;
+        });
+    }
+
+    @Test
     void scheduledWorkWaitsForExclusiveRecoveryWithoutLosingItsAttempt() throws Exception {
         var coordinator = new RecoveryOperationCoordinator();
         var active = new CountDownLatch(1);

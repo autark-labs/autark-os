@@ -57,7 +57,7 @@ class RestorePlanner {
         List<InstalledApp> affected = new ArrayList<>();
         List<String> identity = new ArrayList<>(java.util.Arrays.asList("restore-review-v1", Long.toString(point.id()),
                 point.path(), point.scope(), point.source(), point.createdAt().toString(), point.integrityBaselineSha256(),
-                point.backupContractStrategy(), Integer.toString(point.backupContractVersion()), point.includedAppIds(), target));
+                point.backupContractStrategy(), point.serviceReleases(), Integer.toString(point.backupContractVersion()), point.includedAppIds(), target));
         if (!AutarkOsStates.RestorePointStatus.COMPLETED.equals(point.status())) blocked.add("This restore point did not complete successfully.");
         if (!AutarkOsStates.RestorePointStatus.VERIFIED.equals(point.verificationStatus())) blocked.add("This restore point has not passed verification: " + point.verificationMessage());
         if (!archiveAvailable.test(Path.of(point.path()))) blocked.add("The archive's backup location is unavailable. Reconnect its drive before restoring.");
@@ -69,7 +69,9 @@ class RestorePlanner {
             String reason = app == null ? "This app is not currently managed. Install or recover it explicitly before restoring its data."
                     : unavailableReason.apply(app);
             if (app != null && reason.isBlank() && !backupContractService.compatible(point, app)) {
-                reason = "The current app does not match this archive's backup contract.";
+                reason = point.serviceReleases().lines().anyMatch(line -> line.startsWith(id + "="))
+                        ? "This backup requires the same app and service versions. Choose a matching restore point."
+                        : "The current app does not match this archive's backup contract.";
             }
             String status = !selected ? "excluded" : app == null ? "missing" : reason.isBlank() ? "restorable" : "blocked";
             String message = !selected ? "Not selected for this restore." + (reason.isBlank() ? "" : " " + reason)
@@ -82,6 +84,9 @@ class RestorePlanner {
                 continue;
             }
             var contract = backupContractService.backupContract(app);
+            if (BackupProtectionPolicy.coordinated(backupContractService.profile(app))) {
+                warnings.add(name + " will restore files, the database and settings together. App accounts, passwords and sharing permissions may revert to their earlier state.");
+            }
             details.add(name + ": " + contract.label() + ". " + contract.summary());
             details.addAll(contract.details());
             try {

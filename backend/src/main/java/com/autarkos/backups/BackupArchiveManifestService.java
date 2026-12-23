@@ -25,7 +25,7 @@ final class BackupArchiveManifestService {
         return archive.resolveSibling(archive.getFileName() + ".manifest.json");
     }
 
-    void write(Path archive, String checksumSha256, String appId, String appName, String scope, String source, String includedAppIds, BackupModels.BackupContract contract, String appImageIdentity) throws IOException {
+    void write(Path archive, String checksumSha256, String appId, String appName, String scope, String source, String includedAppIds, BackupModels.BackupContract contract, String appImageIdentity, String serviceReleases) throws IOException {
         Path destination = manifestPath(archive);
         Files.createDirectories(destination.getParent());
         Path temporary = Files.createTempFile(destination.getParent(), ".autark-os-backup-", ".json");
@@ -39,6 +39,7 @@ final class BackupArchiveManifestService {
                 source,
                 includedAppIds,
                 appImageIdentity,
+                serviceReleases,
                 contract.strategy(),
                 contract.version(),
                 "zip",
@@ -69,6 +70,7 @@ final class BackupArchiveManifestService {
                 || !same(point.appId(), manifest.appId())
                 || !same(point.scope(), manifest.scope())
                 || !same(point.includedAppIds(), manifest.includedAppIds())
+                || !same(point.serviceReleases(), manifest.serviceReleases())
                 || !same(point.backupContractStrategy(), manifest.backupContractStrategy())
                 || point.backupContractVersion() != manifest.backupContractVersion()) {
             throw new InstallationException("Backup manifest does not match the recorded restore point.");
@@ -89,6 +91,7 @@ final class BackupArchiveManifestService {
             String source,
             String includedAppIds,
             String appImageIdentity,
+            String serviceReleases,
             String backupContractStrategy,
             int backupContractVersion,
             String archiveFormat,

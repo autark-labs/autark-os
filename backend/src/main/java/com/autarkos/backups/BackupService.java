@@ -66,7 +66,7 @@ public class BackupService {
         BackupContractService backupContractService = new BackupContractService(catalogService);
         this.backupArchiveService = new BackupArchiveService(fileOperations, fileOpsService, backupDestinationService, backupRepository, installedAppRepository, catalogService, activityLogService);
         this.backupVerificationService = backupArchiveService.verification();
-        this.backupReportService = new BackupReportService(installedAppRepository, backupRepository, projectSettingsService, catalogService, fileOperations, backupContractService, managedApps, backupDestinationService, jobs);
+        this.backupReportService = new BackupReportService(installedAppRepository, backupRepository, projectSettingsService, fileOperations, backupContractService, managedApps, backupDestinationService, jobs);
         RestoreSimulationService restoreSimulationService = new RestoreSimulationService(backupContractService, this::backupRoot);
         this.restorePlanner = new RestorePlanner(backupRepository, backupContractService, backupVerificationService, restoreSimulationService, this::managedInstalledApps, backupDestinationService::archiveAvailable, this::backupUnavailableReason, this::restoreAppIdentity);
         this.restoreExecutor = new RestoreExecutor(backupRepository, installedAppRepository, activityLogService, appLifecycleService, backupArchiveService, backupVerificationService, restorePlanner, managedApps, progress);
@@ -207,9 +207,8 @@ public class BackupService {
             long size = backupArchiveService.createFullArchive(storage, destination);
             progress.complete("copy_data", "App data archived.");
             progress.start("verify_backup", "Verifying restore point");
-            String included = protectedApps.stream().map(InstalledApp::appId).collect(java.util.stream.Collectors.joining(","));
             BackupModels.BackupContract contract = new BackupModels.BackupContract("cold_file", 1, "Stopped app file backup", "standard", false, "All included apps were stopped before archiving.", List.of());
-            RestorePoint point = backupArchiveService.recordVerifiedArchive("__full__", "All apps", "full", cleanSource(source), included, destination, size, "Backup completed. " + scopeSummary, contract);
+            RestorePoint point = backupArchiveService.recordVerifiedArchive("__full__", "All apps", "full", cleanSource(source), protectedApps, destination, size, "Backup completed. " + scopeSummary, contract);
             if (!AutarkOsStates.RestorePointStatus.VERIFIED.equals(point.verificationStatus())) {
                 progress.fail(point.verificationMessage());
                 result = new BackupModels.BackupRunResult("__full__", "All apps", AutarkOsStates.RestorePointStatus.FAILED, point.verificationMessage(), point, Instant.now());
@@ -345,7 +344,7 @@ public class BackupService {
             long size = backupArchiveService.createArchive(app.appId(), protectedPaths, destination);
             progress.complete("copy_data", "App data archived.");
             progress.start("verify_backup", "Verifying restore point");
-            RestorePoint point = backupArchiveService.recordVerifiedArchive(app.appId(), app.appName(), "app", cleanSource(backupSource), app.appId(), destination, size, "Backup completed.", contract);
+            RestorePoint point = backupArchiveService.recordVerifiedArchive(app.appId(), app.appName(), "app", cleanSource(backupSource), List.of(app), destination, size, "Backup completed.", contract);
             if (!AutarkOsStates.RestorePointStatus.VERIFIED.equals(point.verificationStatus())) {
                 progress.fail(point.verificationMessage());
                 result = new BackupModels.BackupRunResult(app.appId(), app.appName(), AutarkOsStates.RestorePointStatus.FAILED, point.verificationMessage(), point, Instant.now());

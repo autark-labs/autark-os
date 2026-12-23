@@ -60,12 +60,13 @@ public class ProcessHostDockerContainerDiscovery implements HostDockerContainerD
 
     private DockerInventory inspectMounts(List<HostModels.HostDockerContainer> containers) {
         List<String> command = new ArrayList<>(List.of(
-                "docker", "inspect", "--format", "{{.Name}}\t{{json .Mounts}}\t{{.State.StartedAt}}"));
+                "docker", "inspect", "--format", "{{.Name}}\t{{json .Mounts}}\t{{.State.StartedAt}}\t{{.Config.Image}}"));
         containers.stream().map(HostModels.HostDockerContainer::name).forEach(command::add);
         SystemCommandRunner.CommandExecutionResult result = commandRunner.run(command.toArray(String[]::new));
         if (!result.successful()) {
             return DockerInventory.failed(result.output());
         }
+        Map<String, String> pinnedImages = new LinkedHashMap<>();
         Map<String, Instant> starts = new LinkedHashMap<>();
         Map<String, List<HostModels.HostDockerMount>> mountsByContainer = new LinkedHashMap<>();
         try {
@@ -76,7 +77,12 @@ public class ProcessHostDockerContainerDiscovery implements HostDockerContainerD
                 }
                 String name = normalizeName(line.substring(0, separator));
                 int timestamp = line.indexOf('\t', separator + 1);
-                if (timestamp >= 0) starts.put(name, Instant.parse(line.substring(timestamp + 1)));
+                if (timestamp >= 0) {
+                    String[] fields = line.substring(timestamp + 1).split("\t", 2);
+                    starts.put(name, Instant.parse(fields[0]));
+                    // docker ps omits the digest even when Compose pinned the image.
+                    if (fields.length == 2 && fields[1].contains("@sha256:")) pinnedImages.put(name, fields[1]);
+                }
                 mountsByContainer.put(name, mounts(line.substring(separator + 1, timestamp < 0 ? line.length() : timestamp)));
             }
         } catch (RuntimeException exception) {
@@ -87,7 +93,7 @@ public class ProcessHostDockerContainerDiscovery implements HostDockerContainerD
         }
         return DockerInventory.successful(containers.stream()
                 .map(container -> new HostModels.HostDockerContainer(
-                        container.name(), container.image(), container.status(), container.labels(), container.ports(),
+                        container.name(), pinnedImages.getOrDefault(container.name(), container.image()), container.status(), container.labels(), container.ports(),
                         mountsByContainer.get(container.name()), starts.get(container.name())))
                 .toList());
     }

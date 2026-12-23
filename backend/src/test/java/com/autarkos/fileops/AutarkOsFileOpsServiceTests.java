@@ -101,6 +101,25 @@ class AutarkOsFileOpsServiceTests {
         }
     }
 
+    @Test
+    void restoresSiblingFileLinksWithoutFollowingThemAndBlocksCycles() throws Exception {
+        var files = new LocalAutarkOsFileOperations();
+        var source = Files.createDirectory(tempDir.resolve("source"));
+        Files.writeString(source.resolve("license"), "saved");
+        Files.createSymbolicLink(source.resolve("reference"), Path.of("license"));
+        Files.createSymbolicLink(source.resolve("chain"), Path.of("reference"));
+        var zip = tempDir.resolve("library.zip");
+        files.createPrefixedArchive(java.util.Map.of("app/data", source), zip);
+        var restored = tempDir.resolve("restored");
+        files.restoreAppData(zip, "full", "app", restored);
+        assertThat(Files.readSymbolicLink(restored.resolve("data/reference"))).isEqualTo(Path.of("license"));
+        assertThat(Files.readString(restored.resolve("data/reference"))).isEqualTo("saved");
+        assertThat(Files.readString(restored.resolve("data/chain"))).isEqualTo("saved");
+        Files.createSymbolicLink(source.resolve("cycle"), Path.of("cycle"));
+        assertThatThrownBy(() -> files.createPrefixedArchive(java.util.Map.of("data", source), tempDir.resolve("bad.zip")))
+                .isInstanceOf(java.io.IOException.class).hasMessageContaining("symbolic links");
+    }
+
     private RuntimeLayout layout() {
         AutarkOsRuntimeProperties properties = new AutarkOsRuntimeProperties();
         properties.setRuntimeRoot(tempDir.resolve("runtime").toString());

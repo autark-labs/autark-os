@@ -109,7 +109,7 @@ public class StorageService {
                 ? new StorageModels.StorageUsage("Backup destination unavailable", backupDestination.configuredPath(), -1, -1, -1, -1)
                 : backupDirectoryUsage(backupsRoot);
         List<StorageModels.AppStorageUsage> apps = overview.apps().stream()
-                .map(app -> appStorage(app, backupState(app.appId()), routineSettings))
+                .map(app -> appStorage(app, backupState(app), routineSettings))
                 .sorted(Comparator.comparingLong(StorageModels.AppStorageUsage::usedBytes).reversed())
                 .toList();
         recordStorageSamples(apps);
@@ -259,11 +259,12 @@ public class StorageService {
         return managedApps.managedApps();
     }
 
-    private String backupState(String appId) {
+    private String backupState(InstalledApp app) {
+        String appId = app.appId();
         InstallModels.InstallSettings settings = installedAppRepository.settingsFor(appId).orElse(null);
         return BackupProtectionPolicy.state(settings != null && settings.backup() != null && settings.backup().enabled(),
-                catalogService.findById(appId).orElse(null),
-                backupRepository.containingApp(appId).stream().map(RestorePoints::toDomain).toList());
+                BackupProtectionPolicy.profile(app, catalogService),
+                backupRepository.containingApp(app.appId()).stream().map(RestorePoints::toDomain).toList());
     }
 
     private StorageModels.StorageUsage diskUsage(String label, Path path) {

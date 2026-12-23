@@ -187,27 +187,41 @@ public class AppLifecycleService {
     }
 
     public void stopForCheckpoint(CheckpointState state) {
+        recoveryOperations.expectCheckpointDowntime(state.app().appId());
         if (state.wasRunning()) stopAndConfirm(state.app().appId());
         confirmCheckpointStopped(state.app());
     }
 
     public void confirmCheckpointStopped(InstalledApp app) {
-        var containers = requireFreshMutationInventory(app).ownedContainersFor(app.appId(), app.composeProject());
+        var containers = checkpointContainers(app);
         if (containers.stream().anyMatch(container -> !List.of("exited", "dead", "created").contains(container.state()))) {
             throw new InstallationException("Autark-OS could not confirm that " + app.appName() + " is stopped. No checkpoint or restore may proceed.");
         }
     }
 
     public void awaitRestoredStartup(InstalledApp app) {
-        var manifest = catalogService.findById(app.appId())
-                .orElseThrow(() -> new InstallationException("Restore needs the original app manifest."));
+        var manifest = BackupProtectionPolicy.profile(app, catalogService);
+        if (manifest == null) throw new InstallationException("Restore needs the original app manifest.");
         var startup = new InstallStartupChecker(composeExecutor, accessChecker)
                 .waitForStartup(composeFile(app), app.composeProject(), manifest, app.accessUrl());
         if (!startup.ready()) throw new InstallationException(startup.detail());
     }
 
+    private List<RuntimeModels.DockerContainerStatus> checkpointContainers(InstalledApp app) {
+        var containers = requireFreshMutationInventory(app).ownedContainersFor(app.appId(), app.composeProject());
+        var manifest = BackupProtectionPolicy.profile(app, catalogService);
+        if (BackupProtectionPolicy.coordinated(manifest)) {
+            var expected = manifest.runtime().services().stream().map(service -> service.name()).sorted().toList();
+            var actual = containers.stream().map(container -> container.service()).sorted().toList();
+            if (!expected.equals(actual)) {
+                throw new InstallationException("Autark-OS could not confirm all services for " + app.appName() + ".");
+            }
+        }
+        return containers;
+    }
+
     public void confirmCheckpointRunning(InstalledApp app) {
-        var observed = requireFreshMutationInventory(app).ownedContainersFor(app.appId(), app.composeProject());
+        var observed = checkpointContainers(app);
         if (observed.isEmpty() || observed.stream().anyMatch(container -> !"running".equals(container.state()))) {
             throw new InstallationException("Running containers could not be confirmed for " + app.appName() + ".");
         }
@@ -234,6 +248,9 @@ public class AppLifecycleService {
             if (state.wasRunning()) {
                 requireCheckpointIdentity(state);
                 start(state.app().appId());
+                if (BackupProtectionPolicy.coordinated(BackupProtectionPolicy.profile(state.app(), catalogService))) {
+                    awaitRestoredStartup(state.app());
+                }
                 confirmCheckpointRunning(state.app());
             }
         } catch (RuntimeException exception) {
@@ -1031,9 +1048,9 @@ public class AppLifecycleService {
         AccessModels.AccessObservedState observedAccess = settingsPolicy.observedAccessState(settings, accessUrl, privateAccess);
         AccessModels.AppAccessRoute accessRoute = settingsPolicy.accessRoute(settings, accessUrl, observedAccess, privateAccess);
         AppHealthSnapshot healthSnapshot = healthService.healthSnapshot(app, manifest, status, accessUrl, settings, privateAccess);
-        if (!recoveryOperations.appDriveChanging()) repository.updateStatus(app.appId(), healthSnapshot.status());
+        if (!recoveryOperations.plannedDowntime(app.appId())) repository.updateStatus(app.appId(), healthSnapshot.status());
         String remediationStatus = healthSnapshot.status();
-        String backupState = backupState(app.appId(), settings);
+        String backupState = backupState(app, settings);
         ReliabilityModels.AppRemediationView remediation = AppRemediationPolicy.remediation(
                 app.appName(),
                 remediationStatus,
@@ -1068,10 +1085,10 @@ public class AppLifecycleService {
                 repository.eventsFor(app.appId(), EVENT_LIMIT));
     }
 
-    private String backupState(String appId, InstallModels.InstallSettings settings) {
+    private String backupState(InstalledApp app, InstallModels.InstallSettings settings) {
         return BackupProtectionPolicy.state(settings != null && settings.backup() != null && settings.backup().enabled(),
-                catalogService.findById(appId).orElse(null),
-                backupRepository.containingApp(appId).stream().map(RestorePoints::toDomain).toList());
+                BackupProtectionPolicy.profile(app, catalogService),
+                backupRepository.containingApp(app.appId()).stream().map(RestorePoints::toDomain).toList());
     }
 
     private boolean isRepairAvailable(String status) {

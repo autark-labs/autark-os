@@ -59,6 +59,13 @@ public class RestorePointEntity {
     @Column(name = "backup_contract_version", nullable = false)
     private int backupContractVersion;
 
+    @Column(name = "service_releases", nullable = false)
+    private String serviceReleases = "";
+
+    String serviceReleases() { return serviceReleases; }
+
+    void recordServiceReleases(String releases) { serviceReleases = releases; }
+
     @Column(name = "restore_confidence", nullable = false)
     private String restoreConfidence;
 

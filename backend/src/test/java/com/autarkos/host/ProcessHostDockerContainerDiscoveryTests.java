@@ -19,7 +19,7 @@ class ProcessHostDockerContainerDiscoveryTests {
                 if (command.length > 1 && "inspect".equals(command[1])) {
                     return new CommandExecutionResult(
                             0,
-                            List.of("/vaultwarden\t[{\"Type\":\"bind\",\"Source\":\"/var/lib/autark-os/apps/vaultwarden/data\",\"Destination\":\"/data\",\"RW\":true}]\t2026-12-23T01:02:03.123456789Z"),
+                            List.of("/vaultwarden\t[{\"Type\":\"bind\",\"Source\":\"/var/lib/autark-os/apps/vaultwarden/data\",\"Destination\":\"/data\",\"RW\":true}]\t2026-12-23T01:02:03.123456789Z\tvaultwarden/server:latest@sha256:" + "a".repeat(64)),
                             false);
                 }
                 return new CommandExecutionResult(
@@ -36,6 +36,8 @@ class ProcessHostDockerContainerDiscoveryTests {
         assertThat(discovery.observeContainers().containers())
                 .extracting(HostModels.HostDockerContainer::name)
                 .containsExactly("vaultwarden");
+        assertThat(discovery.observeContainers().containers().getFirst().image())
+                .isEqualTo("vaultwarden/server:latest@sha256:" + "a".repeat(64));
         assertThat(discovery.observeContainers().containers().getFirst().startedAt())
                 .isEqualTo(java.time.Instant.parse("2026-12-23T01:02:03.123456789Z"));
         assertThat(discovery.observeContainers().containers().getFirst().mounts())

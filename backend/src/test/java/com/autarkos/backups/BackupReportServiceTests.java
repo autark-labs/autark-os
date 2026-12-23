@@ -12,7 +12,6 @@ import org.junit.jupiter.api.Test;
 
 import com.autarkos.jobs.AutarkOsJob;
 import com.autarkos.jobs.AutarkOsJobService;
-import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
 import com.autarkos.marketplace.install.InstalledAppRepository;
 import com.autarkos.marketplace.install.ManagedAppAttestationService;
 import com.autarkos.system.ProjectSettings;
@@ -114,7 +113,7 @@ class BackupReportServiceTests {
 
     private BackupReportService service() {
         return new BackupReportService(mock(InstalledAppRepository.class), mock(BackupRepository.class),
-                mock(ProjectSettingsService.class), mock(MarketplaceCatalogService.class), mock(RuntimeFileOperations.class),
+                mock(ProjectSettingsService.class), mock(RuntimeFileOperations.class),
                 mock(BackupContractService.class), mock(ManagedAppAttestationService.class),
                 mock(BackupDestinationService.class), jobs);
     }

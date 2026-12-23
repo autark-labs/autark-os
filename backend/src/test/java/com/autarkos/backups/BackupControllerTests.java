@@ -76,7 +76,7 @@ class BackupControllerTests {
                 "Backup completed. Vaultwarden could not restart. Open My Apps to retry starting it.",
                 new RestorePoint(
                         42L, "vaultwarden", "Vaultwarden", "app", "manual", "vaultwarden", "completed", "/backups/vaultwarden.zip", 1024L,
-                        "Backup completed.", "verified", "Archive checksum matched.", "checksum", "baseline", "archive", 1, "high",
+                        "Backup completed.", "verified", "Archive checksum matched.", "checksum", "baseline", "archive", 1, "", "high",
                         Instant.parse("2026-06-21T12:00:00Z"), Instant.parse("2026-06-21T12:00:00Z")),
                 Instant.parse("2026-06-21T12:00:00Z"));
         when(plans.runReviewed("app", "vaultwarden", reviewed())).thenReturn(result);

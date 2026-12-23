@@ -31,7 +31,6 @@ public class BackupArchiveService {
     private final BackupRepository repository;
     private final BackupVerificationService verification;
     private final BackupContractService contracts;
-    private final MarketplaceCatalogService catalog;
 
     public BackupArchiveService(RuntimeFileOperations fileOperations, AutarkOsFileOpsService fileOpsService,
             BackupDestinationService destination, BackupRepository repository, InstalledAppRepository installed,
@@ -41,7 +40,6 @@ public class BackupArchiveService {
         this.backupRoot = destination::activeRoot;
         this.archiveRootResolver = destination::approvedRootForArchive;
         this.repository = repository;
-        this.catalog = catalog;
         this.contracts = new BackupContractService(catalog);
         this.verification = new BackupVerificationService(repository, installed, contracts, activity);
     }
@@ -75,7 +73,7 @@ public class BackupArchiveService {
         Files.createDirectories(directory);
         Path archive = directory.resolve(app.appId() + "-" + UUID.randomUUID() + ".zip");
         long size = createArchive(app.appId(), paths, archive);
-        RestorePoint point = recordVerifiedArchive(app.appId(), app.appName(), "app", source, app.appId(), archive,
+        RestorePoint point = recordVerifiedArchive(app.appId(), app.appName(), "app", source, List.of(app), archive,
                 size, "Safety checkpoint created and verified.", contract);
         if (!AutarkOsStates.RestorePointStatus.VERIFIED.equals(point.verificationStatus())) {
             throw new InstallationException("Autark-OS could not verify the safety checkpoint: " + point.verificationMessage());
@@ -84,17 +82,28 @@ public class BackupArchiveService {
     }
 
     RestorePoint recordVerifiedArchive(String appId, String appName, String scope, String source,
-            String includedAppIds, Path archive, long size, String message, BackupModels.BackupContract contract) throws IOException {
+            List<InstalledApp> apps, Path archive, long size, String message, BackupModels.BackupContract contract) throws IOException {
         String baseline = verification.captureIntegrityBaseline(archive);
-        String imageIdentity = java.util.Arrays.stream(includedAppIds.split(","))
-                .map(String::trim).filter(id -> !id.isBlank())
-                .map(id -> catalog.findById(id).map(manifest -> manifest.id() + " version " + manifest.version()
-                        + " image " + manifest.runtime().image()).orElse(id + " (catalog identity unavailable)"))
-                .collect(java.util.stream.Collectors.joining("; "));
-        verification.writeArchiveManifest(archive, baseline, appId, appName, scope, source, includedAppIds, contract, imageIdentity);
-        RestorePoint point = RestorePoints.toDomain(repository.save(RestorePoints.create(appId, appName, scope, source,
-                includedAppIds, archive.toString(), AutarkOsStates.RestorePointStatus.COMPLETED, size, message,
-                baseline, contract.strategy(), contract.version())));
+        String includedAppIds = apps.stream().map(InstalledApp::appId).collect(java.util.stream.Collectors.joining(","));
+        var identities = new java.util.StringJoiner("; ");
+        var releases = new java.util.StringJoiner("\n");
+        for (var app : apps) {
+            var manifest = contracts.profile(app);
+            if (manifest == null || contracts.backupContract(app, manifest).reviewRequired()) {
+                throw new InstallationException("The app release could not be confirmed. Review the installation.");
+            }
+            identities.add(manifest.id() + " version " + manifest.version() + " image " + manifest.runtime().image());
+            if (BackupProtectionPolicy.coordinated(manifest)) {
+                contracts.requireCompleteArchive(archive, scope, manifest);
+                releases.add(BackupProtectionPolicy.release(manifest));
+            }
+        }
+        verification.writeArchiveManifest(archive, baseline, appId, appName, scope, source, includedAppIds, contract,
+                identities.toString(), releases.toString());
+        var row = RestorePoints.create(appId, appName, scope, source, includedAppIds, archive.toString(),
+                AutarkOsStates.RestorePointStatus.COMPLETED, size, message, baseline, contract.strategy(), contract.version());
+        row.recordServiceReleases(releases.toString());
+        RestorePoint point = RestorePoints.toDomain(repository.save(row));
         return verification.verifyRestorePoint(point).restorePoint();
     }
 
