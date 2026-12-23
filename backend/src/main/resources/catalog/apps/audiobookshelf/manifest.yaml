@@ -6,6 +6,7 @@ metadata:
   shortValue: "Listen to your audiobooks and podcasts from a personal library."
   image: /app-images/audiobookshelf.svg
   version: "2.36.1"
+  maintainer: "advplyr (GitHub)"
   source: GitHub
   sourceUrl: https://github.com/advplyr/audiobookshelf
   documentationUrl: https://audiobookshelf.org/docs/documentation/install/docker/

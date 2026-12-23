@@ -32,7 +32,7 @@ public class ManifestValidator {
     private static final Set<String> SETUP_KINDS = Set.of("basic", "companion", "dashboard", "integration", "media-stack", "infrastructure");
     private static final Set<String> SETUP_AUTOMATION = Set.of("manual", "guided", "ready");
     private static final Set<String> HEALTH_TYPES = Set.of("http", "tcp", "container", "no-web-ui", "none");
-    private static final Set<String> SUPPORT_LEVELS = Set.of("Ready", "Needs testing", "Advanced", "Experimental");
+    private static final Set<String> SUPPORT_LEVELS = Set.of("Needs testing", "Advanced", "Experimental");
     private static final Set<String> SMOKE_TEST_STATUSES = Set.of("Passed", "Needs hardware test", "Needs end-to-end test", "Blocked", "Not applicable");
     private static final Set<String> BACKUP_STRATEGIES = Set.of("cold_file", "hot_file", "sqlite_aware", "database_dump_required");
 

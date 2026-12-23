@@ -6,7 +6,7 @@ metadata:
   shortValue: "Write and link private Markdown notes."
   image: /app-images/silverbullet.svg
   version: "2.11.1"
-  maintainer: "Upstream project"
+  maintainer: "silverbulletmd (GitHub)"
   source: GitHub
   sourceUrl: https://github.com/silverbulletmd/silverbullet
   documentationUrl: https://silverbullet.md/Install/Docker

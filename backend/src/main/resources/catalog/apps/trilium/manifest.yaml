@@ -6,6 +6,7 @@ metadata:
   shortValue: "Keep a personal knowledge base with linked notes and attachments."
   image: /app-images/trilium.svg
   version: "0.106.0"
+  maintainer: "TriliumNext (GitHub)"
   source: GitHub
   sourceUrl: https://github.com/TriliumNext/Trilium
   documentationUrl: https://docs.triliumnotes.org/user-guide/setup/server/installation/docker

@@ -6,7 +6,7 @@ metadata:
   shortValue: "Track recurring subscriptions and household expenses."
   image: /app-images/wallos.svg
   version: "5.8.1"
-  maintainer: "Upstream project"
+  maintainer: "ellite (GitHub)"
   source: GitHub
   sourceUrl: https://github.com/ellite/Wallos
   documentationUrl: https://github.com/ellite/Wallos

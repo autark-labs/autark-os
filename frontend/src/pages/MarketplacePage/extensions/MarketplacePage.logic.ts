@@ -163,10 +163,6 @@ export function starterCatalogForDiscover(apps: MarketplaceApp[]) {
   return betaStarterAppIds.map((appId) => byId.get(appId)).filter((app): app is MarketplaceApp => Boolean(app));
 }
 
-export function readyCatalogForDiscover(apps: MarketplaceApp[]) {
-  return apps.filter((app) => app.supportLevel === 'Ready');
-}
-
 export function starterAppNotes(app: MarketplaceApp, context: StarterAppContext) {
   const notes: string[] = [];
   if (context.appInstallsBlocked) {
@@ -212,7 +208,7 @@ export function sortMarketplaceApps(apps: MarketplaceApp[], sortBy: string) {
     case 'Recently updated':
       return sorted.sort((left, right) => marketplaceUpdateRank(left.lastUpdated) - marketplaceUpdateRank(right.lastUpdated) || left.name.localeCompare(right.name));
     default:
-      return sorted.sort((left, right) => Number(right.badge === 'Official') - Number(left.badge === 'Official') || Number(right.access.privateAccessRecommended) - Number(left.access.privateAccessRecommended) || left.name.localeCompare(right.name));
+      return sorted.sort((left, right) => Number(right.access.privateAccessRecommended) - Number(left.access.privateAccessRecommended) || left.name.localeCompare(right.name));
   }
 }
 

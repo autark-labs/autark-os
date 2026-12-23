@@ -6,7 +6,7 @@ metadata:
   shortValue: "Collect recipes and plan household meals."
   image: /app-images/mealie.svg
   version: "v3.28.0"
-  maintainer: "Upstream project"
+  maintainer: "mealie-recipes (GitHub)"
   source: GitHub
   sourceUrl: https://github.com/mealie-recipes/mealie
   documentationUrl: https://mealie.io/documentation/getting-started/installation/sqlite/

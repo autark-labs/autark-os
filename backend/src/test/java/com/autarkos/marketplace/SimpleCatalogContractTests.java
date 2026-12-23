@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -13,12 +14,16 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.ClassPathResource;
 import org.yaml.snakeyaml.Yaml;
 
 import com.autarkos.discover.DiscoverSetupService;
 import com.autarkos.discover.DiscoverInstallPreviewService;
 import com.autarkos.marketplace.api.InstallOptionsRequest;
 import com.autarkos.marketplace.install.PortAllocator;
+import com.autarkos.marketplace.catalog.CatalogReview;
+import com.autarkos.marketplace.catalog.ManifestValidationException;
 import com.autarkos.marketplace.catalog.ManifestValidator;
 import com.autarkos.marketplace.catalog.ManifestYamlReader;
 import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
@@ -35,6 +40,42 @@ import com.autarkos.system.BetaScope;
 
 class SimpleCatalogContractTests {
     @TempDir Path root;
+
+    @Test
+    void onlyReviewedDefinitionsHaveStartupEvidenceAndNoneAreFullyQualified() {
+        var catalog = new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator());
+        assertThat(BetaScope.CURRENT.apps()).hasSize(35);
+        for (var app : catalog.findAll()) {
+            assertThat(app.supportLevel()).isIn("Needs testing", "Experimental", "Advanced");
+            if (BetaScope.allowsInstall(app.id())) {
+                assertThat(app.review()).isEqualTo(new CatalogReview.Evidence(
+                        new CatalogReview.Check("AMD64", "2026-09-27"), null));
+                assertThat(app.source()).isNotBlank();
+                assertThat(app.maintainer()).isNotBlank();
+                assertThat(app.requirements()).isNotEmpty();
+                assertThat(app.supportSummary()).isNotBlank();
+            } else {
+                assertThat(app.review()).isNull();
+            }
+        }
+    }
+
+    @Test
+    void copiedClaimsCannotAuthorizeAChangedDefinition() throws Exception {
+        var original = new ClassPathResource("catalog/apps/freshrss/manifest.yaml")
+                .getContentAsString(StandardCharsets.UTF_8);
+        for (var claim : List.of("Supported", "Ready")) {
+            var bytes = original.replace("supportLevel: Needs testing", "badge: Verified\n  supportLevel: " + claim)
+                    .getBytes(StandardCharsets.UTF_8);
+            assertThat(CatalogReview.CURRENT.matches("freshrss", bytes)).isFalse();
+            var changed = new ManifestYamlReader().read(new ByteArrayResource(bytes));
+            assertThat(changed.review()).isNull();
+            assertThat(changed.badge()).isEmpty();
+            assertThatThrownBy(() -> new ManifestValidator().validate(changed))
+                    .isInstanceOf(ManifestValidationException.class).hasMessageContaining("supportLevel");
+        }
+        assertThat(BetaScope.allowsInstall("netdata")).isFalse();
+    }
 
     @Test
     void memosDefaultKeepsItsDashboardPrivateInDiscoverAndRuntime() {

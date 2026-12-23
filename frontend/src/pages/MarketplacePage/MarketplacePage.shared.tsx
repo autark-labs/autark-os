@@ -1,4 +1,4 @@
-import { Check, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { Check } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { AppArtwork } from '@/components/autark-os/AppArtwork';
 import { StatusBadge, type StatusBadgeTone } from '@/components/autark-os/StatusBadge';
@@ -38,21 +38,6 @@ export function AppImage({ app, className, overlay, presentation = 'icon', size 
   );
 }
 
-export function CatalogConfidenceBadge({ app }: { app: MarketplaceApp }) {
-  const verified = catalogVerified(app);
-  return (
-    <StatusBadge icon={verified ? ShieldCheck : TriangleAlert} tone={verified ? 'success' : 'warning'}>
-      {verified ? 'Verified' : 'Validation needed'}
-    </StatusBadge>
-  );
-}
-
-export function catalogVerified(app: MarketplaceApp) {
-  return app.supportLevel === 'Ready'
-    && app.smokeTests.length > 0
-    && app.smokeTests.every((test) => ['Passed', 'Not applicable'].includes(test.status));
-}
-
 export function SupportBadge({ level }: { level: string }) {
   return (
     <StatusBadge tone={supportTone(level)}>{level}</StatusBadge>
@@ -61,8 +46,6 @@ export function SupportBadge({ level }: { level: string }) {
 
 function supportTone(level: string): StatusBadgeTone {
   switch (level) {
-    case 'Ready':
-      return 'success';
     case 'Advanced':
       return 'warning';
     case 'Needs testing':

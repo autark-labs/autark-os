@@ -6,6 +6,7 @@ metadata:
   shortValue: "Create a searchable wiki for household guides and shared knowledge."
   image: /app-images/wikijs.svg
   version: "2.5.315"
+  maintainer: "requarks (GitHub)"
   source: GitHub
   sourceUrl: https://github.com/requarks/wiki
   documentationUrl: https://docs.linuxserver.io/images/docker-wikijs/

@@ -6,7 +6,7 @@ metadata:
   shortValue: "Read and organize your own comics and ebooks."
   image: /app-images/komga.svg
   version: "1.27.1"
-  maintainer: "Upstream project"
+  maintainer: "gotson (GitHub)"
   source: GitHub
   sourceUrl: https://github.com/gotson/komga
   documentationUrl: https://komga.org/docs/installation/docker/

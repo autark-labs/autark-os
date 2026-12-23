@@ -6,6 +6,7 @@ metadata:
   shortValue: "Write a personal or household wiki with pages stored as files."
   image: /app-images/dokuwiki.svg
   version: "2026-07-14c"
+  maintainer: "dokuwiki (GitHub)"
   source: GitHub
   sourceUrl: https://github.com/dokuwiki/dokuwiki
   documentationUrl: https://docs.linuxserver.io/images/docker-dokuwiki/

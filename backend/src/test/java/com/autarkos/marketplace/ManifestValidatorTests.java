@@ -108,7 +108,7 @@ class ManifestValidatorTests {
                 baseManifest.maintainer(), baseManifest.source(), baseManifest.sourceUrl(), baseManifest.documentationUrl(), baseManifest.installTime(), baseManifest.difficulty(),
                 baseManifest.supportLevel(), baseManifest.supportSummary(), baseManifest.accessUrl(), baseManifest.tags(), baseManifest.bestFor(), baseManifest.highlights(),
                 baseManifest.plainLanguage(), baseManifest.technicalSummary(), baseManifest.requirements(), baseManifest.includes(), baseManifest.configuration(), baseManifest.access(),
-                baseManifest.usage(), baseManifest.setup(), baseManifest.health(), baseManifest.smokeTests(), new RuntimeManifest(
+                baseManifest.usage(), baseManifest.setup(), baseManifest.health(), baseManifest.review(), baseManifest.smokeTests(), new RuntimeManifest(
                         runtime.containerName(), runtime.composeProject(), runtime.image(), runtime.network(), runtime.runtimeRoot(), runtime.ports(),
                         runtime.volumes(), runtime.environment(), runtime.labels(), runtime.backupPaths(), runtime.backupStrategy(), runtime.backupContractVersion(),
                         runtime.privileged(), List.of(
@@ -143,7 +143,7 @@ class ManifestValidatorTests {
                 base.image(), base.version(), base.lastUpdated(), base.size(), base.maintainer(), base.source(), base.sourceUrl(), base.documentationUrl(),
                 base.installTime(), base.difficulty(), base.supportLevel(), base.supportSummary(), base.accessUrl(), base.tags(), base.bestFor(),
                 base.highlights(), base.plainLanguage(), base.technicalSummary(), base.requirements(), base.includes(), base.configuration(),
-                base.access(), base.usage(), base.setup(), base.health(), base.smokeTests(), runtime);
+                base.access(), base.usage(), base.setup(), base.health(), base.review(), base.smokeTests(), runtime);
     }
 
     private ApplicationManifest manifest(String id, String port) {
@@ -178,7 +178,7 @@ class ManifestValidatorTests {
                 "https://example.com/autark-os/test-app/docs",
                 "1 minute",
                 "Easy",
-                "Ready",
+                "Needs testing",
                 "Test manifest is ready for automated validation.",
                 accessUrl,
                 List.of("Test"),
@@ -193,6 +193,7 @@ class ManifestValidatorTests {
                 UsageManifest.defaults(),
                 SetupManifest.defaults(),
                 health,
+                null,
                 List.of(new CatalogSmokeTest("Install plan", "Passed", "Validation test manifest has a generated install plan.")),
                 new RuntimeManifest(
                         id,

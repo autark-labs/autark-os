@@ -3,6 +3,7 @@ package com.autarkos.system;
 import java.io.IOException;
 import java.util.List;
 
+import com.autarkos.marketplace.catalog.CatalogReview;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpStatus;
@@ -44,9 +45,20 @@ public final class BetaScope {
 
     private static Scope load() {
         try (var input = new ClassPathResource("beta-scope.json").getInputStream()) {
-            return new ObjectMapper().readValue(input, Scope.class);
+            var scope = new ObjectMapper().readValue(input, Scope.class);
+            var approved = scope.apps().stream().filter(BetaScope::reviewedDefinition).toList();
+            return new Scope(approved, scope.guidedApps(), scope.proInstallationAvailable(), scope.automaticRepairDefault());
         } catch (IOException exception) {
             throw new IllegalStateException("The release scope could not be loaded.", exception);
+        }
+    }
+
+    private static boolean reviewedDefinition(App app) {
+        var definition = new ClassPathResource("catalog/apps/" + app.id() + "/manifest.yaml");
+        try {
+            return CatalogReview.CURRENT.matches(app.id(), definition.getContentAsByteArray());
+        } catch (IOException unavailable) {
+            return false;
         }
     }
 

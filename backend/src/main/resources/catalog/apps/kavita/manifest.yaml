@@ -6,6 +6,7 @@ metadata:
   shortValue: "Organize and read your ebooks, comics, and manga in a browser."
   image: /app-images/kavita.svg
   version: "0.9.1.4"
+  maintainer: "Kareadita (GitHub)"
   source: GitHub
   sourceUrl: https://github.com/Kareadita/Kavita
   documentationUrl: https://docs.linuxserver.io/images/docker-kavita/

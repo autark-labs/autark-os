@@ -1,7 +1,7 @@
 package com.autarkos.marketplace.catalog;
 
 import java.io.IOException;
-import java.io.InputStream;
+import java.io.ByteArrayInputStream;
 import java.util.List;
 import java.util.Map;
 
@@ -28,8 +28,10 @@ import com.autarkos.marketplace.model.UsageManifest;
 public class ManifestYamlReader {
 
     public ApplicationManifest read(Resource resource) {
-        try (InputStream inputStream = resource.getInputStream()) {
-            Map<String, Object> root = new Yaml().load(inputStream);
+        try {
+            byte[] definition = resource.getContentAsByteArray();
+            Map<String, Object> root = new Yaml().load(new ByteArrayInputStream(definition));
+            String id = text(root, "id");
             Map<String, Object> metadata = map(root, "metadata");
             Map<String, Object> user = map(root, "user");
             Map<String, Object> technical = map(root, "technical");
@@ -44,12 +46,12 @@ public class ManifestYamlReader {
             SetupManifest setupManifest = setupManifest(setup);
 
             return new ApplicationManifest(
-                    text(root, "id"),
+                    id,
                     text(metadata, "name"),
                     text(metadata, "category"),
                     text(metadata, "description"),
                     text(metadata, "shortValue"),
-                    text(metadata, "badge"),
+                    "",
                     text(metadata, "downloads"),
                     text(metadata, "rating"),
                     text(metadata, "image"),
@@ -77,6 +79,7 @@ public class ManifestYamlReader {
                     usageManifest,
                     setupManifest,
                     healthManifest(health, accessManifest, usageManifest),
+                    CatalogReview.CURRENT.matches(id, definition) ? CatalogReview.CURRENT.evidence() : null,
                     smokeTests(testing),
                     runtimeManifest(runtime, accessManifest, usageManifest));
         } catch (IOException exception) {

@@ -6,6 +6,7 @@ metadata:
   shortValue: "Receive notifications from applications you connect to your own server."
   image: /app-images/gotify.svg
   version: "3.1.1"
+  maintainer: "gotify (GitHub)"
   source: GitHub
   sourceUrl: https://github.com/gotify/server
   documentationUrl: https://gotify.net/docs/install

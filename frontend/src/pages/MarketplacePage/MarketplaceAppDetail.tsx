@@ -18,7 +18,7 @@ import type { ApplicationView } from '@/types/applicationState';
 import type { DiscoverAppView } from '@/types/discover';
 import type { AutarkOsJob } from '@/types/jobs';
 import type { MarketplaceApp } from '@/types/marketplace';
-import { MarketplaceAppDetailsCard } from './MarketplaceAppInformation';
+import { InstallCaution, MarketplaceAppDetailsCard } from './MarketplaceAppInformation';
 import { AppImage, marketplaceStatusTone, SupportBadge } from './MarketplacePage.shared';
 import { DuplicateInstallWarningDialog } from './DuplicateInstallWarningDialog';
 import { marketplacePrimaryRoute } from './extensions/MarketplacePage.logic';
@@ -133,7 +133,7 @@ export function MarketplaceAppDetail({ app, appView, backupJob, hasAppSettings, 
 
         {!isInstalled && (
           <TabsContent className="mt-4 grid gap-3" value="install">
-            {requiresInstallCaution(app) && <InstallCautionNotice app={app} />}
+            <InstallCaution app={app} />
             <InstallReadinessSummary app={app} />
           </TabsContent>
         )}
@@ -214,20 +214,6 @@ function DrawerDetail({ label, value }: { label: string; value: string }) {
       <dt className="text-slate-400">{label}</dt>
       <dd className="max-w-[60%] truncate text-right font-medium text-slate-100" title={value}>{value}</dd>
     </div>
-  );
-}
-
-function InstallCautionNotice({ app }: { app: MarketplaceApp }) {
-  return (
-    <section className="rounded-lg border border-orange-400/40 bg-orange-500/10 p-4">
-      <div className="flex items-start gap-3">
-        <TriangleAlert className="mt-0.5 size-5 shrink-0 text-orange-200" />
-        <div>
-          <h4 className="font-bold text-slate-50">Review before installing</h4>
-          <p className="mt-1 text-sm leading-6 text-slate-300">{app.supportSummary}</p>
-        </div>
-      </div>
-    </section>
   );
 }
 
@@ -404,8 +390,4 @@ function JobStepList({ job }: { job: AutarkOsJob }) {
 function shouldOfferFirstBackup(app: ApplicationView) {
   return app.relationship === 'managed' && app.runtime?.backupProtection !== 'protected_by_restore_point'
     && app.availableActions.some(action => action.id === 'backup');
-}
-
-function requiresInstallCaution(app: MarketplaceApp) {
-  return ['Advanced', 'Needs testing', 'Experimental'].includes(app.supportLevel);
 }
