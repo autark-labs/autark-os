@@ -113,9 +113,9 @@ class RestoreExecutor {
             progress.complete("verify_source:" + app.appId(), "Restore source integrity confirmed.");
             progress.start("restore_data:" + app.appId(), "Restoring " + app.appName() + " data");
             appLifecycleService.confirmCheckpointStopped(app);
-            appLifecycleService.checkpointDataChanging(checkpoint);
+            appLifecycleService.checkpointAtomicRestore(checkpoint);
             dataChanging = true;
-            backupArchiveService.restoreAppData(Path.of(point.path()), point.scope(), app.appId());
+            backupArchiveService.restoreAppData(Path.of(point.path()), point.scope(), app.appId(), protectedPaths.keySet(), checkpoint.jobId());
             appLifecycleService.checkpointDataReady(checkpoint);
             progress.complete("restore_data:" + app.appId(), "App data restored.");
             progress.start("start_apps:" + app.appId(), "Starting and checking " + app.appName());
@@ -126,13 +126,13 @@ class RestoreExecutor {
             String message = "Restore failed for " + app.appName() + ": " + userMessage(failure);
             if (dataChanging && safetyPoint != null) {
                 try {
-                    // A failed write may already have replaced some files. Never start those files.
+                    // Publication may have succeeded before a drive or startup check failed.
                     progress.start("rollback:" + app.appId(), "Restoring verified safety checkpoint for " + app.appName());
                     appLifecycleService.checkpointDataChanging(checkpoint);
                     appLifecycleService.stopAndConfirm(app.appId());
                     var safetyIntegrity = backupVerificationService.restoreIntegrity(safetyPoint);
                     if (!safetyIntegrity.restorable()) throw new InstallationException(safetyIntegrity.message());
-                    backupArchiveService.restoreAppData(Path.of(safetyPoint.path()), "app", app.appId());
+                    backupArchiveService.restoreAppData(Path.of(safetyPoint.path()), "app", app.appId(), protectedPaths.keySet(), checkpoint.jobId());
                     appLifecycleService.checkpointDataReady(checkpoint);
                     var recoveryFailure = appLifecycleService.resumeAfterCheckpoint(checkpoint);
                     message += " The verified pre-restore data was restored; the requested restore was rolled back."

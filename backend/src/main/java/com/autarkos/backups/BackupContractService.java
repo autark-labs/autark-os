@@ -4,10 +4,8 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 import com.autarkos.fileops.ArchiveFilesystemMetadata;
-import com.autarkos.marketplace.install.InstallationException;
 
 import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
 import com.autarkos.marketplace.install.InstalledApp;
@@ -31,12 +29,7 @@ class BackupContractService {
 
     void requireCompleteArchive(Path archive, String scope, ApplicationManifest manifest) throws IOException {
         var entries = ArchiveFilesystemMetadata.forRestore(ArchiveFilesystemMetadata.read(archive), scope, manifest.id());
-        var roots = entries.stream().filter(entry -> !entry.path().contains("/") && "directory".equals(entry.type()))
-                .map(ArchiveFilesystemMetadata.Entry::path).collect(Collectors.toSet());
-        if (!roots.equals(Set.copyOf(manifest.runtime().backupPaths()))
-                || entries.stream().anyMatch(entry -> !roots.contains(entry.path().split("/", 2)[0]))) {
-            throw new InstallationException("The backup does not contain the complete set of app data folders.");
-        }
+        ArchiveFilesystemMetadata.requireFolders(entries, Set.copyOf(manifest.runtime().backupPaths()));
     }
 
     boolean compatible(RestorePoint point, InstalledApp app) {

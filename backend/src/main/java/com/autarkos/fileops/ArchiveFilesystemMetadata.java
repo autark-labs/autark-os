@@ -88,6 +88,16 @@ public final class ArchiveFilesystemMetadata {
         }
     }
 
+    public static Set<String> requireFolders(List<Entry> entries, Set<String> expected) throws IOException {
+        var folders = entries.stream().filter(entry -> !entry.path().contains("/") && "directory".equals(entry.type()))
+                .map(Entry::path).collect(java.util.stream.Collectors.toSet());
+        if (folders.isEmpty() || (expected != null && !folders.equals(expected))
+                || entries.stream().anyMatch(entry -> !folders.contains(entry.path().split("/", 2)[0]))) {
+            throw new IOException("The backup does not contain the complete set of app data folders.");
+        }
+        return folders;
+    }
+
     public static List<Entry> forRestore(List<Entry> entries, String scope, String appId) throws IOException {
         String prefix = "full".equals(scope) ? appId + "/" : "";
         List<Entry> selected = new ArrayList<>();

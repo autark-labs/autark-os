@@ -62,6 +62,7 @@ public class AppLifecycleService {
     private final ManagedAppAttestationService managedApps;
     private final DockerInventoryService dockerInventory;
     private final AutarkOsJobService jobs;
+    private final AutarkOsFileOpsService fileOpsService;
 
     public AppLifecycleService(
             InstalledAppRepository repository,
@@ -81,6 +82,7 @@ public class AppLifecycleService {
             DockerInventoryService dockerInventory,
             AutarkOsJobService jobs) {
         this.repository = repository;
+        this.fileOpsService = fileOpsService;
         this.composeExecutor = composeExecutor;
         this.catalogService = catalogService;
         this.runtimeLayout = runtimeLayout;
@@ -227,6 +229,13 @@ public class AppLifecycleService {
         }
     }
 
+    public void checkpointAtomicRestore(CheckpointState state) {
+        // Either complete generation is safe to resume. Legacy in-place writes and failed
+        // startup rollback still require review if interrupted.
+        recordCheckpointRecovery(state, state.wasRunning(), "pending",
+                "Restoring all app folders together. Check the app after an interruption.");
+    }
+
     public void checkpointDataChanging(CheckpointState state) {
         recordCheckpointRecovery(state, false, "pending", "Restore is changing app data. If interrupted, review its verified safety checkpoint in Backups before starting the app.");
     }
@@ -247,6 +256,7 @@ public class AppLifecycleService {
         try {
             if (state.wasRunning()) {
                 requireCheckpointIdentity(state);
+                recoveryOperations.expectCheckpointDowntime(state.app().appId());
                 start(state.app().appId());
                 if (BackupProtectionPolicy.coordinated(BackupProtectionPolicy.profile(state.app(), catalogService))) {
                     awaitRestoredStartup(state.app());
@@ -286,6 +296,17 @@ public class AppLifecycleService {
                     var recovery = step.recovery();
                     if (recovery == null || "succeeded".equals(step.status())) continue;
                     var app = repository.findAppById(recovery.appId());
+                    if (AutarkOsStates.JobType.BACKUP_RESTORE.equals(job.type()) && app.isPresent()) {
+                        var state = new CheckpointState(app.get(), recovery.appInstanceId(), recovery.resumeAllowed(), job.jobId());
+                        try {
+                            requireCheckpointIdentity(state);
+                            fileOpsService.discardInterruptedRestore(recovery.appId(), job.jobId());
+                        } catch (java.io.IOException | RuntimeException unavailable) {
+                            failCheckpoint(state, false,
+                                    "Could not verify the interrupted restore. Check Storage and Backups before starting the app.");
+                            continue;
+                        }
+                    }
                     if (!recovery.resumeAllowed() || app.isEmpty()) {
                         jobs.recordAppRecovery(job.jobId(), app.map(InstalledApp::appName).orElse(recovery.appId()),
                                 new AutarkOsJobStep.Recovery(recovery.appId(), recovery.appInstanceId(), false), "failed", "The operation was interrupted. Review the app and its safety checkpoint in Backups before starting it.");

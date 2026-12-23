@@ -3,7 +3,10 @@ package com.autarkos.fileops;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
 import java.nio.file.Files;
+import java.util.Map;
+import java.util.Set;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 
@@ -17,6 +20,60 @@ class AutarkOsFileOpsServiceTests {
 
     @TempDir
     Path tempDir;
+
+    @Test
+    void restoresOnlyCompleteGenerationsAndPreservesTheInstallation() throws Exception {
+        Path live = Files.createDirectory(tempDir.resolve("app"));
+        var files = new LocalAutarkOsFileOperations();
+        Path archive = tempDir.resolve("point.zip");
+        Path settings = Files.writeString(live.resolve("compose.yaml"), "keep");
+        var folders = Set.of("data", "database", "cache");
+        for (String name : folders) {
+            Files.writeString(Files.createDirectory(live.resolve(name)).resolve("value"), "saved");
+        }
+        files.createPrefixedArchive(Map.of("data", live.resolve("data"), "database", live.resolve("database"),
+                "cache", live.resolve("cache")), archive);
+        for (String name : folders) Files.writeString(live.resolve(name).resolve("value"), "current");
+        var job = "job_once_" + "a".repeat(32);
+        var originalRoot = Files.getAttribute(live, "unix:ino");
+        assertThatThrownBy(() -> files.restoreAppData(archive, "app", "app", live, Set.of("data", "cache"), job))
+                .isInstanceOf(IOException.class).hasMessageContaining("complete set");
+        Path link = Files.createSymbolicLink(live.resolve("unexpected"), tempDir);
+        assertThatThrownBy(() -> files.restoreAppData(archive, "app", "app", live, folders, job))
+                .isInstanceOf(IOException.class).hasMessageContaining("unmanaged link");
+        assertThat(Files.getAttribute(live, "unix:ino")).isEqualTo(originalRoot);
+        for (String name : folders) assertThat(Files.readString(live.resolve(name).resolve("value"))).isEqualTo("current");
+        Files.delete(link);
+        files.restoreAppData(archive, "app", "app", live, folders, job);
+        assertThat(Files.getAttribute(live, "unix:ino")).isNotEqualTo(originalRoot);
+        assertThat(Files.readString(settings)).isEqualTo("keep");
+        for (String name : folders) assertThat(Files.readString(live.resolve(name).resolve("value"))).isEqualTo("saved");
+        assertThat(AtomicAppRestore.workspace(live, job)).doesNotExist();
+    }
+
+    @Test
+    void restartDiscardsOnlyTheJobsPrivateWorkspaceAndNeverFollowsLinks() throws Exception {
+        Path live = Files.createDirectory(tempDir.resolve("app"));
+        Path keep = Files.writeString(live.resolve("keep"), "current");
+        var files = new LocalAutarkOsFileOperations();
+        String job = "job_" + "b".repeat(32);
+        Path work = AtomicAppRestore.begin(live, job);
+        Path other = AtomicAppRestore.begin(live, "job_" + "a".repeat(32));
+        Files.createSymbolicLink(Files.createDirectory(AtomicAppRestore.generation(work, job)).resolve("link"), live);
+        files.discardInterruptedRestore(live, job);
+        files.discardInterruptedRestore(live, job);
+        assertThat(work).doesNotExist();
+        assertThat(other).isDirectory();
+        Files.createDirectory(work);
+        Path unknown = Files.writeString(work.resolve("other"), "unrelated");
+        assertThatThrownBy(() -> files.discardInterruptedRestore(live, job)).isInstanceOf(IOException.class);
+        assertThat(Files.readString(unknown)).isEqualTo("unrelated");
+        Files.delete(unknown);
+        Files.delete(work);
+        Files.createSymbolicLink(work, live);
+        assertThatThrownBy(() -> files.discardInterruptedRestore(live, job)).isInstanceOf(IOException.class);
+        assertThat(Files.readString(keep)).isEqualTo("current");
+    }
 
     @Test
     void clearsOnlyTheSelectedAppDirectory() throws Exception {

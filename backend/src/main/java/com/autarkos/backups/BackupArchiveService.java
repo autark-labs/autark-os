@@ -127,8 +127,8 @@ public class BackupArchiveService {
         return fileOpsService.createManagedArchive(appId, paths, destination, backupRoot.get());
     }
 
-    void restoreAppData(Path restorePoint, String scope, String appId) throws IOException {
-        fileOpsService.restoreAppData(restorePoint, scope, appId, archiveRootResolver.apply(restorePoint));
+    void restoreAppData(Path restorePoint, String scope, String appId, java.util.Set<String> folders, String jobId) throws IOException {
+        fileOpsService.restoreAppData(restorePoint, scope, appId, archiveRootResolver.apply(restorePoint), folders, jobId);
     }
 
     private void validateSources(Map<String, Path> sources, String label) {

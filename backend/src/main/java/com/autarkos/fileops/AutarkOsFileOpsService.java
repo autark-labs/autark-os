@@ -72,10 +72,19 @@ public class AutarkOsFileOpsService {
     }
 
     public void restoreAppData(Path archive, String scope, String appId, Path approvedBackupRoot) throws IOException {
+        restoreAppData(archive, scope, appId, approvedBackupRoot, null, null);
+    }
+
+    public void discardInterruptedRestore(String appId, String jobId) throws IOException {
+        localOperations.discardInterruptedRestore(appRoot(appId), jobId);
+    }
+
+    public void restoreAppData(Path archive, String scope, String appId, Path approvedBackupRoot,
+                               java.util.Set<String> folders, String jobId) throws IOException {
         Path backupPath = requireBackupPath(archive, approvedBackupRoot);
         Path appRoot = appRoot(appId);
         String restoreScope = scope == null || scope.isBlank() ? "app" : scope;
-        localOperations.restoreAppData(backupPath, restoreScope, appId, appRoot);
+        localOperations.restoreAppData(backupPath, restoreScope, appId, appRoot, folders, jobId);
     }
 
     public void deleteBackup(Path backupPath) throws IOException {

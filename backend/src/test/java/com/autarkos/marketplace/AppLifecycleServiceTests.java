@@ -1798,6 +1798,41 @@ class AppLifecycleServiceTests {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void interruptedAtomicRestoreOnlyResumesWhenTheWorkspaceIsSafe(boolean unexpectedFiles) throws Exception {
+        var job = checkpointJobs.startReviewedOnce("reviewed", com.autarkos.api.AutarkOsStates.JobType.BACKUP_RESTORE,
+                "vaultwarden", List.of(com.autarkos.jobs.AutarkOsJobStep.pending("restore", "Restore data")), () -> {
+                    var state = service.prepareCheckpoint("vaultwarden");
+                    service.stopForCheckpoint(state);
+                    service.checkpointAtomicRestore(state);
+                    throw new AssertionError("Simulated interruption during publication");
+                });
+        assertThatThrownBy(checkpointJobs::runQueuedJobsNow).isInstanceOf(AssertionError.class);
+        var work = runtimeLayout.appRoot("vaultwarden").resolveSibling(".autark-restore-vaultwarden-" + job.jobId());
+        Files.createDirectories(work.resolve("generation-" + job.jobId()));
+        if (unexpectedFiles) Files.writeString(work.resolve("unexpected"), "keep");
+        var reloaded = new com.autarkos.jobs.AutarkOsJobService(JpaTestRepositories.jobRepository(runtimeLayout), Runnable::run, false);
+        var savedHealth = repository.healthFor("vaultwarden");
+        service.recoverInterruptedCheckpoints();
+        assertThat(repository.healthFor("vaultwarden")).isEqualTo(savedHealth);
+        reloaded.reconcileInterruptedJobs();
+        service.recoverInterruptedCheckpoints();
+        var interrupted = reloaded.findById(job.jobId()).orElseThrow();
+        assertThat(interrupted.status()).isEqualTo("failed");
+        if (unexpectedFiles) {
+            assertThat(Files.readString(work.resolve("unexpected"))).isEqualTo("keep");
+            assertThat(composeExecutor.upCalls).isZero();
+            assertThat(interrupted.error().message()).contains("Backups");
+            assertThat(interrupted.steps()).anyMatch(step -> step.recovery() != null && !step.recovery().resumeAllowed());
+            return;
+        }
+        assertThat(work).doesNotExist();
+        assertThat(composeExecutor.upCalls).isOne();
+        assertThat(interrupted.error().message()).contains("Check your files", "Backups");
+        assertThat(interrupted.steps()).anyMatch(step -> step.recovery() != null && "succeeded".equals(step.status()));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"resume", "data-changing", "start-fails", "ownership-changed", "app-removed"})
     void interruptedCheckpointRetainsRecoveryAcrossJobReload(String mode) {
         var job = checkpointJobs.start("backup", "vaultwarden",
