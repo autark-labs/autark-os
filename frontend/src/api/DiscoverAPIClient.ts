@@ -4,6 +4,18 @@ import type { DiscoverAppView, DiscoverInstallPreview, DiscoverInstallRequestOpt
 import { buildDiscoverInstallRequest } from './DiscoverAPIClient.logic';
 
 export const DiscoverAPIClient = {
+  async starterPreview(appId: string) {
+    return (await httpClient.post<DiscoverInstallPreview>('/api/discover/starters/' + appId + '/preview', {})).data;
+  },
+
+  async starters() {
+    return (await httpClient.get<StarterStatus>('/api/discover/starters')).data;
+  },
+
+  async approveStarters(revision: string, choices: { appId: string; planId: string }[]) {
+    return (await httpClient.post<StarterStatus>('/api/discover/starters', { revision, choices })).data;
+  },
+
   async listApps() {
     const response = await httpClient.get<DiscoverAppView[]>('/api/discover/apps');
     return response.data;
@@ -31,4 +43,12 @@ export const DiscoverAPIClient = {
     const response = await httpClient.post<AutarkOsJob>(`/api/discover/apps/${appId}/install`, buildDiscoverInstallRequest(answers, options));
     return response.data;
   },
+};
+
+export type StarterStatus = {
+  revision: string;
+  phase: 'empty' | 'saved' | 'running' | 'paused' | 'complete';
+  pending: string[];
+  installed: { appId: string; instanceId: string }[];
+  jobId: string | null;
 };

@@ -525,6 +525,7 @@ function defaultResponse(pathname: string, method: string, scenario: FixtureScen
   if (/^\/api\/backups\/restore-points\/\d+$/.test(pathname)) return backupReport.recentRestorePoints.find(point => point.id === Number(pathname.split('/').at(-1))) ?? null;
   if (pathname.includes('/api/backups/restore-points/') && pathname.endsWith('/plan')) return restorePlan;
   if (pathname.startsWith('/api/backups/')) return activeJob;
+  if (pathname === '/api/discover/starters') return { revision: 'initial', phase: 'empty', pending: [], installed: [], jobId: null };
   if (pathname === '/api/discover/apps') return discoverApps;
   if (pathname === '/api/app-recovery/immich/plan') return {
     appId: 'immich', appName: 'Immich', reason: 'previous_instance', applicable: true,

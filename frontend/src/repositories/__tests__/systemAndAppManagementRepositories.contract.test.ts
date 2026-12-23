@@ -19,7 +19,7 @@ test('shell doctor status uses a shared system repository query', () => {
   assert.doesNotMatch(header, /SystemAPIClient|setInterval|clearInterval|useEffect/);
   assert.match(header, /useSystemDoctorQuery/);
   assert.match(settingsController, /useSystemDoctorQuery/);
-  assert.match(discoverRepository, /useSystemDoctorQuery/);
+  assert.doesNotMatch(discoverRepository, /useSystemDoctorQuery/);
   assert.match(systemRepository, /systemQueryKeys/);
   assert.match(systemRepository, /doctor:\s*\['system', 'doctor'\]/);
   assert.match(systemRepository, /useSystemDoctorQuery/);

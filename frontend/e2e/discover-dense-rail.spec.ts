@@ -157,3 +157,38 @@ for (const width of [390, 1440]) {
     expect(installs).toEqual([{ planId: 'local_only-disabled', answers: { accessMode: 'local_only', backupPolicy: 'disabled' } }]);
   });
 }
+
+for (const width of [390, 1440]) {
+  test(`${width}px activity search and source filtering retain ownership and disclose elevated access`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 915 });
+    await installMockApi(page, 'idle');
+    await page.goto('/home');
+    const apps: DiscoverAppView[] = await page.evaluate(async () => (await fetch('/api/discover/apps')).json());
+    const found = apps.find(view => view.application.id === 'immich')!;
+    apps[0].app.runtime = { image: 'vaultwarden/server:latest' };
+    found.app.source = 'Docker Hub';
+    found.app.usage.headline = 'Organize memories';
+    found.app.runtime = { image: 'ghcr.io/example/photos:1', privileged: false, network: 'host', volumes: ['/var/run/docker.sock:/var/run/docker.sock'] };
+    await page.route('**/api/discover/apps', route => route.fulfill({ json: apps }));
+    await page.goto('/discover');
+    await page.getByRole('combobox', { name: 'Catalog' }).click();
+    await page.getByRole('option', { name: 'All apps' }).click();
+    await page.getByRole('combobox', { name: 'Source' }).click();
+    await page.getByRole('option', { name: 'Download · ghcr.io', exact: true }).click();
+    await expect(page.getByRole('button', { name: /^Select Vaultwarden/ })).toHaveCount(0);
+    await page.getByRole('combobox', { name: 'Source' }).click();
+    await page.getByRole('option', { name: 'Docker Hub', exact: true }).click();
+    await expect(page.getByRole('button', { name: /^Select Vaultwarden/ })).toHaveCount(0);
+    const search = page.getByRole('searchbox', { name: 'Search Discover apps' });
+    await search.fill('organize photos');
+    await page.getByRole('button', { name: 'Select Immich', exact: true }).click();
+    if (width === 1440) await page.getByRole('button', { name: 'App details', exact: true }).click();
+    await page.getByRole('tab', { name: 'Details', exact: true }).click();
+    await expect(page.getByText(/Can control Docker/)).toBeVisible();
+    await expect(page.getByText(/Shares the server’s network/)).toBeVisible();
+    await page.getByText('Source and permissions', { exact: true }).press('Enter');
+    await expect(page.getByText('Source · Docker Hub', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Install', exact: true })).toHaveCount(0);
+    await expectNoHorizontalOverflow(page);
+  });
+}

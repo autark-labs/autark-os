@@ -51,7 +51,9 @@ for (const width of [1024, 1440]) {
     offline = false;
     await controls.getByRole('button', { name: 'Retry plan', exact: true }).focus();
     await page.keyboard.press('Enter');
-    await controls.locator('summary').click();
+    await controls.getByText('What will change', { exact: true }).click();
+    await controls.getByText('Source and permissions', { exact: true }).click();
+    await expect(controls).toContainText('Port · 8080');
     await expect(controls).toContainText('Include this app in backups and recommend a first restore point.');
     await expect(controls).toContainText('Create a first restore point before making major changes.');
     await controls.screenshot({ path: testInfo.outputPath('verified-plan.png') });

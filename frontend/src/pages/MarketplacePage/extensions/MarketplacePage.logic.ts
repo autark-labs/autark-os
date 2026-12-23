@@ -1,11 +1,7 @@
-export const START_HERE_DISMISSAL_KEY = 'autark-os:discover:start-here-dismissed:v1';
-
 import betaScope from '@beta-scope';
 import { applicationRouteWithManagementPanel } from '../../ApplicationsPage/extensions/ApplicationsPage.deepLinks';
 import type { DiscoverAppView } from '@/types/discover';
-import type { ApplicationView } from '@/types/applicationState';
 import type { MarketplaceApp } from '@/types/marketplace';
-import type { StorageReport, SystemDoctorStatus } from '@/types/system';
 import type { MarketplaceStatusFilter } from './MarketplacePage.constants';
 
 /**
@@ -29,11 +25,6 @@ type MarketplaceVisibleAppViewsParams = {
   statusFilter?: MarketplaceStatusFilter;
 };
 
-type StarterAppContext = {
-  appInstallsBlocked: boolean;
-  limitedStorage: boolean;
-  privateAccessBlocked: boolean;
-};
 
 /**
  * Keep first-run suggestions small; eligibility and starter selection share
@@ -106,80 +97,23 @@ export function marketplacePrimaryRoute(view: Pick<DiscoverAppView, 'application
   return null;
 }
 
-/**
- * @param {unknown[]} apps
- * @param {string[]} recommendedApps
- * @param {Map<string, unknown>} installedById
- * @param {unknown | null} doctor
- * @param {unknown | null} storage
- */
-export function starterAppsForMarketplace(
-  apps: MarketplaceApp[],
-  recommendedApps: string[],
-  installedById: Map<string, ApplicationView>,
-  doctor: SystemDoctorStatus | null | undefined,
-  storage: StorageReport | null | undefined,
-) {
-  const eligibleRecommendations = recommendedApps.filter((appId) => betaStarterAppIds.includes(appId));
-  const selectedIds = eligibleRecommendations.slice(0, 5);
-  const appInstallsBlocked = doctor?.readiness.groups.find((group) => group.id === 'app-installs')?.status === 'warning';
-  const privateAccessBlocked = doctor?.readiness.groups.find((group) => group.id === 'private-access')?.status === 'warning';
-  const limitedStorage = storage?.status === 'warning' || storage?.status === 'critical' || (storage?.runtimeDisk.usedPercent ?? 0) >= 75;
-  return selectedIds
-    .map((appId, index) => ({ app: apps.find((candidate) => candidate.id === appId), index }))
-    .filter((item): item is { app: MarketplaceApp; index: number } => Boolean(item.app))
-    .map(({ app, index }) => {
-      const notes = starterAppNotes(app, { appInstallsBlocked, privateAccessBlocked, limitedStorage });
-      const readiness = appInstallsBlocked ? 'blocked' : limitedStorage && !isLightweightMarketplaceApp(app) ? 'review' : 'ready';
-      return {
-        app,
-        installed: installedById.has(app.id),
-        notes,
-        readiness,
-        index,
-      };
-    })
-    .sort((left, right) => Number(right.readiness === 'ready') - Number(left.readiness === 'ready') || Number(isLightweightMarketplaceApp(right.app)) - Number(isLightweightMarketplaceApp(left.app)) || left.index - right.index)
-    .map((recommendation) => ({
-      app: recommendation.app,
-      installed: recommendation.installed,
-      notes: recommendation.notes,
-      readiness: recommendation.readiness,
-    }));
-}
-
-export function shouldShowStartHereSection(
-  recommendations: Array<{ installed?: boolean }>,
-  dismissed: boolean,
-) {
-  if (dismissed || !recommendations.length) {
-    return false;
-  }
-  return recommendations.some((recommendation) => !recommendation.installed);
-}
-
 export function starterCatalogForDiscover(apps: MarketplaceApp[]) {
   const byId = new Map(apps.map((app) => [app.id, app]));
   return betaStarterAppIds.map((appId) => byId.get(appId)).filter((app): app is MarketplaceApp => Boolean(app));
 }
 
-export function starterAppNotes(app: MarketplaceApp, context: StarterAppContext) {
-  const notes: string[] = [];
-  if (context.appInstallsBlocked) {
-    notes.push('Docker setup is needed first. Review host readiness before installing apps.');
-  } else {
-    notes.push('Select the app to customize it or install with defaults.');
+// Source repositories and the registries delivering the images can differ.
+export function downloadSources(app: MarketplaceApp) {
+  const runtime = app.runtime;
+  const images = runtime?.services?.length ? runtime.services.map(service => service.image) : [runtime?.image];
+  const sources = new Set<string>();
+  for (const image of images) {
+    if (!image) continue;
+    const host = image.split('/')[0];
+    const registry = image.includes('/') && (host.includes('.') || host.includes(':') || host === 'localhost') ? host : 'docker.io';
+    sources.add(registry === 'docker.io' ? 'Docker Hub' : registry);
   }
-  if (context.privateAccessBlocked && app.access.privateAccessRecommended) {
-    notes.push('Private access can wait. This app can start with local access until Tailscale is ready.');
-  }
-  if (context.limitedStorage) {
-    notes.push(isLightweightMarketplaceApp(app) ? 'Recommended as a lightweight first install while storage is tight.' : 'Storage is tight; review space before installing this larger app.');
-  }
-  if (!notes.length) {
-    notes.push('Ready to review as a first Autark-OS app.');
-  }
-  return notes;
+  return [...sources];
 }
 
 export function marketplaceAppMatchesSearch(app: MarketplaceApp, searchQuery: string) {
@@ -187,17 +121,23 @@ export function marketplaceAppMatchesSearch(app: MarketplaceApp, searchQuery: st
   if (!query) {
     return true;
   }
-  return [
+  const text = [
+    app.id,
     app.name,
     app.category,
     app.description,
     app.shortValue,
     app.plainLanguage,
     app.usage.kind,
+    app.usage.headline,
+    app.usage.summary,
     ...app.tags,
     ...app.bestFor,
     ...app.highlights,
-  ].some((value) => value.toLowerCase().includes(query));
+  ].join(' ').toLowerCase();
+  // A goal such as “sync files” can span the description and the usage guide.
+  return query.split(/\s+/).every(word => text.includes(word)
+    || (word.length > 3 && word.endsWith('s') && text.includes(word.slice(0, -1))));
 }
 
 export function sortMarketplaceApps(apps: MarketplaceApp[], sortBy: string) {
@@ -219,9 +159,6 @@ export function marketplaceDifficultyRank(difficulty: string) {
   return 2;
 }
 
-export function isLightweightMarketplaceApp(app: MarketplaceApp) {
-  return marketplaceDifficultyRank(app.difficulty) === 0 || app.installTime.toLowerCase().includes('2-3');
-}
 
 export function marketplaceUpdateRank(lastUpdated: string) {
   const value = lastUpdated.toLowerCase();

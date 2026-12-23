@@ -2,14 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import betaScope from '@beta-scope';
 import {
-  START_HERE_DISMISSAL_KEY,
   betaStarterAppIds,
   marketplacePrimaryRoute,
   marketplaceVisibleAppViews,
   marketplaceVisibleApps,
-  shouldShowStartHereSection,
   starterCatalogForDiscover,
-  starterAppsForMarketplace,
 } from '../MarketplacePage.logic';
 import { buildApplicationSurfaceItems } from '../../../ApplicationsPage/extensions/ApplicationsPage.liveModel';
 
@@ -142,68 +139,6 @@ test('marketplaceVisibleApps applies supported sort modes', () => {
   assert.deepEqual(marketplaceVisibleApps({ apps, sortBy: 'Recently updated' }).map((item) => item.id), ['easy', 'moderate', 'advanced']);
 });
 
-test('starterAppsForMarketplace marks blocked and storage-review recommendations', () => {
-  const apps = [
-    app({ id: 'freshrss', name: 'FreshRSS', category: 'Productivity', difficulty: 'Easy' }),
-    app({ id: 'syncthing', name: 'Syncthing', difficulty: 'Advanced', installTime: '10 minutes' }),
-  ];
-  const doctor = {
-    readiness: {
-      groups: [
-        { id: 'app-installs', status: 'ok' },
-        { id: 'private-access', status: 'warning' },
-      ],
-    },
-  };
-  const storage = { runtimeDisk: { usedPercent: 82 }, status: 'warning' };
-  const recommendations = starterAppsForMarketplace(apps, ['syncthing', 'freshrss'], new Map(), doctor, storage);
-
-  assert.equal(recommendations[0].app.id, 'freshrss');
-  assert.equal(recommendations[0].readiness, 'ready');
-  assert.equal(recommendations[1].app.id, 'syncthing');
-  assert.equal(recommendations[1].readiness, 'review');
-  assert.match(recommendations[1].notes.join(' '), /Storage is tight/);
-});
-
-test('starterAppsForMarketplace preserves an explicit empty onboarding selection', () => {
-  const apps = [
-    app({ id: 'homepage', name: 'Homepage', category: 'Utilities' }),
-    app({ id: 'freshrss', name: 'FreshRSS', category: 'Productivity' }),
-    app({ id: 'syncthing', name: 'Syncthing', category: 'Productivity' }),
-    app({ id: 'vaultwarden', name: 'Vaultwarden', category: 'Security' }),
-    app({ id: 'grafana', name: 'Grafana', category: 'Monitoring' }),
-  ];
-
-  const recommendations = starterAppsForMarketplace(apps, [], new Map(), null, null);
-
-  assert.deepEqual(recommendations, []);
-});
-
-test('starterAppsForMarketplace does not turn a non-starter app into an onboarding recommendation', () => {
-  const apps = [
-    app({ id: 'homepage', name: 'Homepage', category: 'Utilities' }),
-    app({ id: 'freshrss', name: 'FreshRSS', category: 'Productivity' }),
-    app({ id: 'syncthing', name: 'Syncthing', category: 'Productivity' }),
-    app({ id: 'vaultwarden', name: 'Vaultwarden', category: 'Security' }),
-  ];
-
-  const recommendations = starterAppsForMarketplace(apps, ['vaultwarden'], new Map(), null, null);
-
-  assert.deepEqual(recommendations, []);
-});
-
-test('shouldShowStartHereSection hides dismissed or fully installed starter recommendations', () => {
-  const recommendations = [
-    { app: app({ id: 'vaultwarden' }), installed: true },
-    { app: app({ id: 'jellyfin' }), installed: false },
-  ];
-
-  assert.equal(START_HERE_DISMISSAL_KEY, 'autark-os:discover:start-here-dismissed:v1');
-  assert.equal(shouldShowStartHereSection(recommendations, false), true);
-  assert.equal(shouldShowStartHereSection(recommendations, true), false);
-  assert.equal(shouldShowStartHereSection(recommendations.map((recommendation) => ({ ...recommendation, installed: true })), false), false);
-});
-
 test('expanded catalog keeps onboarding and the starter filter limited to three apps', () => {
   assert.equal(betaScope.apps.length, 35);
   assert.deepEqual(betaStarterAppIds, ['freshrss', 'homepage', 'syncthing']);
@@ -223,4 +158,16 @@ test('starterCatalogForDiscover keeps the basic catalog focused on selected star
   ];
 
   assert.deepEqual(starterCatalogForDiscover(apps).map((item) => item.id), betaStarterAppIds);
+});
+
+test('activity searches can span fields, tolerate plurals and still require every word', () => {
+  const apps = [
+    app({ id: 'syncthing', name: 'Syncthing', shortValue: 'Private file sync' }),
+    app({ id: 'freshrss', name: 'FreshRSS', shortValue: 'Follow the news', usage: { headline: 'Read your own feeds' } }),
+  ];
+  const search = searchQuery => marketplaceVisibleApps({ apps, searchQuery }).map(item => item.id);
+  assert.deepEqual(search('SYNC files'), ['syncthing']);
+  assert.deepEqual(search('read   news'), ['freshrss']);
+  assert.deepEqual(search('FreshRSS'), ['freshrss']);
+  assert.deepEqual(search('sync news'), []);
 });

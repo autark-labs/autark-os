@@ -1,5 +1,3 @@
-import { isManagedApplication } from '@/repositories/applicationStateRepository.logic';
-import betaScope from '@beta-scope';
 import { BackupReviewDialog } from '@/components/autark-os/BackupReviewDialog';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -28,7 +26,6 @@ import {
   useDiscoverBackupMutation,
   useDiscoverInstallMutation,
   useDiscoverInstallPreviewQuery,
-  useDiscoverReadinessQuery,
 } from '@/repositories/discoverRepository';
 import { terminalJob } from '@/repositories/jobRepository';
 import type { DiscoverAppView } from '@/types/discover';
@@ -36,12 +33,10 @@ import type { AutarkOsJob } from '@/types/jobs';
 import type { MarketplaceApp } from '@/types/marketplace';
 import { categories, type MarketplaceStatusFilter } from './extensions/MarketplacePage.constants';
 import {
-  START_HERE_DISMISSAL_KEY,
   defaultDiscoverAppId,
+  downloadSources,
   marketplaceVisibleAppViews,
   starterCatalogForDiscover,
-  shouldShowStartHereSection,
-  starterAppsForMarketplace,
 } from './extensions/MarketplacePage.logic';
 import { MarketplaceAppDetail } from './MarketplaceAppDetail';
 import { hasCustomizations, MarketplaceAppSettingsDialog } from './MarketplaceAppSettingsDialog';
@@ -54,13 +49,6 @@ import {
   marketplaceSearchWithoutDetail,
 } from './extensions/MarketplacePage.detailRoute';
 import { useDiscoverJobTracking } from './useDiscoverJobTracking';
-
-type StarterRecommendation = {
-  app: MarketplaceApp;
-  installed: boolean;
-  notes: string[];
-  readiness: 'ready' | 'blocked' | 'review';
-};
 
 function DiscoverLoadingState() {
   return (
@@ -78,6 +66,7 @@ function MarketplacePage() {
   const applicationState = useApplicationStateRepository();
   const wideRailLayout = useDiscoverRailLayout();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [source, setSource] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedAppId, setSelectedAppId] = useState(defaultDiscoverAppId);
   const [sortBy, setSortBy] = useState('Recommended');
@@ -89,7 +78,6 @@ function MarketplacePage() {
   const [settingsAppId, setSettingsAppId] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [secondCopyId, setSecondCopyId] = useState<string | null>(null);
-  const [startHereDismissed, setStartHereDismissed] = useState(() => readStartHereDismissed());
   const detailTriggerRef = useRef<HTMLElement | null>(null);
   const catalogScrollPositionRef = useRef(0);
   const previousDetailAppIdRef = useRef<string | null>(null);
@@ -97,16 +85,11 @@ function MarketplacePage() {
   const explicitDetailAppId = marketplaceDetailId(searchParams);
   const detailAppId = explicitDetailAppId ?? recoveryAppId;
   const appsQuery = useDiscoverAppsQuery(applicationState);
-  const showStarterGuidance = catalogScope === 'starter' && !searchQuery.trim() && statusFilter === 'all';
-  const { doctor, storage, onboarding, refetch: refetchReadiness } = useDiscoverReadinessQuery(showStarterGuidance);
   const installMutation = useDiscoverInstallMutation();
   const backupMutation = useDiscoverBackupMutation();
   const { refetch: refetchApps } = appsQuery;
   const apps = useMemo<DiscoverAppView[]>(() => appsQuery.data ?? [], [appsQuery.data]);
   const lastRefreshAt = appsQuery.dataUpdatedAt > 0 ? new Date(appsQuery.dataUpdatedAt) : null;
-  const installedById = useMemo(() => new Map(apps
-    .filter((view) => isManagedApplication(view.application))
-    .map((view) => [view.application.id, view.application])), [apps]);
   const starterCatalogApps = useMemo(() => {
     const starterIds = new Set(starterCatalogForDiscover(apps.map((view) => view.app)).map((app: MarketplaceApp) => app.id));
     return apps.filter((view) => starterIds.has(view.application.id));
@@ -117,13 +100,23 @@ function MarketplacePage() {
     }
     return catalogScope === 'tested' ? apps.filter(view => view.app.review?.startupCheck) : starterCatalogApps;
   }, [apps, catalogScope, starterCatalogApps]);
+  const sources = useMemo(() => {
+    const projects = new Set(catalogApps.map(view => view.app.source).filter(Boolean));
+    const downloads = new Set(catalogApps.flatMap(view => downloadSources(view.app)));
+    return [
+      ...(projects.size > 1 ? [...projects].sort() : []),
+      ...(downloads.size > 1 ? [...downloads].sort().map(name => 'Download · ' + name) : []),
+    ];
+  }, [catalogApps]);
+  const selectedSource = sources.includes(source) ? source : '';
   const visibleApps = useMemo(() => marketplaceVisibleAppViews({
-    views: catalogApps,
+    views: selectedSource ? catalogApps.filter(({ app }) => app.source === selectedSource
+      || downloadSources(app).some(name => 'Download · ' + name === selectedSource)) : catalogApps,
     searchQuery,
     selectedCategory,
     sortBy,
     statusFilter,
-  }) as DiscoverAppView[], [catalogApps, searchQuery, selectedCategory, sortBy, statusFilter]);
+  }) as DiscoverAppView[], [catalogApps, selectedSource, searchQuery, selectedCategory, sortBy, statusFilter]);
   const detailView = useMemo(() => detailAppId ? apps.find((view) => view.application.id === detailAppId) ?? null : null, [apps, detailAppId]);
   const selectedView = useMemo(() => detailView ?? visibleApps.find((view) => view.application.id === selectedAppId) ?? visibleApps[0], [detailView, selectedAppId, visibleApps]);
   const selectedApp = selectedView?.app;
@@ -142,7 +135,7 @@ function MarketplacePage() {
     : appsQuery.error ? apiErrorMessage(appsQuery.error) : '';
 
   function refreshDiscover() {
-    return Promise.all([applicationState.refresh(), refetchApps(), refetchReadiness()]);
+    return Promise.all([applicationState.refresh(), refetchApps()]);
   }
 
   const {
@@ -167,6 +160,7 @@ function MarketplacePage() {
   useEffect(() => {
     if (recoveryAppId && apps.some((view) => view.application.id === recoveryAppId)) {
       setSearchQuery('');
+      setSource('');
       setSelectedCategory('All');
       setSelectedAppId(recoveryAppId);
     }
@@ -259,18 +253,6 @@ function MarketplacePage() {
     : selectedAppInstallLocked && activeInstallAppId
       ? `${apps.find(view => view.application.id === activeInstallAppId)?.application.name || activeInstallAppId} is installing. Finish that install before starting another app.`
       : '';
-  const starterRecommendations = useMemo(
-    () => showStarterGuidance && apps.length ? starterAppsForMarketplace(apps.map((view) => view.app), onboarding?.recommendedApps ?? [], installedById, doctor ?? null, storage ?? null) as StarterRecommendation[] : [],
-    [apps, doctor, installedById, onboarding?.recommendedApps, showStarterGuidance, storage],
-  );
-  const showStartHere = shouldShowStartHereSection(starterRecommendations, startHereDismissed);
-  const starterRecommendation = useMemo(
-    () => starterRecommendations.find((recommendation) => !recommendation.installed) ?? null,
-    [starterRecommendations],
-  );
-  const starterGuidanceVisible = Boolean(showStartHere && starterRecommendation);
-  const canRestoreStarterGuidance = Boolean(startHereDismissed && starterRecommendation);
-
   function openAppDetails(appId: string) {
     detailTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     catalogScrollPositionRef.current = window.scrollY;
@@ -303,16 +285,6 @@ function MarketplacePage() {
     setSetupDraft({ appId: selectedApp.id, answers: nextAnswers });
   }
 
-  function dismissStartHere() {
-    setStartHereDismissed(true);
-    window.localStorage.setItem(START_HERE_DISMISSAL_KEY, 'true');
-  }
-
-  function restoreStartHere() {
-    setStartHereDismissed(false);
-    window.localStorage.removeItem(START_HERE_DISMISSAL_KEY);
-  }
-
   if (!appsQuery.data) {
     return (
       discoverError || applicationState.freshness.phase === 'unavailable' ? (
@@ -339,7 +311,7 @@ function MarketplacePage() {
     hasAppSettings: selectedAppHasSettings,
   };
   const controls = installProps && (standardInstall || selectedAppInstalling)
-    ? <InstallControls {...installProps} /> : null;
+    ? <InstallControls {...installProps} app={selectedView.app} /> : null;
 
   return (
     <PageShell
@@ -365,7 +337,10 @@ function MarketplacePage() {
         <section className="relative grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-2xl border border-sky-300/20 bg-slate-900 shadow-lg shadow-slate-950/20 xl:grid-cols-[12rem_minmax(0,1fr)_19rem] xl:grid-rows-1">
         <MarketplaceBrowseSidebar
           catalogScope={catalogScope}
-          onCatalogScopeChange={setCatalogScope}
+          onCatalogScopeChange={scope => { setCatalogScope(scope); setSource(''); }}
+          sources={sources}
+          source={selectedSource}
+          onSourceChange={setSource}
           category={selectedCategory}
           onCategoryChange={setSelectedCategory}
         />
@@ -382,15 +357,8 @@ function MarketplacePage() {
           <MarketplaceAppList
             apps={visibleApps}
             installingAppId={activeInstallAppId}
-            onRestoreStarterGuidance={canRestoreStarterGuidance ? restoreStartHere : undefined}
             onSelect={selectApp}
             selectedAppId={selectedView?.application.id ?? ''}
-            starterGuidance={starterGuidanceVisible && starterRecommendation ? {
-              appName: starterRecommendation.app.name,
-              detail: betaScope.apps.find((app) => app.id === starterRecommendation.app.id)?.detail ?? starterRecommendation.app.description,
-              onDismiss: dismissStartHere,
-              onReview: () => openAppDetails(starterRecommendation.app.id),
-            } : null}
           />
         </section>
 
@@ -535,7 +503,10 @@ function BrowseFilter({ label, value, options, onChange }: {
   );
 }
 
-function MarketplaceBrowseSidebar({ catalogScope, onCatalogScopeChange, category, onCategoryChange }: {
+function MarketplaceBrowseSidebar({ catalogScope, onCatalogScopeChange, category, onCategoryChange, sources, source, onSourceChange }: {
+  sources: string[];
+  source: string;
+  onSourceChange: (source: string) => void;
   catalogScope: string;
   onCatalogScopeChange: (scope: string) => void;
   category: string;
@@ -545,18 +516,13 @@ function MarketplaceBrowseSidebar({ catalogScope, onCatalogScopeChange, category
     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Browse</p>
     <BrowseFilter label="Catalog" value={catalogScope} onChange={onCatalogScopeChange} options={catalogOptions} />
     <BrowseFilter label="Category" value={category} onChange={onCategoryChange} options={categoryOptions} />
+    {sources.length > 1 && <BrowseFilter label="Source" value={source || 'all'} onChange={value => onSourceChange(value === 'all' ? '' : value)}
+      options={[{ value: 'all', label: 'All sources' }, ...sources.map(value => ({ value, label: value }))]} />}
     {catalogScope === 'all' && <p className="text-xs text-muted-foreground">Includes advanced and experimental apps. Review each app’s support notes before installing.</p>}
   </aside>;
 }
 
 export default MarketplacePage;
-
-function readStartHereDismissed() {
-  if (typeof window === 'undefined') {
-    return false;
-  }
-  return window.localStorage.getItem(START_HERE_DISMISSAL_KEY) === 'true';
-}
 
 function appNameForJob(job: AutarkOsJob, apps: DiscoverAppView[]) {
   return apps.find((view) => view.application.id === job.subjectId)?.application.name || job.subjectId || 'this app';
