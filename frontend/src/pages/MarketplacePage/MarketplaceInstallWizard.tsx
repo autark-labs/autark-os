@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Cloud, Info, LockKeyhole, PackageOpen, Settings2, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Archive, Check, Cloud, Download, HardDrive, Info, Loader2, Wifi, LockKeyhole, PackageOpen, Settings2, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { DisabledAction } from '@/components/autark-os/DisabledAction';
 import { ProjectDarkControlButton, ProjectPrimaryButton } from '@/components/primitives/ProjectButtons';
 import {
@@ -14,7 +14,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import type { DiscoverInstallPreview, DiscoverSetupSchema } from '@/types/discover';
 import type { MarketplaceApp } from '@/types/marketplace';
 import { InstallCaution } from './MarketplaceAppInformation';
-import { appSpecificSetupInputs } from './MarketplaceAppSettingsDialog';
+import { customizableInputs } from './MarketplaceAppSettingsDialog';
 
 type InstallWizardProps = {
   app: MarketplaceApp;
@@ -34,6 +34,57 @@ type InstallWizardProps = {
 };
 
 const sectionIcons: Record<string, LucideIcon> = { create: PackageOpen, connect: LockKeyhole, protect: Cloud, check: Check, afterInstall: Info };
+
+type InstallControlsProps = Omit<InstallWizardProps, 'app' | 'open' | 'onOpenChange'>;
+
+export function InstallControls({ installLocked, installStatusMessage, installing, installPreview, previewError,
+  onRequestPlan, onInstall, onOpenSettings, setupAnswers, setupSchema, hasAppSettings }: InstallControlsProps) {
+  const ready = Boolean(installPreview?.valid && installPreview.planId);
+  const blocked = installLocked || installing || !ready;
+  const reason = installing ? 'Installation is in progress.' : installStatusMessage || previewError
+    || installPreview?.blockingIssues.map(issue => issue.message).join(' ')
+    || (installPreview ? 'Check your installation settings.' : 'Checking installation…');
+  const option = (id: string) => setupSchema.inputs.find(input => input.id === id)?.options
+    .find(choice => choice.value === setupAnswers[id]);
+  const access = option('accessMode');
+  const backup = option('backupPolicy');
+  const label = installing ? 'Installing...' : installLocked ? 'Install blocked' : 'Install';
+
+  return (
+    <section aria-label="Installation settings" className="grid min-w-0 gap-2">
+      {blocked && !installing && <div role="status" className="text-sm text-muted-foreground">{reason}</div>}
+      {installPreview?.warnings.map(warning => (
+        <p className="text-xs leading-5 text-app-status-warning-text" key={warning.message}>{warning.message}</p>
+      ))}
+      {previewError && <ProjectDarkControlButton onClick={onRequestPlan} type="button">Retry plan</ProjectDarkControlButton>}
+      <DisabledAction disabled={blocked} reason={reason}>
+        <ProjectPrimaryButton className="w-full" disabled={blocked} onClick={() => void onInstall()} type="button">
+          {installing ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+          {label}
+        </ProjectPrimaryButton>
+      </DisabledAction>
+      {installing && <p role="status" className="text-xs text-muted-foreground">Keep browsing. Follow progress in Activity.</p>}
+      {hasAppSettings && !installing && <ProjectDarkControlButton onClick={onOpenSettings} type="button">
+        <Settings2 className="size-4" /> Customize
+      </ProjectDarkControlButton>}
+      {!installing && <div className="grid gap-2 rounded-xl border border-border bg-muted/30 p-3 text-xs text-muted-foreground">
+        <h4 className="font-semibold text-foreground">Installation settings</h4>
+        {access && <p className="flex items-center gap-2"><Wifi className="size-4 shrink-0 text-app-accent" />{access.label}</p>}
+        <p className="flex items-center gap-2"><HardDrive className="size-4 shrink-0 text-app-accent" />Managed storage</p>
+        {backup && <p className="flex items-center gap-2"><Archive className="size-4 shrink-0 text-app-accent" />{backup.label}</p>}
+        {access && <p>{access.description} No public link.</p>}
+        {backup && backup.value !== 'disabled' && <p>{installPreview?.sections.find(section => section.id === 'protect')?.items[0]?.description}</p>}
+        {ready && installPreview && <details>
+          <summary className="cursor-pointer font-medium text-foreground">What will change</summary>
+          {installPreview.sections.map(section => <div className="mt-2" key={section.id}>
+            <strong>{section.title}</strong>
+            {section.items.map(item => <p key={item.label}>{item.label} {item.description}</p>)}
+          </div>)}
+        </details>}
+      </div>}
+    </section>
+  );
+}
 
 export function InstallWizard({ app, hasAppSettings, installLocked, installPreview, previewError, onRequestPlan, installStatusMessage, installing, onInstall, onOpenChange: setOpen, onOpenSettings, open, setupAnswers, setupSchema }: InstallWizardProps) {
   const [confirmed, setConfirmed] = useState(false);
@@ -57,18 +108,13 @@ export function InstallWizard({ app, hasAppSettings, installLocked, installPrevi
     if (await onInstall()) setOpen(false);
   }
 
-  function openSettings() {
-    setOpen(false);
-    onOpenSettings();
-  }
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-h-[88vh] overflow-y-auto border-sky-300/25 bg-app-overlay-panel text-slate-50 shadow-2xl shadow-slate-950/40 sm:max-w-xl">
         <DialogHeader className="pr-8">
           <p className="text-xs font-semibold uppercase tracking-wide text-cyan-100/65">Install plan</p>
           <DialogTitle className="text-2xl text-slate-50">Install {app.name}</DialogTitle>
-          <DialogDescription className="text-sm leading-6 text-sky-100/70">Autark-OS checks the plan before it creates anything. Review the important parts without reading a Docker file.</DialogDescription>
+          <DialogDescription className="text-sm leading-6 text-sky-100/70">Review how Autark-OS will set up this second copy. The existing service stays separate.</DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-2">
@@ -87,13 +133,13 @@ export function InstallWizard({ app, hasAppSettings, installLocked, installPrevi
           ))}
         </div>
 
-        <InstallConfigurationCallout answers={setupAnswers} hasAppSettings={hasAppSettings} onOpenSettings={openSettings} schema={setupSchema} />
+        <InstallConfigurationCallout answers={setupAnswers} hasAppSettings={hasAppSettings} onOpenSettings={onOpenSettings} schema={setupSchema} />
 
         {installPreview?.warnings.length ? <InstallWarnings warnings={installPreview.warnings} /> : null}
 
         <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-sky-300/15 bg-slate-950/25 p-3 text-xs leading-5 text-sky-100/70">
           <Checkbox aria-label="Confirm install plan" checked={confirmed} disabled={!planReady || installing || installLocked} className="mt-0.5 border-sky-300/35 data-checked:border-cyan-300 data-checked:bg-cyan-300 data-checked:text-slate-950" onCheckedChange={(checked) => setConfirmed(checked === true)} />
-          <span>I understand Autark-OS will create and manage this app.</span>
+          <span>I understand Autark-OS will create and manage a second copy.</span>
         </label>
 
         <DialogFooter className="gap-2 border-sky-300/15 bg-slate-950/25">
@@ -113,14 +159,14 @@ export function InstallWizard({ app, hasAppSettings, installLocked, installPrevi
 }
 
 function InstallConfigurationCallout({ answers, hasAppSettings, onOpenSettings, schema }: { answers: Record<string, unknown>; hasAppSettings: boolean; onOpenSettings: () => void; schema: DiscoverSetupSchema }) {
-  const settings = appSpecificSetupInputs(schema, answers);
+  const settings = customizableInputs(schema, answers);
 
   return (
     <section className={hasAppSettings ? 'flex items-center justify-between gap-3 rounded-xl border border-violet-300/25 bg-violet-400/10 p-3' : 'rounded-xl border border-sky-300/15 bg-slate-950/25 p-3 text-xs leading-5 text-sky-100/65'}>
       {hasAppSettings ? <>
         <div>
-          <p className="text-xs font-semibold text-violet-100">{settings.length === 1 ? 'One setup choice needs your input' : `${settings.length} setup choices need your input`}</p>
-          <p className="mt-0.5 text-xs leading-5 text-violet-100/70">Everything else uses safe defaults.</p>
+          <p className="text-xs font-semibold text-violet-100">{settings.length} settings available</p>
+          <p className="mt-0.5 text-xs leading-5 text-violet-100/70">Customize access, backups or app preferences.</p>
         </div>
         <ProjectDarkControlButton className="shrink-0 border-violet-300/25 bg-slate-950/25 text-violet-100 hover:border-violet-200/60 hover:text-white" onClick={onOpenSettings} size="sm" type="button">
           <Settings2 className="size-3.5" />

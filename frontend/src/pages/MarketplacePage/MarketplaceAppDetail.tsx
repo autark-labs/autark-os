@@ -1,8 +1,8 @@
 import { AppBrowserLink } from '@/components/autark-os/AppBrowserLink';
 import { applicationOpenUrl } from '@/repositories/applicationStateRepository.logic';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Archive, CheckCircle2, Clock3, Loader2, Settings2, TriangleAlert } from 'lucide-react';
+import { Archive, CheckCircle2, Clock3, Loader2, TriangleAlert } from 'lucide-react';
 import { MetadataBadge } from '@/components/autark-os/MetadataBadge';
 import { StatusBadge } from '@/components/autark-os/StatusBadge';
 import { Button } from '@/components/ui/button';
@@ -32,15 +32,13 @@ type AppDetailProps = {
   installStatusMessage: string;
   installing: boolean;
   installedApp: ApplicationView | null;
-  hasAppSettings: boolean;
+  installControls: ReactNode;
   onBack: () => void;
   onCreateBackup: (appId: string) => Promise<void>;
   onInstallSecondCopy: () => void;
-  onOpenSettings: () => void;
-  onReviewInstall: () => void;
 };
 
-export function MarketplaceAppDetail({ app, appView, backupJob, hasAppSettings, installJob, installedApp, installLocked, installStatusMessage, installing, onBack, onCreateBackup, onInstallSecondCopy, onOpenSettings, onReviewInstall }: AppDetailProps) {
+export function MarketplaceAppDetail({ app, appView, backupJob, installControls, installJob, installedApp, installLocked, installStatusMessage, installing, onBack, onCreateBackup, onInstallSecondCopy }: AppDetailProps) {
   const [duplicateWarningOpen, setDuplicateWarningOpen] = useState(false);
   const isInstalled = Boolean(installedApp);
   const application = appView.application;
@@ -73,7 +71,7 @@ export function MarketplaceAppDetail({ app, appView, backupJob, hasAppSettings, 
           </div>
         </div>
 
-        <div className={cn('grid gap-2', hasAppSettings && 'sm:grid-cols-[minmax(0,1fr)_auto]')}>
+        <div className="grid gap-2">
           {isInstalled ? (
             manageInstalledAppHref && <ProjectPrimaryButton asChild>
               <Link to={manageInstalledAppHref}>
@@ -99,19 +97,10 @@ export function MarketplaceAppDetail({ app, appView, backupJob, hasAppSettings, 
                 </DisabledAction>
               )}
             </div>
-          ) : (
-            <DisabledAction disabled={installDisabled} reason={installDisabledReason}>
-              <ProjectPrimaryButton className="w-full" disabled={installDisabled} onClick={onReviewInstall} type="button">
-                {installing ? <Loader2 className="size-4 animate-spin" /> : null}
-                {installing ? 'Installing...' : installLocked ? 'Install blocked' : 'Review install'}
-              </ProjectPrimaryButton>
+          ) : installControls ?? (
+            <DisabledAction disabled reason={installDisabledReason}>
+              <ProjectPrimaryButton className="w-full" disabled type="button">Install blocked</ProjectPrimaryButton>
             </DisabledAction>
-          )}
-          {hasAppSettings && (
-            <ProjectDarkControlButton onClick={onOpenSettings} type="button">
-              <Settings2 className="size-4" />
-              App settings
-            </ProjectDarkControlButton>
           )}
         </div>
       </div>
@@ -124,7 +113,7 @@ export function MarketplaceAppDetail({ app, appView, backupJob, hasAppSettings, 
         </TabsList>
 
         <TabsContent className="mt-4 grid gap-3" value="overview">
-          {installLocked && <InstallBlockedNotice message={installStatusMessage} />}
+          {installLocked && !installControls && <InstallBlockedNotice message={installStatusMessage} />}
           {needsExistingServiceReview && <ExistingServiceNotice appView={appView} reviewHref={reviewExistingHref} />}
           {isInstalled && <InstalledAppNotice app={installedApp} manageHref={manageInstalledAppHref} />}
           {(installJob || backupJob || installing) && <InlineInstallStatus app={app} backupJob={backupJob} installedApp={installedApp} installing={installing} job={installJob} onCreateBackup={onCreateBackup} />}
@@ -197,7 +186,7 @@ function InstallReadinessSummary({ app }: { app: MarketplaceApp }) {
       <div className="flex items-start justify-between gap-3">
         <div>
           <h4 className="font-semibold text-slate-50">Installation overview</h4>
-          <p className="mt-1 text-sm leading-5 text-slate-300">Review the final plan before Autark-OS changes this server.</p>
+          <p className="mt-1 text-sm leading-5 text-slate-300">Autark-OS checks your choices before installation.</p>
         </div>
       </div>
       <dl className="mt-4 grid gap-2 text-sm">

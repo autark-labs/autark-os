@@ -19,6 +19,19 @@ import com.autarkos.system.BetaScope;
 
 class DiscoverControllerTests {
     @Test
+    void stalePlanReturnsAnActionableConflict() throws Exception {
+        var service = mock(DiscoverService.class);
+        when(service.install("homepage", null)).thenThrow(new InstallRevision.PlanChangedException());
+        var mvc = MockMvcBuilders.standaloneSetup(new DiscoverController(service))
+                .setControllerAdvice(new MarketplaceExceptionHandler(mock(ActivityLogService.class))).build();
+
+        mvc.perform(post("/api/discover/apps/homepage/install"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("install_plan_changed"))
+                .andExpect(jsonPath("$.message").value("Installation choices or storage changed. Review your settings and choose Install again."));
+    }
+
+    @Test
     void excludedAppCannotStartSetupPreviewOrInstallationThroughDirectApi() throws Exception {
         var service = mock(DiscoverService.class);
         var mvc = MockMvcBuilders.standaloneSetup(new DiscoverController(service))

@@ -53,7 +53,7 @@ test('Discover keeps details anchored to the persistent rail and reserves the sh
   assert.match(rail, /data-discover-details-toggle/);
   assert.match(rail, /border-transparent shadow-none/);
   assert.match(rail, /transition-transform duration-300/);
-  assert.match(rail, /onReviewInstall/);
+  assert.match(rail, /installControls/);
   assert.doesNotMatch(rail, /onReviewDetails/);
   assert.match(rail, /marketplacePrimaryRoute\(appView\)/);
   assert.match(rail, /<DisabledAction/);
@@ -61,7 +61,8 @@ test('Discover keeps details anchored to the persistent rail and reserves the sh
   assert.match(jobTracking, /useAutarkOsJobsQuery/);
 });
 
-test('Discover install confirmation uses the approved plan review and requires explicit confirmation', () => {
+test('Discover still requires explicit confirmation for a second copy', () => {
+  assert.match(source('src/pages/MarketplacePage/MarketplacePage.tsx'), /selectedView && secondCopy &&/);
   const wizard = source('src/pages/MarketplacePage/MarketplaceInstallWizard.tsx');
 
   assert.match(wizard, /Install plan/);

@@ -1,5 +1,9 @@
-import { ArrowRight, Loader2, Settings2, Sparkles, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { ArrowRight, Settings2, X } from 'lucide-react';
+import { AppBrowserLink } from '@/components/autark-os/AppBrowserLink';
+import { JobProgress } from '@/components/autark-os/JobProgress';
+import type { AutarkOsJob } from '@/types/jobs';
+import { applicationOpenUrl } from '@/repositories/applicationStateRepository.logic';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { DisabledAction } from '@/components/autark-os/DisabledAction';
 import { StatusBadge } from '@/components/autark-os/StatusBadge';
@@ -15,17 +19,13 @@ import { DuplicateInstallWarningDialog } from './DuplicateInstallWarningDialog';
 type MarketplaceAppRailProps = {
   appView: DiscoverAppView;
   detailsOpen: boolean;
-  hasAppSettings: boolean;
-  installLocked: boolean;
-  installStatusMessage: string;
-  installing: boolean;
-  onConfigureSettings: () => void;
+  installControls: ReactNode;
+  installJob: AutarkOsJob | null;
   onDetailsOpenChange: (open: boolean) => void;
   onInstallSecondCopy: () => void;
-  onReviewInstall: () => void;
 };
 
-export function MarketplaceAppRail({ appView, detailsOpen, hasAppSettings, installLocked, installStatusMessage, installing, onConfigureSettings, onDetailsOpenChange, onInstallSecondCopy, onReviewInstall }: MarketplaceAppRailProps) {
+export function MarketplaceAppRail({ appView, detailsOpen, installControls, installJob, onDetailsOpenChange, onInstallSecondCopy }: MarketplaceAppRailProps) {
   const detailsPanelRef = useRef<HTMLElement | null>(null);
   const application = appView.application;
 
@@ -52,10 +52,10 @@ export function MarketplaceAppRail({ appView, detailsOpen, hasAppSettings, insta
         return;
       }
       // Keep the selected app mounted until its action's click handler runs.
-      if (target instanceof Element && target.closest('button, a')?.closest('[aria-label="Selected Discover app"]')) {
+      if (target instanceof Element && target.closest('button, a, details')?.closest('[aria-label="Selected Discover app"]')) {
         return;
       }
-      if (target instanceof Element && target.closest('[data-discover-details-toggle], [data-slot="dialog-content"], [data-slot="dialog-overlay"]')) {
+      if (target instanceof Element && target.closest('[data-slot="select-content"], [data-slot="dialog-content"], [data-slot="dialog-overlay"]')) {
         return;
       }
 
@@ -101,33 +101,17 @@ export function MarketplaceAppRail({ appView, detailsOpen, hasAppSettings, insta
 
             <p className="mt-3 line-clamp-2 text-sm leading-6 text-sky-100/70">{application.description}</p>
 
-            <RailPrimaryAction
-              appView={appView}
-              installLocked={installLocked}
-              installing={installing}
-              onReviewInstall={onReviewInstall}
-            />
+            {installControls ? <div className="mt-4">{installControls}</div> : <RailPrimaryAction appView={appView} />}
+            {installJob && <JobProgress compact className="mt-3" job={installJob} subjectLabel={application.name} />}
 
-            <div className={cn('mt-2 grid gap-2', hasAppSettings && 'grid-cols-2')}>
+            <div className="mt-2 grid gap-2">
               <ProjectDarkControlButton className="h-8 px-2 text-xs" data-discover-details-toggle onClick={() => onDetailsOpenChange(!detailsOpen)} type="button">
                 {detailsOpen ? <X className="size-3.5" /> : <Settings2 className="size-3.5" />}
                 {detailsOpen ? 'Close details' : 'App details'}
               </ProjectDarkControlButton>
-              {hasAppSettings ? (
-                <ProjectDarkControlButton className="h-8 px-2 text-xs" onClick={onConfigureSettings} type="button">
-                  <Settings2 className="size-3.5" />
-                  App settings
-                </ProjectDarkControlButton>
-              ) : null}
             </div>
 
             <MarketplaceAppDetailsCard app={appView.app} className="mt-3" compact />
-
-            {installLocked && (
-              <p className="mt-3 rounded-lg border border-app-status-warning-border bg-app-status-warning-surface px-3 py-2 text-xs leading-5 text-app-status-warning-text">
-                {installStatusMessage || 'Another app is installing. You can still review this app while it finishes.'}
-              </p>
-            )}
           </div>
         </section>
       </div>
@@ -218,41 +202,31 @@ function AppFactList({ items, title }: { items: string[]; title: string }) {
   );
 }
 
-function RailPrimaryAction({ appView, installLocked, installing, onReviewInstall }: { appView: DiscoverAppView; installLocked: boolean; installing: boolean; onReviewInstall: () => void }) {
-  const application = appView.application;
+function RailPrimaryAction({ appView }: { appView: DiscoverAppView }) {
+  const { application } = appView;
   const actionRoute = marketplacePrimaryRoute(appView);
-  const actionDisabled = application.primaryAction.disabled || installLocked || installing;
-  const actionReason = application.primaryAction.reason || (installing ? `${application.name} is already installing.` : installLocked ? 'Another app is installing right now.' : 'This app action is not available right now.');
-  const actionLabel = railActionLabel(appView, installing, installLocked);
-  const needsAttention = application.statusTone === 'warning' || application.statusTone === 'observed' || application.statusTone === 'danger';
+  const openUrl = application.relationship === 'managed' ? applicationOpenUrl(application) : null;
+  const actionLabel = application.primaryAction.id === 'manage' ? 'View in My Apps' : application.primaryAction.label;
+  const needsAttention = ['warning', 'observed', 'danger'].includes(application.statusTone);
   const ButtonComponent = needsAttention ? ProjectWarningButton : ProjectPrimaryButton;
 
   if (actionRoute && !application.primaryAction.disabled) {
+    const RouteButton = openUrl ? ProjectDarkControlButton : ButtonComponent;
     return (
-      <ButtonComponent asChild className="mt-4 w-full">
-        <Link to={actionRoute}>
-          {actionLabel}
-          <ArrowRight className="size-4" />
-        </Link>
-      </ButtonComponent>
+      <div className="mt-4 grid gap-2">
+        {openUrl && <ProjectPrimaryButton asChild>
+          <AppBrowserLink href={openUrl} rel="noreferrer" target="_blank">Open {application.name}</AppBrowserLink>
+        </ProjectPrimaryButton>}
+        <RouteButton asChild>
+          <Link to={actionRoute}>{actionLabel}<ArrowRight className="size-4" /></Link>
+        </RouteButton>
+      </div>
     );
   }
 
   return (
-    <DisabledAction className="mt-4 w-full" disabled={actionDisabled} reason={actionReason}>
-      <ButtonComponent className="w-full" disabled={actionDisabled} onClick={onReviewInstall} type="button">
-        {installing ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
-        {actionLabel}
-        {!installing && <ArrowRight className="size-4" />}
-      </ButtonComponent>
+    <DisabledAction className="mt-4 w-full" disabled reason={application.primaryAction.reason || 'This app action is unavailable.'}>
+      <ButtonComponent className="w-full" disabled type="button">{actionLabel}</ButtonComponent>
     </DisabledAction>
   );
-}
-
-function railActionLabel(appView: DiscoverAppView, installing: boolean, installLocked: boolean) {
-  if (installing) return 'Installing...';
-  if (installLocked) return 'Install blocked';
-  if (appView.application.primaryAction.id === 'review_setup') return 'Review install';
-  if (appView.application.primaryAction.id === 'manage') return 'View in My Apps';
-  return appView.application.primaryAction.label;
 }

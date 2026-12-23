@@ -105,3 +105,55 @@ for (const width of [1440, 1024, 390]) {
     await expectNoHorizontalOverflow(page);
   });
 }
+
+for (const width of [390, 1440]) {
+  test(`${width}px Install uses the checked access and backup choices in one click`, async ({ page }) => {
+    await installMockApi(page, 'idle');
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/home');
+    const apps: DiscoverAppView[] = await page.evaluate(async () => (await fetch('/api/discover/apps')).json());
+    const view = apps.find(item => item.application.id === 'immich')!;
+    view.application.relationship = 'available';
+    view.application.primaryAction = { id: 'review_setup', label: 'Review setup', kind: 'route', href: '/discover?app=immich', method: null, disabled: false, reason: '' };
+    function choice(id: string, label: string, values: string[][]) {
+      return {
+        id, label, type: 'choice', tier: 'recommended', required: true, defaultValue: values[0][0], help: '', showWhen: {},
+        options: values.map(([value, name], index) => ({ value, label: name, description: '', recommended: !index, advanced: false })),
+      };
+    }
+    view.setupSchema.inputs = [
+      choice('accessMode', 'Access', [['private_lan', 'Private + home network'], ['local_only', 'This server only']]),
+      choice('backupPolicy', 'Backups', [['enabled_first_checkpoint', 'Include in routine backups and recommend a first restore point'], ['disabled', 'Exclude from routine backups']]),
+    ];
+    await mockCatalogInventory(page, apps);
+    await page.route('**/api/discover/apps', route => route.fulfill({ json: apps }));
+    await page.route('**/api/discover/apps/immich/install-preview', route => {
+      const { accessMode, backupPolicy } = route.request().postDataJSON().answers;
+      const warnings = backupPolicy === 'disabled' ? [{ fieldId: 'backupPolicy', severity: 'warning', message: 'Manual backups remain available.' }] : [];
+      return route.fulfill({ json: { valid: true, planId: accessMode + '-' + backupPolicy, sections: [], blockingIssues: [], warnings } });
+    });
+    const installs: unknown[] = [];
+    await page.route('**/api/discover/apps/immich/install', route => {
+      installs.push(route.request().postDataJSON());
+      return route.fulfill({ json: { jobId: 'one-click', type: 'install_app', subjectId: 'immich', status: 'running', steps: [], createdAt: '2025-01-15T12:00:00Z', updatedAt: '2025-01-15T12:00:00Z' } });
+    });
+    await page.goto('/discover?detail=immich');
+    const controls = page.getByRole('region', { name: 'Installation settings' });
+    await expect(controls).toContainText('Private + home network');
+    await expect(controls).toContainText('Managed storage');
+    await controls.getByRole('button', { name: 'Customize' }).click();
+    const settings = page.getByRole('dialog', { name: 'Configure Immich' });
+    await settings.getByRole('combobox', { name: 'Access' }).click();
+    await page.getByRole('option', { name: 'This server only' }).click();
+    await settings.getByRole('combobox', { name: 'Backups' }).click();
+    await page.getByRole('option', { name: 'Exclude from routine backups' }).click();
+    await settings.getByRole('button', { name: 'Save settings' }).click();
+    await expect(controls).toContainText('This server only');
+    await expect(controls).toContainText('Manual backups remain available.');
+    await expectNoHorizontalOverflow(page);
+    expect(installs).toEqual([]);
+    await controls.getByRole('button', { name: 'Install', exact: true }).click();
+    await expect(controls).toContainText('Follow progress in Activity');
+    expect(installs).toEqual([{ planId: 'local_only-disabled', answers: { accessMode: 'local_only', backupPolicy: 'disabled' } }]);
+  });
+}

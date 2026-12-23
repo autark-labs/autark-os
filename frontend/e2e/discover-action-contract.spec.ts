@@ -12,7 +12,7 @@ async function discoverFixture(page: Page) {
 }
 
 for (const width of [1024, 1440]) {
-  test(`${width}px install requires a successful preview before confirmation`, async ({ page }, testInfo) => {
+  test(`${width}px install requires a successful preview before starting`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 960 });
     const apps = await discoverFixture(page);
     const app = apps.find(view => view.application.id === 'immich')!.application;
@@ -37,44 +37,39 @@ for (const width of [1024, 1440]) {
       return route.fulfill({ status: 409, json: { message: 'The host changed. Review installation again.' } });
     });
     await page.goto('/discover?detail=immich');
-    await page.getByRole('button', { name: 'Review install', exact: true }).click();
-    const wizard = page.getByRole('dialog', { name: 'Install Immich', exact: true });
-    await expect(wizard).toBeVisible();
+    const controls = page.getByRole('region', { name: 'Installation settings', exact: true });
+    await expect(controls).toBeVisible();
     await expect.poll(() => previewRequests).toBe(1);
-    await expect(wizard.getByRole('checkbox', { name: 'Confirm install plan' })).toBeDisabled();
-    await expect(wizard.getByRole('button', { name: 'Install app', exact: true })).toBeDisabled();
-    await expect(wizard).toContainText('Checking installation');
-    await expect(wizard).toContainText('Last qualification · None recorded');
-    await expect(wizard).not.toContainText('Backup protection will be enabled');
+    await expect(controls.getByRole('checkbox')).toHaveCount(0);
+    await expect(controls.getByRole('button', { name: 'Install', exact: true })).toBeDisabled();
+    await expect(controls).toContainText('Checking installation');
+    await expect(controls).not.toContainText('Backup protection will be enabled');
     expect(installs).toBe(0);
     releasePreview();
-    await expect(wizard.getByRole('button', { name: 'Retry plan', exact: true })).toBeVisible();
-    await expect(wizard).toContainText('Plan service unavailable');
-    await expect(wizard.getByRole('checkbox', { name: 'Confirm install plan' })).toBeDisabled();
+    await expect(controls.getByRole('button', { name: 'Retry plan', exact: true })).toBeVisible();
+    await expect(controls).toContainText('Plan service unavailable');
     offline = false;
-    await wizard.getByRole('button', { name: 'Retry plan', exact: true }).focus();
+    await controls.getByRole('button', { name: 'Retry plan', exact: true }).focus();
     await page.keyboard.press('Enter');
-    await expect(wizard).toContainText('Include this app in backups and recommend a first restore point.');
-    await expect(wizard).toContainText('Create a first restore point before making major changes.');
-    await wizard.screenshot({ path: testInfo.outputPath('verified-plan.png') });
-    await wizard.getByRole('checkbox', { name: 'Confirm install plan' }).check();
-    await wizard.getByRole('button', { name: 'Install app', exact: true }).click();
+    await controls.locator('summary').click();
+    await expect(controls).toContainText('Include this app in backups and recommend a first restore point.');
+    await expect(controls).toContainText('Create a first restore point before making major changes.');
+    await controls.screenshot({ path: testInfo.outputPath('verified-plan.png') });
+    await controls.getByRole('button', { name: 'Install', exact: true }).click();
     await expect.poll(() => installs).toBe(1);
-    await expect(wizard.getByRole('button', { name: 'Installing...', exact: true })).toBeDisabled();
+    await expect(controls.getByRole('button', { name: 'Installing...', exact: true })).toBeDisabled();
+    offline = true;
     releaseInstall();
     await expect(page.locator('[data-sonner-toast]')).toContainText('The host changed');
-    await expect(wizard).toBeVisible();
+    await expect(controls).toBeVisible();
     // A cached valid preview must not approve installation after a failed recheck.
-    offline = true;
-    await wizard.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await page.getByRole('button', { name: 'Review install', exact: true }).click();
-    await expect(wizard.getByRole('button', { name: 'Retry plan', exact: true })).toBeVisible();
-    await expect(wizard.getByRole('checkbox')).toBeDisabled();
-    await expect(wizard).not.toContainText('Create Immich as a managed');
+    await expect(controls.getByRole('button', { name: 'Retry plan', exact: true })).toBeVisible();
+    await expect(controls.getByRole('button', { name: 'Install', exact: true })).toBeDisabled();
+    await expect(controls).not.toContainText('Create Immich as a managed');
     expect(installs).toBe(1);
   });
 
-  test(`${width}px changed install choices require their own plan and confirmation`, async ({ page }) => {
+  test(`${width}px changed install choices require their own plan`, async ({ page }) => {
     await page.setViewportSize({ width, height: 960 });
     const apps = await discoverFixture(page);
     const view = apps.find(view => view.application.id === 'immich')!;
@@ -104,11 +99,9 @@ for (const width of [1024, 1440]) {
       return route.fulfill({ json: { jobId: 'chosen-install', type: 'install_app', subjectId: 'immich', status: 'running', steps: [], createdAt: '2025-01-15T12:00:00Z', updatedAt: '2025-01-15T12:00:00Z' } });
     });
     await page.goto('/discover?detail=immich');
-    await page.getByRole('button', { name: 'Review install', exact: true }).click();
-    const wizard = page.getByRole('dialog', { name: 'Install Immich', exact: true });
-    const confirmation = wizard.getByRole('checkbox', { name: 'Confirm install plan' });
-    await expect(wizard).toContainText('Create Original library');
-    await confirmation.check();
+    const controls = page.getByRole('region', { name: 'Installation settings', exact: true });
+    const install = controls.getByRole('button', { name: 'Install', exact: true });
+    await expect(controls).toContainText('Create Original library');
     let savedName = 'Original library';
     for (const name of ['', 'Slow library', 'Final library']) {
       await page.evaluate(() => {
@@ -119,37 +112,32 @@ for (const width of [1024, 1440]) {
           }
         }, true);
       });
-      await wizard.getByRole('button', { name: 'Review', exact: true }).click();
+      await controls.getByRole('button', { name: 'Customize', exact: true }).click();
       const settings = page.getByRole('dialog', { name: 'Configure Immich', exact: true });
       const input = settings.getByRole('textbox', { name: 'App name', exact: true });
       await expect(input).toHaveAttribute('data-value-on-focus', savedName);
       await input.fill(name);
       savedName = name;
       await settings.getByRole('button', { name: 'Save settings', exact: true }).click();
-      await page.getByRole('button', { name: 'Review install', exact: true }).click();
-      await expect(confirmation).not.toBeChecked();
       if (!name) {
-        await expect(wizard).toContainText('Enter an app name.');
-        await expect(confirmation).toBeDisabled();
+        await expect(controls).toContainText('Enter an app name.');
+        await expect(install).toBeDisabled();
       } else if (name === 'Slow library') {
         await expect.poll(() => slowRequests).toBeGreaterThan(0);
-        await expect(wizard).toContainText('Checking installation');
-    await expect(wizard).toContainText('Last qualification · None recorded');
-        await expect(confirmation).toBeDisabled();
+        await expect(controls).toContainText('Checking installation');
+        await expect(install).toBeDisabled();
       }
       expect(installs).toHaveLength(0);
     }
-    await expect(wizard).toContainText('Create Final library');
+    await expect(controls).toContainText('Create Final library');
     releaseSlow();
     await expect.poll(() => slowResponses).toBeGreaterThan(0);
-    await expect(wizard).not.toContainText('Create Slow library');
-    await expect(confirmation).not.toBeChecked();
-    await expect(wizard.getByRole('button', { name: 'Install app', exact: true })).toBeDisabled();
-    await confirmation.check();
-    await wizard.getByRole('button', { name: 'Install app', exact: true }).click();
+    await expect(controls).not.toContainText('Create Slow library');
+    await expect(install).toBeEnabled();
+    await controls.getByRole('button', { name: 'Install', exact: true }).click();
     await expect.poll(() => installs.length).toBe(1);
     expect(installs[0]).toMatchObject({ planId: 'Final library', answers: { displayName: 'Final library' } });
-    await expect(wizard).not.toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Install Immich' })).toHaveCount(0);
   });
 }
 
@@ -177,18 +165,15 @@ test('a late preview for another app cannot authorize the current selection', as
   await page.getByRole('combobox', { name: 'Catalog', exact: true }).click();
   await page.getByRole('option', { name: 'All apps', exact: true }).click();
   await page.getByRole('button', { name: 'Select Immich', exact: true }).click();
-  await page.getByRole('button', { name: 'Review install', exact: true }).click();
-  await page.getByRole('dialog', { name: 'Install Immich', exact: true }).getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('button', { name: 'Select Vaultwarden', exact: true }).click();
-  await page.getByRole('button', { name: 'Review install', exact: true }).click();
-  const wizard = page.getByRole('dialog', { name: 'Install Vaultwarden', exact: true });
+  const controls = page.getByRole('region', { name: 'Installation settings', exact: true });
   release.immich();
   await expect.poll(() => responses.includes('immich')).toBe(true);
-  await expect(wizard.getByRole('checkbox')).toBeDisabled();
-  await expect(wizard).not.toContainText('Verified immich');
+  await expect(controls.getByRole('button', { name: 'Install', exact: true })).toBeDisabled();
+  await expect(controls).not.toContainText('Verified immich');
   release.vaultwarden();
-  await expect(wizard).toContainText('Verified vaultwarden');
-  await expect(wizard.getByRole('checkbox')).not.toBeChecked();
+  await expect(controls).toContainText('Verified vaultwarden');
+  await expect(controls.getByRole('button', { name: 'Install', exact: true })).toBeEnabled();
   expect(installs).toBe(0);
 });
 
@@ -386,7 +371,7 @@ test('legacy reinstall URLs retain app navigation but cannot bypass install plan
   expect(installs).toBe(0);
 });
 
-test('a pending install request stays associated with its app when the wizard is closed', async ({ page }) => {
+test('a pending install request stays associated with its app when switching apps', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 960 });
   const apps = await discoverFixture(page);
   for (const view of apps) {
@@ -405,23 +390,19 @@ test('a pending install request stays associated with its app when the wizard is
   await page.getByRole('combobox', { name: 'Catalog', exact: true }).click();
   await page.getByRole('option', { name: 'All apps', exact: true }).click();
   await page.getByRole('button', { name: 'Select Immich', exact: true }).click();
-  await page.getByRole('button', { name: 'Review install', exact: true }).click();
-  const wizard = page.getByRole('dialog', { name: 'Install Immich', exact: true });
-  await expect(wizard.getByRole('checkbox')).toBeEnabled();
-  await wizard.getByRole('checkbox').check();
-  await wizard.getByRole('button', { name: 'Install app', exact: true }).click();
+  const controls = page.getByRole('region', { name: 'Installation settings', exact: true });
+  await controls.getByRole('button', { name: 'Install', exact: true }).click();
   await expect.poll(() => requests).toBe(1);
-  await wizard.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('button', { name: /^Select Vaultwarden/ }).click();
   const rail = page.getByLabel('Selected Discover app', { exact: true });
   await expect(rail.getByRole('button', { name: 'Install blocked', exact: true })).toBeDisabled();
   await expect(rail.getByRole('button', { name: 'Installing...', exact: true })).toHaveCount(0);
   release();
-  await expect(rail.getByRole('button', { name: 'Review install', exact: true })).toBeEnabled();
+  await expect(rail.getByRole('button', { name: 'Install', exact: true })).toBeEnabled();
   expect(requests).toBe(1);
 });
 
-test('an inventory refresh revokes an open install review even if the catalog still offers installation', async ({ page }) => {
+test('an inventory refresh revokes one-click installation even if the catalog still offers installation', async ({ page }) => {
   await page.clock.install();
   await page.setViewportSize({ width: 1440, height: 960 });
   const apps = await discoverFixture(page);
@@ -439,13 +420,11 @@ test('an inventory refresh revokes an open install review even if the catalog st
     return route.fulfill({ status: 409, json: {} });
   });
   await page.goto('/discover?detail=immich');
-  await page.getByRole('button', { name: 'Review install', exact: true }).click();
-  const wizard = page.getByRole('dialog', { name: 'Install Immich', exact: true });
-  await wizard.getByRole('checkbox').check();
-  await expect(wizard.getByRole('button', { name: 'Install app', exact: true })).toBeEnabled();
+  const controls = page.getByRole('region', { name: 'Installation settings', exact: true });
+  await expect(controls.getByRole('button', { name: 'Install', exact: true })).toBeEnabled();
   app.application = original;
   await page.clock.fastForward(11_000);
-  await expect(wizard).toBeHidden();
+  await expect(controls).toBeHidden();
   await expect(page.getByRole('link', { name: 'Recover app' }).first()).toBeVisible();
   expect(installs).toBe(0);
 });
@@ -479,4 +458,46 @@ test('recovery success never launches the old observed address', async ({ page }
   await refreshed;
   await expect(page).toHaveURL(/\/apps$/);
   await expect(dialog).toBeHidden();
+});
+
+test('a server missing the plan ID keeps Install locked until a new preview succeeds', async ({ page }) => {
+  const apps = await discoverFixture(page);
+  const view = apps.find(item => item.application.id === 'immich')!;
+  view.application.id = view.app.id = view.setupSchema.appId = 'homepage';
+  view.application.name = view.app.name = 'Homepage';
+  view.application.relationship = 'available';
+  view.application.primaryAction = { id: 'review_setup', label: 'Review install', kind: 'install', href: null, method: null, disabled: false, reason: '' };
+  await mockCatalogInventory(page, apps);
+  let updated = false;
+  await page.route('**/api/discover/apps/homepage/install-preview', route => route.fulfill({
+    json: { valid: true, blockingIssues: [], warnings: [], sections: [], ...(updated ? { planId: 'new-review' } : {}) },
+  }));
+  await page.goto('/discover?detail=homepage');
+  const controls = page.getByRole('region', { name: 'Installation settings', exact: true });
+  const install = controls.getByRole('button', { name: 'Install', exact: true });
+  await expect(install).toBeDisabled();
+  await expect(controls).toContainText('Update Autark-OS on this server', { timeout: 3000 });
+  updated = true;
+  await controls.getByRole('button', { name: 'Retry plan' }).click();
+  await expect(install).toBeEnabled();
+});
+
+test('a beta restriction never offers one-click installation or requests a plan', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  const apps = await discoverFixture(page);
+  const { application } = apps.find(item => item.application.id === 'immich')!;
+  application.relationship = 'available';
+  application.primaryAction = {
+    id: 'unavailable', label: 'Not available in beta', kind: 'disabled', href: null,
+    method: null, disabled: true, reason: 'Installation is unavailable in this beta.',
+  };
+  const requests: string[] = [];
+  await page.route('**/api/discover/apps/immich/install*', route => {
+    requests.push(route.request().url());
+    return route.abort();
+  });
+  await page.goto('/discover?detail=immich');
+  await expect(page.getByRole('button', { name: 'Not available in beta' })).toBeDisabled();
+  await expect(page.getByRole('region', { name: 'Installation settings' })).toHaveCount(0);
+  expect(requests).toEqual([]);
 });

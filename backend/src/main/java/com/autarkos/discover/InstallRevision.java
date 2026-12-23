@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.UUID;
 
 import com.autarkos.marketplace.install.AppRuntimeMetadataWriter;
+import com.autarkos.marketplace.install.InstallationException;
 import com.autarkos.marketplace.model.ApplicationManifest;
 import com.autarkos.marketplace.plan.InstallPlan;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -28,7 +29,7 @@ final class InstallRevision {
             while (Files.notExists(parent)) parent = parent.getParent();
             if (!parent.toRealPath().equals(parent) || !Files.isDirectory(parent) || !Files.isWritable(parent)
                     || Files.getFileStore(parent).getUsableSpace() == 0) {
-                throw new IllegalArgumentException("Check the app storage location and available space before installing.");
+                throw new InstallationException("Check the app storage location and available space before installing.");
             }
             Object identity = Files.readAttributes(parent, BasicFileAttributes.class).fileKey();
             Path marker = root.resolve(AppRuntimeMetadataWriter.METADATA_FILE);
@@ -40,7 +41,7 @@ final class InstallRevision {
             return digest(List.of(manifest, answers.values(), plan, parent.toString(), String.valueOf(identity), ownership))
                     + "." + UUID.randomUUID();
         } catch (IOException failure) {
-            throw new IllegalArgumentException("Check the app storage and review the installation again.", failure);
+            throw new InstallationException("Check the app storage and review the installation again.", failure);
         }
     }
 
@@ -48,14 +49,20 @@ final class InstallRevision {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(JSON.writeValueAsBytes(value)));
         } catch (IOException | NoSuchAlgorithmException failure) {
-            throw new IllegalArgumentException("Could not verify the installation. Check storage and review again.", failure);
+            throw new InstallationException("Could not verify the installation. Check storage and review again.", failure);
+        }
+    }
+
+    static final class PlanChangedException extends IllegalArgumentException {
+        PlanChangedException() {
+            super("Installation choices or storage changed. Review your settings and choose Install again.");
         }
     }
 
     static void requireCurrent(String reviewed, String current) {
         if (reviewed == null || current == null || !reviewed.matches("[a-f0-9]{64}\\.[a-f0-9-]{36}")
                 || !reviewed.regionMatches(0, current, 0, 64)) {
-            throw new IllegalArgumentException("Installation choices or storage changed. Review the installation again.");
+            throw new PlanChangedException();
         }
     }
 
