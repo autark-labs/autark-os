@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -985,6 +986,54 @@ class AppLifecycleServiceTests {
         assertThat(plan.safetyCheckpointMessage()).contains("safety checkpoint");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.NullSource
+    @org.junit.jupiter.params.provider.ValueSource(strings = "not_installed")
+    void uninstallKeepsDataWhenPrivateAccessWasRequestedButNeverConfigured(String failure) {
+        repository.saveSettings("vaultwarden", new InstallModels.InstallSettings("http://localhost:8090",
+                null, true, Map.of(), InstallModels.BackupPolicy.defaults()));
+        tailscaleService.inspectionFailure = failure;
+
+        var result = service.uninstall("vaultwarden");
+
+        assertThat(result.status()).isEqualTo("removed");
+        assertThat(result.logs()).anyMatch(line -> line.contains("Created and verified safety checkpoint"));
+        assertThat(composeExecutor.downCalled).isTrue();
+        assertThat(tailscaleService.disableCalled).isFalse();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "not_installed,https://autark-os.example.ts.net:12890", "unavailable,", "parse_failed,"
+    })
+    void uninstallBlocksUnverifiedPrivateLinks(String failure, String savedUrl) {
+        repository.saveSettings("vaultwarden", new InstallModels.InstallSettings("http://localhost:8090",
+                savedUrl, true, Map.of(), InstallModels.BackupPolicy.defaults()));
+        tailscaleService.inspectionFailure = failure;
+
+        assertThatThrownBy(() -> service.uninstall("vaultwarden")).hasMessageContaining("ownership");
+        assertThat(composeExecutor.downCalled).isFalse();
+        assertThat(tailscaleService.disableCalled).isFalse();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {8090, 8091})
+    void uninstallOnlyDisablesTheSavedPrivateLinkForTheExpectedAppPort(int targetPort) {
+        tailscaleService.lastLocalPort = targetPort;
+        tailscaleService.lastHttpsPort = 12890;
+        repository.saveSettings("vaultwarden", new InstallModels.InstallSettings(
+                "http://localhost:8090", "https://autark-os.example.ts.net:12890", true,
+                Map.of(), InstallModels.BackupPolicy.defaults()));
+
+        if (targetPort == 8090) {
+            assertThat(service.uninstall("vaultwarden").status()).isEqualTo("removed");
+        } else {
+            assertThatThrownBy(() -> service.uninstall("vaultwarden")).hasMessageContaining("ownership");
+        }
+        assertThat(tailscaleService.disableCalled).isEqualTo(targetPort == 8090);
+        assertThat(composeExecutor.downCalled).isEqualTo(targetPort == 8090);
+    }
+
     @Test
     void uninstallCreatesSafetyCheckpointBeforeRemovingContainers() {
         AppActionResult result = service.uninstall("vaultwarden");
@@ -1830,6 +1879,7 @@ class AppLifecycleServiceTests {
         int lastHttpsPort;
         boolean disableCalled;
         boolean failServe;
+        String inspectionFailure;
 
         @Override
         public TailscaleServeResult disableHttps(int httpsPort, int expectedLocalPort) {
@@ -1859,6 +1909,9 @@ class AppLifecycleServiceTests {
 
         @Override
         public TailscaleServeConfig serveConfig() {
+            if (inspectionFailure != null) {
+                return TailscaleServeConfig.unavailable(inspectionFailure, "Inspection failed", List.of());
+            }
             if (lastLocalPort == 0 || lastHttpsPort == 0) {
                 return new TailscaleServeConfig(true, "available", "No mappings", List.of(), List.of(), Instant.now());
             }

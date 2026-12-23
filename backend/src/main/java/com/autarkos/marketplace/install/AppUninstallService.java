@@ -103,13 +103,18 @@ class AppUninstallService {
         String localUrl = firstPresent(settings.accessUrl(), app.accessUrl());
         Integer port = privateAccessStateResolver.resolve(app.appId(), settings, localUrl).expectedHttpsPort();
         if (port == null) {
-            return new TailscaleServeResult(true, settings.privateAccessUrl(), "No private HTTPS port was stored for this app.", List.of("No private HTTPS port was stored for this app."));
+            throw new InstallationException("Private link ownership could not be confirmed. No mapping was removed.");
         }
         Integer localPort = settings.expectedLocalPort() != null ? settings.expectedLocalPort() : AppPrivateAccessPorts.portFromUrl(localUrl);
         if (localPort == null) throw new InstallationException("Private link ownership could not be confirmed. No mapping was removed.");
         tailscaleService.invalidateServeConfig();
         var config = tailscaleService.serveConfig();
         var mappings = config.mappings().stream().filter(mapping -> java.util.Objects.equals(mapping.servePort(), port)).toList();
+        // A request can predate Tailscale installation. Never disable a guessed port.
+        if (settings.privateAccessUrl() == null && mappings.isEmpty()
+                && (config.available() || "not_installed".equals(config.status()))) {
+            return new TailscaleServeResult(true, null, "No private link was configured.", List.of());
+        }
         if (!config.available() || (!mappings.isEmpty() && (mappings.size() != 1 || settings.privateAccessUrl() == null
                 || !mappings.getFirst().matchesNodeProxy(settings.privateAccessUrl(), localPort)))) {
             throw new InstallationException("Private link ownership could not be confirmed. No mapping was removed. Review private links in Access.");

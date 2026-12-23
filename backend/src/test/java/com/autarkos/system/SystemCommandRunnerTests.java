@@ -14,6 +14,17 @@ class SystemCommandRunnerTests {
     private final SystemCommandRunner runner = new SystemCommandRunner();
 
     @Test
+    void permissionDeniedDoesNotMeanMissingCommand(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        var file = dir.resolve("not-executable");
+        assertThat(runner.run(List.of(file.toString())).missingCommand()).isTrue();
+        java.nio.file.Files.createFile(file);
+        var result = runner.run(List.of(file.toString()));
+
+        assertThat(result.successful()).isFalse();
+        assertThat(result.missingCommand()).isFalse();
+    }
+
+    @Test
     void capturesExitCodeAndCombinedOutput() {
         SystemCommandRunner.CommandExecutionResult result = runner.run(List.of("sh", "-c", "printf hello"));
 
