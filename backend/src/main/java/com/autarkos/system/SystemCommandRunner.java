@@ -76,7 +76,10 @@ public class SystemCommandRunner {
             }
             return new CommandExecutionResult(process.exitValue(), output.lines(), false, false);
         } catch (IOException exception) {
-            return new CommandExecutionResult(127, List.of(safeMessage(exception)), true, false);
+            // Linux ProcessBuilder wraps the OS error. Only ENOENT establishes absence.
+            String cause = exception.getCause() == null ? null : exception.getCause().getMessage();
+            boolean missing = cause != null && (cause.startsWith("error=2,") || cause.startsWith("Exec failed, error: 2 "));
+            return new CommandExecutionResult(missing ? 127 : 126, List.of(safeMessage(exception)), missing, false);
         } catch (InterruptedException exception) {
             terminateAndReap(process, drainer);
             Thread.currentThread().interrupt();
