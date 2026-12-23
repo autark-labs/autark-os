@@ -198,6 +198,14 @@ public class AppLifecycleService {
         }
     }
 
+    public void awaitRestoredStartup(InstalledApp app) {
+        var manifest = catalogService.findById(app.appId())
+                .orElseThrow(() -> new InstallationException("Restore needs the original app manifest."));
+        var startup = new InstallStartupChecker(composeExecutor, accessChecker)
+                .waitForStartup(composeFile(app), app.composeProject(), manifest, app.accessUrl());
+        if (!startup.ready()) throw new InstallationException(startup.detail());
+    }
+
     public void confirmCheckpointRunning(InstalledApp app) {
         var observed = requireFreshMutationInventory(app).ownedContainersFor(app.appId(), app.composeProject());
         if (observed.isEmpty() || observed.stream().anyMatch(container -> !"running".equals(container.state()))) {

@@ -1,6 +1,7 @@
 package com.autarkos.marketplace.install;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -56,6 +57,19 @@ public class ComposeRenderer {
                 }
                 Map<Object, Object> updatedService = new LinkedHashMap<>(service);
                 updatedService.put("ports", scopedPorts(manifest, entry.getValue(), configuration.accessMode()));
+                if ("homepage".equals(manifest.id())) {
+                    Object environment = service.get("environment");
+                    if (environment instanceof Map<?, ?> values) {
+                        var updatedValues = new LinkedHashMap<Object, Object>(values);
+                        updatedValues.put("HOMEPAGE_ALLOWED_HOSTS", homepageHosts(configuration));
+                        updatedService.put("environment", updatedValues);
+                    } else if (environment == null || environment instanceof List<?>) {
+                        var entries = environment instanceof List<?> list ? list : List.of();
+                        updatedService.put("environment", homepageEnvironment(entries, configuration));
+                    } else {
+                        throw new InstallationException("Cannot safely update Homepage's existing settings.");
+                    }
+                }
                 updatedServices.put(entry.getKey(), updatedService);
             }
             Map<Object, Object> updated = new LinkedHashMap<>(root);
@@ -111,7 +125,9 @@ public class ComposeRenderer {
         appendNetwork(yaml, manifest);
         appendPorts(yaml, manifest, runtimeConfiguration.ports(), runtimeConfiguration.accessMode());
         appendVolumes(yaml, manifest, manifest.runtime().volumes(), runtimeConfiguration);
-        appendEnvironment(yaml, manifest.runtime().environment());
+        var environment = manifest.runtime().environment();
+        appendEnvironment(yaml, "homepage".equals(manifest.id())
+                ? homepageEnvironment(environment, runtimeConfiguration) : environment);
         appendLabels(yaml, labels(manifest, manifest.runtime().labels(), appInstanceId, composeProject));
     }
 
@@ -166,6 +182,31 @@ public class ComposeRenderer {
                 yaml.append("      - \"").append(rewriteVolume(manifest, volume, runtimeConfiguration)).append("\"\n");
             }
         }
+    }
+
+    // Homepage serves its shell even when it rejects the Host on every data request.
+    // Allow only the resolved dashboard and the local addresses used by host checks.
+    private static String homepageHosts(RuntimeModels.ResolvedRuntimeConfiguration configuration) {
+        URI url = URI.create(configuration.accessUrl());
+        if (url.getHost() == null || url.getPort() < 1) {
+            throw new InstallationException("Check the address and port for Homepage.");
+        }
+        String port = ":" + url.getPort();
+        var hosts = new java.util.LinkedHashSet<>(List.of("localhost" + port, "127.0.0.1" + port));
+        if ("network".equals(configuration.accessMode()) || "local-and-private".equals(configuration.accessMode())) {
+            hosts.add(url.getHost() + port);
+        }
+        return String.join(",", hosts);
+    }
+
+    private static List<String> homepageEnvironment(List<?> previous, RuntimeModels.ResolvedRuntimeConfiguration configuration) {
+        var result = new ArrayList<String>();
+        for (Object entry : previous) {
+            if (!(entry instanceof String value)) throw new InstallationException("Check Homepage's environment settings.");
+            if (!value.startsWith("HOMEPAGE_ALLOWED_HOSTS=")) result.add(value);
+        }
+        result.add("HOMEPAGE_ALLOWED_HOSTS=" + homepageHosts(configuration));
+        return result;
     }
 
     private void appendEnvironment(StringBuilder yaml, List<String> environmentEntries) {

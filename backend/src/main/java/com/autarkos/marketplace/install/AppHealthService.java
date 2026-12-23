@@ -111,7 +111,9 @@ class AppHealthService {
         Instant now = Instant.now();
         HealthManifest health = accessChecker.healthContract(manifest);
         Duration startupGracePeriod = Duration.ofSeconds(health.startupGraceSeconds());
-        boolean startupGrace = AutarkOsStates.AppStatus.STARTING.equals(runtime.friendlyStatus()) && app.installedAt().plus(startupGracePeriod).isAfter(now);
+        Instant started = runtime.startedAt() == null ? app.installedAt() : runtime.startedAt();
+        boolean startupGrace = AutarkOsStates.AppStatus.STARTING.equals(runtime.friendlyStatus())
+                && started.plus(startupGracePeriod).isAfter(now);
         boolean localRequired = accessChecker.shouldCheckLocalAccess(manifest, localCheck.url());
         boolean localBroken = localRequired && "unreachable".equals(localCheck.status());
         boolean privateBroken = settings != null

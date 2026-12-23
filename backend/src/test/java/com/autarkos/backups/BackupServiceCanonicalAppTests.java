@@ -676,7 +676,7 @@ class BackupServiceCanonicalAppTests {
         var service = backupService(layout, installed, backups, catalog,
                 new AutarkOsFileOpsService(layout, new LocalAutarkOsFileOperations()), compose);
         assertThatThrownBy(() -> service.restore(point.id(), "homepage", service.restorePlan(point.id(), "homepage").planId()))
-                .hasMessageContaining("Running containers could not be confirmed").hasMessageContaining("could not resume");
+                .hasMessageContaining("The app could not start").hasMessageContaining("could not resume");
     }
 
     @Test
