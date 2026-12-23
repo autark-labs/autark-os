@@ -772,7 +772,7 @@ class BackupServiceCanonicalAppTests {
         var files = new AutarkOsFileOpsService(layout, new LocalAutarkOsFileOperations()) {
             int restores;
             @Override
-            public void restoreAppData(Path archive, String scope, String appId, Path approvedRoot) throws java.io.IOException {
+            public void restoreAppData(Path archive, String scope, String appId, Path approvedRoot, java.util.Set<String> folders, String jobId) throws java.io.IOException {
                 if (++restores == 1) {
                     var current = jobs.findById(jobs.executingJobId()).orElseThrow();
                     assertThat(current.currentStep()).isEqualTo("restore_data:homepage");
@@ -787,7 +787,7 @@ class BackupServiceCanonicalAppTests {
                     }
                     throw new java.io.IOException("Injected restore write failure");
                 }
-                super.restoreAppData(archive, scope, appId, approvedRoot);
+                super.restoreAppData(archive, scope, appId, approvedRoot, folders, jobId);
             }
         };
         var service = backupService(layout, installed, points, catalog, files, new NoopDockerComposeExecutor(), "homepage", jobs);
@@ -1069,7 +1069,7 @@ class BackupServiceCanonicalAppTests {
         }
 
         @Override
-        public void restoreAppData(Path archive, String scope, String appId, Path approvedBackupRoot) throws java.io.IOException {
+        public void restoreAppData(Path archive, String scope, String appId, Path approvedBackupRoot, java.util.Set<String> folders, String jobId) throws java.io.IOException {
             restoreAppData(archive, scope, appId);
         }
     }

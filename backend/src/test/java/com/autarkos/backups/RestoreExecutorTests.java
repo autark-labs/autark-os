@@ -65,7 +65,7 @@ class RestoreExecutorTests {
         assertThat(result.unattemptedAppIds()).containsExactly("third");
         assertThat(result.message()).contains("Restored: First app", "Failed: Second app", "Not attempted: Third app", "Earlier successful restores were kept");
         verify(lifecycle).awaitRestoredStartup(first);
-        verify(archives).restoreAppData(Path.of(point.path()), "full", first.appId());
+        verify(archives).restoreAppData(Path.of(point.path()), "full", first.appId(), java.util.Set.of(), "job");
         verify(managed, never()).durableStorage(third, true);
         verify(lifecycle, never()).prepareCheckpoint(second.appId());
     }

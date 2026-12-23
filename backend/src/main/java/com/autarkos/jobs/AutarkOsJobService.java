@@ -572,6 +572,7 @@ public class AutarkOsJobService {
             case AutarkOsStates.JobType.RECOVER_APP -> "This app recovery was interrupted when Autark-OS stopped. Autark-OS kept the safety checkpoint; review the app before starting recovery again.";
             case AutarkOsStates.JobType.SAVE_APP_SETTINGS -> "This settings change was interrupted. Autark-OS will try the saved recovery. If attention is still needed, use Repair in My Apps.";
             case "pro_module_change" -> "This Autark Pro module operation was interrupted. Its persisted state will be recovered safely.";
+            case AutarkOsStates.JobType.BACKUP_RESTORE -> "Restore was interrupted. Check your files before retrying. If needed, look for the safety checkpoint in Backups.";
             case "backup" -> "This backup was interrupted when Autark-OS stopped. Rerun the backup to create a fresh restore point.";
             default -> "This job was interrupted when Autark-OS stopped. Start it again if it is still needed.";
         };

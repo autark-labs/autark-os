@@ -45,56 +45,46 @@ public class LocalAutarkOsFileOperations {
     }
 
     public void restoreAppData(Path archive, String scope, String appId, Path destination) throws IOException {
-        Path parent = destination.toAbsolutePath().normalize().getParent();
-        if (parent == null) {
-            throw new IOException("Restore destination has no parent folder.");
+        restoreAppData(archive, scope, appId, destination, null, null);
+    }
+
+    void restoreAppData(Path archive, String scope, String appId, Path destination,
+                        java.util.Set<String> expectedFolders, String jobId) throws IOException {
+        Path root = destination.toAbsolutePath().normalize();
+        if (root.getParent() == null || Files.isSymbolicLink(root)) throw new IOException("Invalid restore destination.");
+        var metadata = ArchiveFilesystemMetadata.forRestore(ArchiveFilesystemMetadata.read(archive), scope, appId);
+        var folders = ArchiveFilesystemMetadata.requireFolders(metadata, expectedFolders);
+        if (expectedFolders != null && !Files.isDirectory(root, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("The managed app folder is missing. Check Storage before restoring.");
         }
-        Files.createDirectories(parent);
-        Path staging = Files.createTempDirectory(parent, ".autark-os-restore-");
-        Path previous = Files.createTempDirectory(parent, ".autark-os-previous-");
-        List<Path> applied = new java.util.ArrayList<>();
-        List<Path> preserved = new java.util.ArrayList<>();
+        Files.createDirectories(root);
+        Path work = AtomicAppRestore.begin(root, jobId);
         try {
-            List<ArchiveFilesystemMetadata.Entry> metadata = ArchiveFilesystemMetadata.forRestore(
-                    ArchiveFilesystemMetadata.read(archive), scope, appId);
-            extractAppArchive(archive, scope, appId, staging, metadata);
-            if (!containsRestorableEntries(staging)) {
-                throw new IOException("Restore point does not contain restorable app data.");
-            }
-            applyFilesystemMetadata(staging, metadata);
-            Files.createDirectories(destination);
-            try (Stream<Path> children = Files.list(staging)) {
-                for (Path child : children.toList()) {
-                    Path target = destination.resolve(child.getFileName().toString());
-                    if (Files.exists(target)) {
-                        move(target, previous.resolve(child.getFileName().toString()));
-                        preserved.add(target);
-                    }
-                    move(child, target);
-                    applied.add(target);
-                }
-            }
-        } catch (IOException exception) {
-            for (Path target : applied.reversed()) {
-                if (Files.exists(target)) {
-                    deleteRecursively(target);
-                }
-            }
-            for (Path target : preserved.reversed()) {
-                Path saved = previous.resolve(target.getFileName().toString());
-                if (Files.exists(saved)) {
-                    move(saved, target);
-                }
-            }
-            throw exception;
+            Path staged = Files.copy(root, AtomicAppRestore.generation(work, jobId), StandardCopyOption.COPY_ATTRIBUTES);
+            extractAppArchive(archive, scope, appId, staged, metadata);
+            applyFilesystemMetadata(staged, metadata);
+            AtomicAppRestore.preserve(root, staged, folders);
+            AtomicAppRestore.exchange(staged, root);
         } finally {
-            if (Files.exists(staging)) {
-                deleteRecursively(staging);
-            }
-            if (Files.exists(previous)) {
-                deleteRecursively(previous);
+            deleteRecursively(work);
+        }
+    }
+
+    void discardInterruptedRestore(Path root, String jobId) throws IOException {
+        var work = AtomicAppRestore.workspace(root, jobId);
+        if (Files.notExists(work, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return;
+        if (!Files.isDirectory(work, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                || !Files.getOwner(work).equals(Files.getOwner(root.getParent()))) {
+            throw new IOException("Cannot confirm restore workspace ownership.");
+        }
+        try (var children = Files.list(work)) {
+            if (children.anyMatch(path -> !path.equals(AtomicAppRestore.generation(work, jobId))
+                    || !Files.isDirectory(path, java.nio.file.LinkOption.NOFOLLOW_LINKS))) {
+                throw new IOException("Unexpected contents in restore workspace.");
             }
         }
+        AtomicAppRestore.checkMounts(work);
+        deleteRecursively(work);
     }
 
     private void extractAppArchive(Path archive, String scope, String appId, Path destination, List<ArchiveFilesystemMetadata.Entry> metadata) throws IOException {
@@ -143,12 +133,6 @@ public class LocalAutarkOsFileOperations {
         }
     }
 
-    private boolean containsRestorableEntries(Path directory) throws IOException {
-        try (Stream<Path> paths = Files.walk(directory)) {
-            return paths.anyMatch(path -> !path.equals(directory));
-        }
-    }
-
     private void applyFilesystemMetadata(Path destination, List<ArchiveFilesystemMetadata.Entry> metadata) throws IOException {
         for (ArchiveFilesystemMetadata.Entry entry : metadata.stream().filter(entry -> "file".equals(entry.type())).toList()) {
             applyFilesystemMetadata(destination.resolve(entry.path()), entry);
@@ -183,20 +167,21 @@ public class LocalAutarkOsFileOperations {
         Files.setPosixFilePermissions(path, ArchiveFilesystemMetadata.permissions(entry.mode()));
     }
 
-    private void move(Path source, Path destination) throws IOException {
-        try {
-            Files.move(source, destination, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException exception) {
-            Files.move(source, destination);
-        }
-    }
-
     private void deleteRecursively(Path directory) throws IOException {
-        try (Stream<Path> paths = Files.walk(directory)) {
-            for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
-                Files.deleteIfExists(path);
+        Files.walkFileTree(directory, new SimpleFileVisitor<>() {
+            @Override
+            public java.nio.file.FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException {
+                Files.delete(file);
+                return java.nio.file.FileVisitResult.CONTINUE;
             }
-        }
+
+            @Override
+            public java.nio.file.FileVisitResult postVisitDirectory(Path dir, IOException error) throws IOException {
+                if (error != null) throw error;
+                Files.delete(dir);
+                return java.nio.file.FileVisitResult.CONTINUE;
+            }
+        });
     }
 
     private long zipStrict(Map<String, Path> sources, Path destination) throws IOException {
