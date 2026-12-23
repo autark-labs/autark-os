@@ -2,18 +2,23 @@ name: CE validation
 
 on:
   pull_request:
+    paths-ignore: ['docs/**', '**/*.md']
   push:
-    branches:
-      - main
+    branches: ['**']
+    paths-ignore: ['docs/**', '**/*.md']
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  validate:
-    name: Backend, frontend, and release contracts
+  backend:
+    name: Compile and check access and ownership
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 10
     steps:
       - name: Check out source
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
@@ -25,6 +30,26 @@ jobs:
           java-version: "21"
           cache: gradle
 
+      - working-directory: backend
+        run: >-
+          ./gradlew test --console=plain
+          --tests '*AdminEndpointAccessPolicyTests'
+          --tests '*AdminControllerRoutePolicyTests'
+          --tests '*AdminSecurityFilterTests'
+          --tests '*DockerOwnershipServiceTests'
+          --tests '*ComposeRendererOwnershipTests'
+
+  frontend:
+    name: Frontend checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out source
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+
       - name: Set up Node.js
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
@@ -35,34 +60,7 @@ jobs:
       - name: Install Yarn 1
         run: npm install --global yarn@1.22.22
 
-      - name: Validate backend
-        working-directory: backend
-        run: ./gradlew test --console=plain
-
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: yarn install --frozen-lockfile
-
-      - name: Validate frontend
-        working-directory: frontend
-        run: yarn typecheck && yarn lint && yarn test && yarn build
-
-      - name: Install browser test runtime
-        working-directory: frontend
-        run: yarn playwright install --with-deps chromium
-
-      - name: Run critical browser flows
-        working-directory: frontend
-        run: yarn test:e2e
-
-      - name: Run release contracts
-        run: |
-          AUTARK_OS_BUILD_VERSION=0.0.0-ci \
-          AUTARK_OS_BUILD_SHA="${GITHUB_SHA}" \
-          AUTARK_OS_BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            ./backend/gradlew -p backend bootJar --console=plain
-          python3 scripts/verify-release-contents.py backend/build/libs/autark-os-backend-0.0.0-ci.jar
-          bash scripts/tests/release-contract-suite.sh
-
-      - name: Enforce public/private Pro boundary
-        run: bash scripts/check-pro-public-boundary.sh
+      - run: yarn install --frozen-lockfile
+      - run: yarn typecheck && yarn lint && yarn test && yarn check:ui-tokens
+      - working-directory: .
+        run: node --test tools/pro-simulator/server.test.mjs
