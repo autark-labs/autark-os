@@ -205,15 +205,14 @@ test('an already-failed install response still gets global feedback without a re
     error: { code: 'fixture', message: 'The selected port is already in use.', details: {} },
   } }));
   await page.goto('/discover?detail=immich');
-  await page.getByRole('button', { name: 'Review install', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Install Immich', exact: true });
-  await dialog.getByRole('checkbox', { name: 'Confirm install plan', exact: true }).check();
+  const controls = page.getByRole('region', { name: 'Installation settings', exact: true });
+  const install = controls.getByRole('button', { name: 'Install', exact: true });
+  await expect(install).toBeEnabled();
   const beforePoll = catalogRequests;
   await page.clock.fastForward(31_000);
   await expect.poll(() => catalogRequests).toBeGreaterThan(beforePoll);
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('checkbox', { name: 'Confirm install plan', exact: true })).toBeChecked();
-  await dialog.getByRole('button', { name: 'Install app', exact: true }).click();
+  await expect(install).toBeEnabled();
+  await install.click();
   await expect(page.locator('[data-sonner-toast]')).toContainText('The selected port is already in use.');
   await expect(page.getByRole('button', { name: 'Dismiss install result', exact: true })).toHaveCount(0);
 });

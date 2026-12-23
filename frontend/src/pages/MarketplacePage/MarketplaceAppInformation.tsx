@@ -22,8 +22,6 @@ export function MarketplaceAppDetailsCard({ app, className, compact = false }: {
       </div>
 
       <dl className={cn('grid gap-x-5 gap-y-2 text-xs', compact ? 'mt-3' : 'mt-3 sm:grid-cols-2')}>
-        <DetailLine label="Access" value={accessLabel(app.access.defaultMode)} />
-        <DetailLine label="Backups" value="Enabled by default" />
         <DetailLine label="Source" value={app.source || 'Unavailable'} />
         <DetailLine label="Maintainer" value={app.maintainer || 'Unavailable'} />
         <DetailLine label="Startup tested" value={checkLabel(app.review?.startupCheck)} />
@@ -145,14 +143,4 @@ function serviceKindLabel(kind: string) {
     infrastructure: 'Infrastructure',
   };
   return labels[kind] || kind.replaceAll('-', ' ');
-}
-
-function accessLabel(mode: string) {
-  const labels: Record<string, string> = {
-    local: 'Home network',
-    private: 'Private access',
-    'local-and-private': 'Home + private',
-    none: 'No browser access',
-  };
-  return labels[mode] || mode.replaceAll('-', ' ');
 }

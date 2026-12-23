@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appSpecificSetupInputs, hasAppSpecificSetup } from '../MarketplaceAppSettingsDialog';
+import { customizableInputs, hasCustomizations } from '../MarketplaceAppSettingsDialog';
 import type { DiscoverSetupSchema } from '@/types/discover';
 
 const schema: DiscoverSetupSchema = {
@@ -64,18 +64,18 @@ const schema: DiscoverSetupSchema = {
   ],
 };
 
-describe('appSpecificSetupInputs', () => {
-  it('only exposes settings that are unique to the app', () => {
+describe('customizableInputs', () => {
+  it('omits fixed choices and advanced settings', () => {
     const answers = { displayName: 'Jellyfin', accessMode: 'private_lan', jellyfinMediaFolder: 'create_new' };
 
-    expect(appSpecificSetupInputs(schema, answers).map((input) => input.id)).toEqual(['jellyfinMediaFolder']);
-    expect(hasAppSpecificSetup(schema, answers)).toBe(true);
+    expect(customizableInputs(schema, answers).map((input) => input.id)).toEqual(['jellyfinMediaFolder']);
+    expect(hasCustomizations(schema, answers)).toBe(true);
   });
 
   it('reveals conditional app settings after their parent choice changes', () => {
     const answers = { displayName: 'Jellyfin', accessMode: 'private_lan', jellyfinMediaFolder: 'existing_folder' };
 
-    expect(appSpecificSetupInputs(schema, answers).map((input) => input.id)).toEqual([
+    expect(customizableInputs(schema, answers).map((input) => input.id)).toEqual([
       'jellyfinMediaFolder',
       'jellyfinExistingMediaPath',
     ]);

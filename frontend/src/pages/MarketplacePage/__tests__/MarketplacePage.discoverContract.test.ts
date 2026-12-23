@@ -24,9 +24,9 @@ test('marketplace detail and install wizard do not carry legacy install result p
   assert.doesNotMatch(wizard, /\bInstallResult\b|installResult|InstallResultCard|PostInstallGuideCard/);
   assert.doesNotMatch(detail, /<MarketplaceSetupPanel|<InstallPlanPreview/);
   assert.match(wizard, /InstallConfigurationCallout/);
-  assert.match(wizard, /appSpecificSetupInputs/);
+  assert.match(wizard, /customizableInputs/);
   assert.match(settings, /input\.tier === 'app_specific'/);
-  assert.match(settings, /Autark-OS manages the app name, access, storage, and backups safely/);
+  assert.match(settings, /Autark-OS manages its storage/);
   assert.doesNotMatch(marketplaceTypes, /\bInstallResult\b|PostInstallGuide|ResolvedSetupField|ResolvedSetupIntegration/);
 });
 

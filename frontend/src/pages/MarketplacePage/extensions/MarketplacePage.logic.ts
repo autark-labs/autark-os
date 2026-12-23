@@ -168,7 +168,7 @@ export function starterAppNotes(app: MarketplaceApp, context: StarterAppContext)
   if (context.appInstallsBlocked) {
     notes.push('Docker setup is needed first. Review host readiness before installing apps.');
   } else {
-    notes.push('Opens the existing install wizard for explicit confirmation.');
+    notes.push('Select the app to customize it or install with defaults.');
   }
   if (context.privateAccessBlocked && app.access.privateAccessRecommended) {
     notes.push('Private access can wait. This app can start with local access until Tailscale is ready.');

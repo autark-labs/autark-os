@@ -17,21 +17,21 @@ type MarketplaceAppSettingsDialogProps = {
   schema: DiscoverSetupSchema;
 };
 
-export function appSpecificSetupInputs(schema: DiscoverSetupSchema, answers: Record<string, unknown>) {
+export function customizableInputs(schema: DiscoverSetupSchema, answers: Record<string, unknown>) {
   return schema.inputs.filter((input) => {
     const needsAppDecision = input.tier === 'app_specific' || (input.tier === 'required' && isEmptyDefault(input.defaultValue));
-    return needsAppDecision && shouldShowInput(input, answers);
+    return (needsAppDecision || (['accessMode', 'backupPolicy'].includes(input.id) && input.options.length > 1)) && shouldShowInput(input, answers);
   });
 }
 
-export function hasAppSpecificSetup(schema: DiscoverSetupSchema, answers: Record<string, unknown>) {
-  return appSpecificSetupInputs(schema, answers).length > 0;
+export function hasCustomizations(schema: DiscoverSetupSchema, answers: Record<string, unknown>) {
+  return customizableInputs(schema, answers).length > 0;
 }
 
 export function MarketplaceAppSettingsDialog({ open, ...props }: MarketplaceAppSettingsDialogProps) {
   return (
     <Dialog onOpenChange={props.onOpenChange} open={open}>
-      <DialogContent className="border-slate-600 bg-slate-800 text-slate-50 shadow-xl shadow-slate-950/25 sm:max-w-lg">
+      <DialogContent className="max-h-[88dvh] overflow-y-auto border-slate-600 bg-slate-800 text-slate-50 shadow-xl shadow-slate-950/25 sm:max-w-lg">
         <AppSettingsForm key={props.schema.appId} {...props} />
       </DialogContent>
     </Dialog>
@@ -48,7 +48,7 @@ function AppSettingsForm({
   schema,
 }: Omit<MarketplaceAppSettingsDialogProps, 'open'>) {
   const [draftAnswers, setDraftAnswers] = useState<Record<string, unknown>>(answers);
-  const inputs = appSpecificSetupInputs(schema, draftAnswers);
+  const inputs = customizableInputs(schema, draftAnswers);
 
   function updateAnswer(inputId: string, value: unknown) {
     setDraftAnswers((current) => ({ ...current, [inputId]: value }));
@@ -68,7 +68,7 @@ function AppSettingsForm({
         </div>
         <DialogTitle className="text-xl text-white">Configure {appName}</DialogTitle>
         <DialogDescription className="leading-6 text-slate-300">
-          Autark-OS manages the app name, access, storage, and backups safely. These are the few choices unique to this app.
+          Choose how to use this app. Autark-OS manages its storage. Saving here won’t start the installation.
         </DialogDescription>
       </DialogHeader>
 
@@ -110,14 +110,14 @@ function AppSettingField({
   const inputId = `discover-app-setting-${input.id}`;
 
   return (
-    <div className="grid gap-2 rounded-xl border border-slate-600 bg-slate-700/45 p-3">
+    <div className="grid min-w-0 gap-2 rounded-xl border border-slate-600 bg-slate-700/45 p-3">
       <label className="text-sm font-semibold text-white" htmlFor={inputId}>{input.label}</label>
       {input.type === 'choice' ? (
         <Select value={String(value ?? '')} onValueChange={onChange}>
-          <SelectTrigger className={cn('h-10 border-slate-500 bg-slate-800 text-slate-50', problem && 'border-orange-400/60')} id={inputId}>
+          <SelectTrigger className={cn('data-[size=default]:h-auto min-h-10 w-full min-w-0 whitespace-normal text-left border-slate-500 bg-slate-800 text-slate-50', problem && 'border-orange-400/60')} id={inputId}>
             <SelectValue placeholder="Choose an option" />
           </SelectTrigger>
-          <SelectContent className="border-slate-600 bg-slate-800 text-slate-50">
+          <SelectContent position="popper" className="w-(--radix-select-trigger-width) overflow-y-auto border-slate-600 bg-slate-800 text-slate-50">
             {input.options.map((option) => (
               <SelectItem className="focus:bg-slate-700 focus:text-white" key={option.value} value={option.value}>
                 {option.label}{option.recommended ? ' (Recommended)' : ''}
@@ -127,7 +127,7 @@ function AppSettingField({
         </Select>
       ) : (
         <Input
-          className={cn('h-10 border-slate-500 bg-slate-800 text-slate-50 placeholder:text-slate-400', problem && 'border-orange-400/60')}
+          className={cn('min-h-10 w-full min-w-0 border-slate-500 bg-slate-800 text-slate-50 placeholder:text-slate-400', problem && 'border-orange-400/60')}
           id={inputId}
           inputMode={input.type === 'number-or-auto' ? 'numeric' : undefined}
           onChange={(event) => onChange(input.type === 'number-or-auto' ? normalizeNumberOrAuto(event.target.value) : event.target.value)}

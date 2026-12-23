@@ -21,6 +21,9 @@ export const DiscoverAPIClient = {
 
   async installPreview(appId: string, answers: Record<string, unknown>) {
     const response = await httpClient.post<DiscoverInstallPreview>(`/api/discover/apps/${appId}/install-preview`, { answers });
+    if (response.data.valid && !response.data.planId?.trim()) {
+      throw new Error('The server returned an incomplete install plan. Update Autark-OS on this server, then retry the plan.');
+    }
     return response.data;
   },
 

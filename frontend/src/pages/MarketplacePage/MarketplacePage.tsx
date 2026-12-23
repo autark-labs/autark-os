@@ -44,10 +44,10 @@ import {
   starterAppsForMarketplace,
 } from './extensions/MarketplacePage.logic';
 import { MarketplaceAppDetail } from './MarketplaceAppDetail';
-import { hasAppSpecificSetup, MarketplaceAppSettingsDialog } from './MarketplaceAppSettingsDialog';
+import { hasCustomizations, MarketplaceAppSettingsDialog } from './MarketplaceAppSettingsDialog';
 import { MarketplaceAppList, MarketplaceCatalogToolbar } from './MarketplaceAppList';
 import { MarketplaceAppRail } from './MarketplaceAppRail';
-import { InstallWizard } from './MarketplaceInstallWizard';
+import { InstallWizard, InstallControls } from './MarketplaceInstallWizard';
 import {
   marketplaceDetailId,
   marketplaceSearchWithDetail,
@@ -86,9 +86,9 @@ function MarketplacePage() {
   const [catalogScope, setCatalogScope] = useState('starter');
   const [setupDraft, setSetupDraft] = useState<{ appId: string; answers: Record<string, unknown> } | null>(null);
   const [backupAppId, setBackupAppId] = useState<string | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsAppId, setSettingsAppId] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [installReview, setInstallReview] = useState<{ appId: string; secondCopy: boolean } | null>(null);
+  const [secondCopyId, setSecondCopyId] = useState<string | null>(null);
   const [startHereDismissed, setStartHereDismissed] = useState(() => readStartHereDismissed());
   const detailTriggerRef = useRef<HTMLElement | null>(null);
   const catalogScrollPositionRef = useRef(0);
@@ -128,21 +128,15 @@ function MarketplacePage() {
   const selectedView = useMemo(() => detailView ?? visibleApps.find((view) => view.application.id === selectedAppId) ?? visibleApps[0], [detailView, selectedAppId, visibleApps]);
   const selectedApp = selectedView?.app;
   const selectedApplication = selectedView?.application;
-  const installReviewOpen = Boolean(installReview && selectedApplication?.id === installReview.appId && (
-    installReview.secondCopy
-      ? selectedApplication.availableActions.some(action => action.id === 'install_copy' && !action.disabled)
-      : selectedApplication.relationship === 'available' && !selectedApplication.primaryAction.disabled
-  ));
+  const standardInstall = selectedApplication?.relationship === 'available'
+    && selectedApplication.primaryAction.id === 'review_setup' && !selectedApplication.primaryAction.disabled;
+  const canInstallCopy = selectedApplication?.availableActions.some(action => action.id === 'install_copy' && !action.disabled);
+  const secondCopy = Boolean(secondCopyId && secondCopyId === selectedApplication?.id && canInstallCopy);
   const setupAnswers = useMemo(() => {
     if (!selectedView) return {};
     if (setupDraft?.appId === selectedView.application.id) return setupDraft.answers;
     return Object.fromEntries(selectedView.setupSchema.inputs.map(input => [input.id, input.defaultValue ?? '']));
   }, [selectedView, setupDraft]);
-  const previewEnabled = installReviewOpen && applicationState.freshness.isCurrent;
-  const installPreviewQuery = useDiscoverInstallPreviewQuery(selectedApp?.id ?? null, setupAnswers, previewEnabled);
-  const installPreview = previewEnabled && installPreviewQuery.isSuccess && !installPreviewQuery.isFetching ? installPreviewQuery.data : null;
-  const previewError = installPreviewQuery.isError && !installPreviewQuery.isFetching ? apiErrorMessage(installPreviewQuery.error) : '';
-
   const discoverError = appsQuery.data === null
     ? 'App information is incomplete. Refresh the catalog to try again.'
     : appsQuery.error ? apiErrorMessage(appsQuery.error) : '';
@@ -161,6 +155,14 @@ function MarketplacePage() {
   } = useDiscoverJobTracking({
     onInstallSubjectRecovered: setSelectedAppId,
   });
+
+  const activeInstallAppId = installMutation.isPending ? installMutation.variables.appId
+    : installJob && !terminalJob(installJob) ? installJob.subjectId : null;
+  const previewEnabled = (standardInstall || secondCopy) && (wideRailLayout || Boolean(detailView))
+    && applicationState.freshness.isCurrent && !activeInstallAppId;
+  const installPreviewQuery = useDiscoverInstallPreviewQuery(selectedApp?.id ?? null, setupAnswers, previewEnabled);
+  const installPreview = previewEnabled && installPreviewQuery.isSuccess && !installPreviewQuery.isFetching ? installPreviewQuery.data : null;
+  const previewError = previewEnabled && installPreviewQuery.isError && !installPreviewQuery.isFetching ? apiErrorMessage(installPreviewQuery.error) : '';
 
   useEffect(() => {
     if (recoveryAppId && apps.some((view) => view.application.id === recoveryAppId)) {
@@ -193,8 +195,9 @@ function MarketplacePage() {
   }, [detailAppId]);
 
   useEffect(() => {
-    if (!installReviewOpen) setInstallReview(null);
-  }, [installReviewOpen]);
+    if (!secondCopy) setSecondCopyId(null);
+    if ((!standardInstall && !canInstallCopy) || settingsAppId !== selectedApp?.id) setSettingsAppId(null);
+  }, [secondCopy, standardInstall, canInstallCopy, settingsAppId, selectedApp?.id]);
 
   useEffect(() => {
     if (setupDraft && setupDraft.appId !== selectedApp?.id) setSetupDraft(null);
@@ -223,7 +226,7 @@ function MarketplacePage() {
         answers: setupAnswers,
         options: {
           planId: installPreview.planId,
-          duplicateAcknowledged: installReview?.secondCopy === true,
+          duplicateAcknowledged: secondCopy,
         },
       });
       setInstallJob(job);
@@ -231,7 +234,7 @@ function MarketplacePage() {
       return true;
     } catch (error) {
       showActionErrorNotification(error, 'Install could not start');
-      void installPreviewQuery.refetch();
+      // Re-enabling the selected preview after the mutation requests a fresh plan.
       return false;
     }
   }
@@ -247,12 +250,10 @@ function MarketplacePage() {
     }
   }
 
-  const activeInstallAppId = installMutation.isPending ? installMutation.variables.appId
-    : installJob && !terminalJob(installJob) ? installJob.subjectId : null;
   const selectedAppInstalling = Boolean(activeInstallAppId && activeInstallAppId === selectedApp?.id);
   const selectedAppInstallLocked = !applicationState.freshness.isCurrent
     || Boolean(activeInstallAppId && activeInstallAppId !== selectedApp?.id);
-  const selectedAppHasSettings = hasAppSpecificSetup(selectedView?.setupSchema ?? { appId: '', version: 1, inputs: [] }, setupAnswers);
+  const selectedAppHasSettings = Boolean(selectedView && hasCustomizations(selectedView.setupSchema, setupAnswers));
   const installStatusMessage = !applicationState.freshness.isCurrent
     ? 'Refresh app information before reviewing or starting an install.'
     : selectedAppInstallLocked && activeInstallAppId
@@ -291,12 +292,8 @@ function MarketplacePage() {
     setSearchParams(marketplaceSearchWithoutDetail(searchParams, Boolean(recoveryAppId)), { replace: true });
   }
 
-  function openInstallReview() {
-    if (selectedApp) setInstallReview({ appId: selectedApp.id, secondCopy: false });
-  }
-
   function reviewSecondCopy() {
-    if (selectedApp) setInstallReview({ appId: selectedApp.id, secondCopy: true });
+    if (selectedApp) setSecondCopyId(selectedApp.id);
   }
 
   function changeSetupAnswers(nextAnswers: Record<string, unknown>) {
@@ -327,6 +324,22 @@ function MarketplacePage() {
       )
     );
   }
+
+  const installProps = selectedView && {
+    installLocked: selectedAppInstallLocked,
+    installStatusMessage,
+    installing: selectedAppInstalling,
+    installPreview,
+    previewError,
+    onRequestPlan: () => { void installPreviewQuery.refetch(); },
+    onInstall: () => installApp(selectedView.application.id),
+    onOpenSettings: () => setSettingsAppId(selectedView.application.id),
+    setupAnswers,
+    setupSchema: selectedView.setupSchema,
+    hasAppSettings: selectedAppHasSettings,
+  };
+  const controls = installProps && (standardInstall || selectedAppInstalling)
+    ? <InstallControls {...installProps} /> : null;
 
   return (
     <PageShell
@@ -368,7 +381,7 @@ function MarketplacePage() {
           />
           <MarketplaceAppList
             apps={visibleApps}
-            installingAppId={installJob && !terminalJob(installJob) ? installJob.subjectId ?? null : null}
+            installingAppId={activeInstallAppId}
             onRestoreStarterGuidance={canRestoreStarterGuidance ? restoreStartHere : undefined}
             onSelect={selectApp}
             selectedAppId={selectedView?.application.id ?? ''}
@@ -394,27 +407,23 @@ function MarketplacePage() {
           <MarketplaceAppRail
             appView={selectedView}
             detailsOpen={detailsOpen}
-            hasAppSettings={selectedAppHasSettings}
-            installLocked={selectedAppInstallLocked}
-            installStatusMessage={installStatusMessage}
-            installing={selectedAppInstalling}
-            onConfigureSettings={() => setSettingsOpen(true)}
+            installControls={controls}
+            installJob={selectedAppInstalling && installJob?.subjectId === selectedApp?.id ? installJob : null}
             onDetailsOpenChange={(open) => open ? openAppDetails(selectedView.application.id) : closeAppDetails()}
             onInstallSecondCopy={reviewSecondCopy}
-            onReviewInstall={openInstallReview}
           />
         )}
         </section>
       </ExtensionActionTarget>
 
-      {selectedView && selectedAppHasSettings && (
+      {selectedView && (standardInstall || canInstallCopy) && selectedAppHasSettings && (
         <MarketplaceAppSettingsDialog
           appName={selectedView.application.name}
           answers={setupAnswers}
-          issues={installPreviewQuery.data?.blockingIssues}
+          issues={installPreview?.blockingIssues}
           onAnswersChange={changeSetupAnswers}
-          onOpenChange={setSettingsOpen}
-          open={settingsOpen}
+          onOpenChange={open => { if (!open) setSettingsAppId(null); }}
+          open={settingsAppId === selectedView.application.id}
           schema={selectedView.setupSchema}
         />
       )}
@@ -432,28 +441,16 @@ function MarketplacePage() {
           onBack={closeAppDetails}
           onCreateBackup={async (appId) => setBackupAppId(appId)}
           onInstallSecondCopy={reviewSecondCopy}
-          onReviewInstall={openInstallReview}
-          onOpenSettings={() => setSettingsOpen(true)}
-          hasAppSettings={selectedAppHasSettings}
+          installControls={controls}
         />
       )}
 
-      {selectedView && selectedView.application.relationship !== 'managed' && (
+      {selectedView && secondCopy && installProps && (
         <InstallWizard
+          {...installProps}
           app={selectedView.app}
-          hasAppSettings={selectedAppHasSettings}
-          installLocked={selectedAppInstallLocked}
-          installPreview={installPreview}
-          previewError={previewError}
-          onRequestPlan={() => { void installPreviewQuery.refetch(); }}
-          installStatusMessage={installStatusMessage}
-          installing={selectedAppInstalling}
-          onInstall={() => installApp(selectedView.application.id)}
-          onOpenChange={open => { if (!open) setInstallReview(null); }}
-          onOpenSettings={() => setSettingsOpen(true)}
-          open={installReviewOpen}
-          setupAnswers={setupAnswers}
-          setupSchema={selectedView.setupSchema}
+          onOpenChange={open => { if (!open) setSecondCopyId(null); }}
+          open={settingsAppId !== selectedView.application.id}
         />
       )}
       {backupAppId && <BackupReviewDialog request={{ scope: 'app', appId: backupAppId }} onClose={() => setBackupAppId(null)} onConfirm={(planId) => createFirstBackup(backupAppId, planId)} />}
@@ -489,11 +486,11 @@ function DiscoverGuidedHeader({ error, lastRefreshAt, onRefresh, refreshing }: {
               <DialogHeader>
                 <DialogTitle>How Autark-OS installs apps</DialogTitle>
                 <DialogDescription className="text-muted-foreground">
-                  Autark-OS shows a plan before anything changes, then prepares the app with managed storage, local access, health checks, and backup defaults.
+                  Autark-OS checks your settings automatically. Install starts setup right away. Choose Customize first to change the defaults.
                 </DialogDescription>
               </DialogHeader>
               <ol className="grid gap-3 text-sm text-slate-300">
-                {['Pick an app that fits what you want to do.', 'Review setup choices and any host readiness notes.', 'Confirm the install plan before Autark-OS changes this server.', 'Open the app from My Apps and create a first restore point.'].map((step, index) => (
+                {['Pick an app that fits what you want to do.', 'Check who can open the app and how it will be backed up.', 'Choose Install to start. Follow progress in Activity.', 'Open the app from My Apps and create a first restore point.'].map((step, index) => (
                   <li className="grid grid-cols-[28px_1fr] gap-3" key={step}>
                     <span className="grid size-7 place-items-center rounded-full border border-cyan-300/35 bg-cyan-400/10 text-xs font-bold text-cyan-200">{index + 1}</span>
                     <span className="leading-6">{step}</span>
