@@ -1,7 +1,9 @@
 package com.autarkos.marketplace;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.net.ServerSocket;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
@@ -13,7 +15,9 @@ import com.autarkos.host.HostDockerContainerDiscovery;
 import com.autarkos.discover.DiscoverController;
 import com.autarkos.discover.DiscoverInstallModels;
 import com.autarkos.discover.DiscoverSetupModels;
+import com.autarkos.marketplace.api.InstallOptionsRequest;
 import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
+import com.autarkos.marketplace.install.PortAllocator;
 import com.autarkos.marketplace.install.models.InstallModels;
 import com.autarkos.marketplace.model.ApplicationManifest;
 import com.autarkos.marketplace.plan.InstallPlan;
@@ -110,6 +114,21 @@ class MarketplaceCatalogServiceTests {
         assertThat(plan.technical().runtimeRoot())
                 .endsWith("/apps/vaultwarden");
         assertThat(plan.technical().labels()).contains("autark-os.managed=true", "autark-os.app-id=vaultwarden");
+    }
+
+    @Test
+    void occupiedDashboardPortCannotExposeDatabaseOrBroker() throws Exception {
+        var manifest = catalogService.findById("paperless-ngx").orElseThrow();
+        var allocator = new PortAllocator();
+        try (var occupied = new ServerSocket(0)) {
+            var explicit = new InstallOptionsRequest.PortOptions(occupied.getLocalPort());
+            assertThatThrownBy(() -> allocator.resolveServicePorts(manifest, explicit))
+                    .hasMessageContaining("already in use");
+            var ports = allocator.resolveServicePorts(manifest, null);
+            assertThat(ports.get("web")).hasSize(1);
+            assertThat(ports.get("broker")).isEmpty();
+            assertThat(ports.get("db")).isEmpty();
+        }
     }
 
     @Test

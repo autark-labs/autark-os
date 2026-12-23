@@ -74,7 +74,11 @@ public class ManagedStorageContractService {
             Supplier<DockerInventorySnapshot> inventory) {
         Path appRoot = Path.of(app.runtimePath()).toAbsolutePath().normalize();
         ApplicationManifest manifest = readManifest(appRoot);
-        List<RuntimeModels.ManagedMount> composeMounts = readComposeMounts(appRoot.resolve("compose.yaml"));
+        if (manifest.runtime().multiService() && (!manifest.id().equals(app.appId())
+                || !manifest.version().equals(metadata.manifestVersion()))) {
+            throw blocked(app, "The saved service versions do not match this installation.");
+        }
+        List<RuntimeModels.ManagedMount> composeMounts = readComposeMounts(appRoot.resolve("compose.yaml"), manifest);
         if (metadata.mountContract().isEmpty()) {
             throw blocked(app, "The saved mount contract is missing. Reinstall or recover this app before changing its data.");
         }
@@ -207,17 +211,44 @@ public class ManagedStorageContractService {
     }
 
     public static List<RuntimeModels.ManagedMount> readComposeMounts(Path composeFile) {
+        return readComposeMounts(composeFile, null);
+    }
+
+    static List<RuntimeModels.ManagedMount> readComposeMounts(Path composeFile, ApplicationManifest release) {
         if (!AppRuntimeFiles.isComposeFile(composeFile)) {
             return List.of();
         }
         try {
-            return readMounts(composeServices(composeFile));
+            var services = composeServices(composeFile);
+            if (release != null && release.runtime().multiService()) {
+                verifiedServiceImages(release, services);
+            }
+            return readMounts(services);
         } catch (IOException | RuntimeException exception) {
             if (exception instanceof InstallationException installationException) {
                 throw installationException;
             }
             throw new InstallationException("The saved Compose storage contract could not be read.", exception);
         }
+    }
+
+    public static Map<String, String> verifiedServiceImages(ApplicationManifest release, Map<?, ?> services) {
+        var runtime = release.runtime();
+        Map<String, String> images = new LinkedHashMap<>();
+        if (runtime.multiService()) {
+            runtime.services().forEach(service -> images.put(service.name(), service.image()));
+        } else {
+            images.put(runtime.containerName(), runtime.image());
+        }
+        if (!services.keySet().equals(images.keySet())) {
+            throw new InstallationException("The saved services do not match the app release.");
+        }
+        images.forEach((name, image) -> {
+            if (!(services.get(name) instanceof Map<?, ?> service) || !image.equals(service.get("image"))) {
+                throw new InstallationException("A Compose image does not match the saved app release.");
+            }
+        });
+        return Map.copyOf(images);
     }
 
     private static Map<?, ?> composeServices(Path composeFile) throws IOException {

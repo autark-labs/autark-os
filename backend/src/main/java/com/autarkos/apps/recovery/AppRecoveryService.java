@@ -11,7 +11,6 @@ import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -401,18 +400,10 @@ public class AppRecoveryService {
             if (!(document instanceof Map<?, ?> root) || !(root.get("services") instanceof Map<?, ?> services) || services.isEmpty()) {
                 return ComposeEvidence.invalid("The Compose file has no readable services.");
             }
-            Map<String, String> images = new LinkedHashMap<>();
-            if (manifest.runtime().multiService()) manifest.runtime().services().forEach(service -> images.put(service.name(), service.image()));
-            else images.put(manifest.runtime().containerName(), manifest.runtime().image());
-            if (!services.keySet().stream().map(String::valueOf).collect(java.util.stream.Collectors.toSet()).equals(images.keySet())) {
-                return ComposeEvidence.invalid("The Compose file does not exactly match the saved app release's services.");
-            }
+            var images = ManagedStorageContractService.verifiedServiceImages(manifest, services);
             Set<Integer> ports = new LinkedHashSet<>();
-            for (Map.Entry<?, ?> entry : services.entrySet()) {
-                if (!(entry.getValue() instanceof Map<?, ?> service)) return ComposeEvidence.invalid("The Compose file contains an invalid service definition.");
-                if (!images.get(String.valueOf(entry.getKey())).equals(String.valueOf(service.get("image")))) {
-                    return ComposeEvidence.invalid("A Compose image does not match the saved app release.");
-                }
+            for (Object value : services.values()) {
+                if (!(value instanceof Map<?, ?> service)) return ComposeEvidence.invalid("The Compose file contains an invalid service definition.");
                 Object rawPorts = service.get("ports");
                 if (rawPorts != null && !(rawPorts instanceof List<?>)) return ComposeEvidence.invalid("The Compose file contains an unsupported port definition.");
                 if (rawPorts instanceof List<?> mappings) for (Object mapping : mappings) {
@@ -426,7 +417,9 @@ public class AppRecoveryService {
             return new ComposeEvidence(true, "The Compose file matches the catalog app.", storageValid,
                     storageValid ? "Mounted data can be preserved as managed storage."
                             : "A mounted data path cannot be represented safely by managed app settings.",
-                    mounts, Map.copyOf(images), Set.copyOf(ports));
+                    mounts, images, Set.copyOf(ports));
+        } catch (InstallationException exception) {
+            return ComposeEvidence.invalid(exception.getMessage());
         } catch (IOException | RuntimeException exception) {
             return ComposeEvidence.invalid("The Compose file could not be parsed safely.");
         }
