@@ -96,6 +96,40 @@ class ManagedStorageContractServiceTests {
                 .hasMessageContaining("live container does not use its recorded durable storage");
     }
 
+    @Test
+    void refusesChangedServiceImagesEvenWhenEveryDataMountStillMatches() throws Exception {
+        var root = tempDir.resolve("apps/paperless-ngx");
+        Files.createDirectories(root);
+        var resource = new ClassPathResource("catalog/apps/paperless-ngx/manifest.yaml");
+        try (var source = resource.getInputStream()) {
+            Files.copy(source, root.resolve("manifest.yaml"));
+        }
+        var manifest = new ManifestYamlReader().read(resource);
+        var properties = new com.autarkos.marketplace.runtime.AutarkOsRuntimeProperties();
+        properties.setRuntimeRoot(tempDir.toString());
+        var layout = new com.autarkos.marketplace.runtime.RuntimeLayout(properties);
+        var compose = new ComposeRenderer(layout).render(manifest, root,
+                new RuntimeModels.ResolvedRuntimeConfiguration(manifest.runtime().ports(), manifest.accessUrl()));
+        var app = new InstalledApp(manifest.id(), "Paperless", "Ready", root.toString(), "project", manifest.accessUrl(), Instant.now());
+        var metadata = new RuntimeModels.AppRuntimeMetadata("appinst_archive", manifest.id(), "current-instance", "project",
+                manifest.version(), Instant.now(), ManagedStorageContractService.readComposeMounts(compose));
+        var contracts = service(DockerInventorySnapshot.available(Instant.now(), "current-instance", List.of()));
+        assertThat(contracts.require(app, metadata, false).protectedPaths()).containsKeys("postgres", "media");
+
+        var older = new RuntimeModels.AppRuntimeMetadata("appinst_archive", manifest.id(), "current-instance", "project",
+                "older", Instant.now(), metadata.mountContract());
+        assertThatThrownBy(() -> contracts.require(app, older, false)).hasMessageContaining("service versions");
+
+        var saved = Files.readString(compose);
+        Files.writeString(compose, saved.replace("services:\n", "services:\n  extra:\n    image: example.invalid/extra:1\n"));
+        assertThatThrownBy(() -> contracts.require(app, metadata, false)).hasMessageContaining("saved services");
+        for (var dependency : manifest.runtime().services()) {
+            Files.writeString(compose, saved.replace(dependency.image(), "example.invalid/service:other"));
+            assertThatThrownBy(() -> contracts.require(app, metadata, false))
+                    .isInstanceOf(InstallationException.class).hasMessageContaining("image");
+        }
+    }
+
     private Path prepareRuntime() throws Exception {
         Path appRoot = tempDir.resolve("vaultwarden").toAbsolutePath().normalize();
         Files.createDirectories(appRoot.resolve("data"));

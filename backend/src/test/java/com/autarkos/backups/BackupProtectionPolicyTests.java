@@ -33,6 +33,16 @@ class BackupProtectionPolicyTests {
         assertThat(BackupProtectionPolicy.state(true, null, List.of(valid))).isEqualTo("backup_enabled_no_restore_point");
     }
 
+    @Test
+    void fileOnlyArchivesCannotRestoreAProfileThatRequiresADatabaseDump() {
+        var archive = catalog.findById("paperless-ngx").orElseThrow();
+        assertThat(archive.runtime().multiService()).isTrue();
+        assertThat(archive.runtime().backupStrategy()).isEqualTo("database_dump_required");
+        var files = point("full", archive.id(), "a".repeat(64), "cold_file", 1, "verified");
+        assertThat(BackupProtectionPolicy.isCompatible(files, archive)).isFalse();
+        assertThat(BackupProtectionPolicy.state(true, archive, List.of(files))).isEqualTo("backup_enabled_no_restore_point");
+    }
+
     private RestorePoint point(String scope, String included, String baseline, String strategy, int version, String verification) {
         var entity = RestorePoints.create("__full__", "All apps", scope, "manual", included,
                 "/backup.zip", "completed", 1, "Checkpoint", baseline, strategy, version);
