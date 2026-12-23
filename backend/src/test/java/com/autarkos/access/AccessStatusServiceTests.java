@@ -123,7 +123,7 @@ class AccessStatusServiceTests {
         var withIssue = new ApplicationView(
                 "memos", "Memos", "Notes", "", "", "", ApplicationRelationship.MANAGED, "installable",
                 "appinst_memos", AppOperationView.idle(), List.of(issue), "Installed", "Managed", "success", "success",
-                new ApplicationAction("manage", "Manage", "route", "/apps", null, false, ""), List.of(), base.runtime(), null, List.of());
+                new ApplicationAction("manage", "Manage", "route", "/apps", null, false, ""), List.of(), base.runtime(), null, List.of(), false);
         assertThat(service(TailscaleStatus.notConnected("Waiting for sign in."), List.of(withIssue)).status().issues())
                 .containsExactly(issue);
     }
@@ -149,6 +149,6 @@ class AccessStatusServiceTests {
         return new ApplicationView(
                 appId, name, "Security", "", "", "", ApplicationRelationship.MANAGED, "installable",
                 appInstanceId, AppOperationView.idle(), List.of(), "Installed", "Managed", "success", "success",
-                new ApplicationAction("manage", "Manage", "route", "/apps", null, false, ""), List.of(), runtime, null, List.of());
+                new ApplicationAction("manage", "Manage", "route", "/apps", null, false, ""), List.of(), runtime, null, List.of(), false);
     }
 }

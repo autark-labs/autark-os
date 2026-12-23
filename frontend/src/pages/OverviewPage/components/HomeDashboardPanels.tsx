@@ -1,33 +1,22 @@
+import { AppCardName } from '@/components/autark-os/AppCardName';
+import { launcherCardClass } from '@/components/primitives/SemanticVariants';
 import { AppBrowserLink } from '@/components/autark-os/AppBrowserLink';
-import type { LucideIcon } from 'lucide-react';
-import {
-  Activity,
-  ArrowUpRight,
-  Database,
-  ExternalLink,
-  HardDrive,
-  LockKeyhole,
-  MoreVertical,
-  Server,
-  Settings,
-  ShieldCheck,
-  Store,
-  Wifi,
-} from 'lucide-react';
+import { Activity, ArrowUpRight, ExternalLink, HardDrive, PackageOpen, Settings, ShieldCheck, Store, Wifi } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { useCurrentActivity } from '@/components/autark-os/NotificationCenter';
+import { OPEN_ACTIVITY_EVENT } from '@/lib/actionNotifications';
+import { currentJobStepText, jobTypeLabel } from '@/repositories/jobRepository';
 import { Link } from 'react-router-dom';
-import { launcherBadgeClass, launcherCardClass } from '@/components/primitives/SemanticVariants';
 import { cn } from '@/lib/utils';
 import type { ApplicationView } from '@/types/applicationState';
 import { applicationOpenUrl } from '@/repositories/applicationStateRepository.logic';
 import type { HomeSystemMetric } from '../extensions/OverviewPage.systemStatus';
 import { managedAppIconUrl } from '../extensions/OverviewPage.appTiles';
 import { applicationDeepLinkForManagedApp } from '../../ApplicationsPage/extensions/ApplicationsPage.deepLinks';
-import { AppArtwork } from '@/components/autark-os/AppArtwork';
-import { AppCardName } from '@/components/autark-os/AppCardName';
 
 
-export function InstalledAppsLauncher({ apps }: { apps: ApplicationView[] }) {
-  const shortcuts = apps.flatMap(app => app.launchers?.length
+export function InstalledAppsLauncher({ apps, stale }: { apps: ApplicationView[]; stale: boolean }) {
+  const shortcuts = apps.filter(app => !app.hiddenFromHome).flatMap(app => app.launchers?.length
     ? app.launchers.map(launcher => ({ app, key: launcher.id, name: launcher.name }))
     : [{ app, key: app.appInstanceId || app.id, name: app.name }]);
   return (
@@ -39,10 +28,12 @@ export function InstalledAppsLauncher({ apps }: { apps: ApplicationView[] }) {
           <ArrowUpRight className="size-3.5" />
         </Link>
       </div>
-      {apps.length > 0 ? (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6" role="list">
-          {shortcuts.slice(0, 6).map(({ app, key, name }, index) => <InstalledAppCard app={app} index={index} key={`${app.id}:${key}`} name={name} />)}
+      {shortcuts.length > 0 ? (
+        <div className="grid grid-cols-2 gap-2 xl:grid-cols-3" role="list">
+          {shortcuts.slice(0, 6).map(({ app, key, name }) => <InstalledAppCard app={app} stale={stale} key={`${app.id}:${key}`} name={name} />)}
         </div>
+      ) : apps.length ? (
+        <p>All shortcuts are hidden. Choose My Apps to show them again.</p>
       ) : (
         <EmptyAppCard />
       )}
@@ -50,63 +41,37 @@ export function InstalledAppsLauncher({ apps }: { apps: ApplicationView[] }) {
   );
 }
 
-function InstalledAppCard({ app, index, name }: { app: ApplicationView; index: number; name: string }) {
-  const openUrl = applicationOpenUrl(app);
+function InstalledAppCard({ app, stale, name }: { app: ApplicationView; stale: boolean; name: string }) {
+  const openUrl = !stale && applicationOpenUrl(app);
   const launchLabel = `${openUrl ? 'Open' : 'Manage'} ${name}`;
   const detailRoute = applicationDeepLinkForManagedApp(app.id, { panel: 'manage' });
   const iconUrl = managedAppIconUrl(app.runtime) || app.image;
   const status = appStatus(app.runtime?.state || 'unknown');
   return (
-    <article className={cn(launcherCardClass, 'h-56 min-w-0')} role="listitem">
+    <div role="listitem" className={cn(launcherCardClass, 'flex min-w-0 flex-col items-center gap-2 bg-slate-900/95 p-3 sm:flex-row sm:gap-3')}>
       <AppBrowserLink
         aria-label={launchLabel}
-        className="absolute inset-0 z-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-200/80"
+        title={launchLabel}
+        className="absolute inset-0 rounded-xl focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-200"
         href={openUrl || detailRoute}
         rel={openUrl ? 'noreferrer' : undefined}
         target={openUrl ? '_blank' : undefined}
       />
-      <div className="pointer-events-none relative z-10 flex h-full flex-col">
-        <AppArtwork
-          className="h-36 shrink-0 border-b border-sky-200/20"
-          iconUrl={iconUrl}
-          index={index}
-          name={name}
-          overlay={(
-            <>
-              <span className={launcherBadgeClass}>{app.launchers?.length ? 'Shortcut' : 'Managed app'}</span>
-              <div className="pointer-events-auto absolute right-1.5 top-1.5 z-20 flex items-center gap-0.5">
-                <AppBrowserLink
-                  aria-label={launchLabel}
-                  className="inline-flex size-5.5 items-center justify-center rounded-md text-slate-200 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200/80"
-                  href={openUrl || detailRoute}
-                  rel={openUrl ? 'noreferrer' : undefined}
-                  target={openUrl ? '_blank' : undefined}
-                >
-                  {openUrl ? <ExternalLink aria-hidden="true" className="size-3.5" /> : <Settings aria-hidden="true" className="size-3.5" />}
-                </AppBrowserLink>
-                <Link aria-label={`${name} management actions`} className="inline-flex size-5.5 items-center justify-center rounded-md text-slate-300 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200/80" to={detailRoute}>
-                  <MoreVertical className="size-3.5" />
-                </Link>
-              </div>
-            </>
-          )}
-        />
-        <div className="flex min-h-0 flex-1 flex-col px-3 pb-2 pt-2">
-          <AppCardName className="text-sm font-semibold text-white" name={name} />
-          <p className="m-0 truncate text-xs text-slate-200/70">{app.launchers?.length ? app.name : app.category}</p>
-          <div className="mt-auto flex items-center gap-1.5 border-t border-sky-200/10 pt-2 text-[0.7rem] font-medium text-slate-300">
-            <span className={cn('size-1.5 rounded-full', status.tone === 'success' ? 'bg-emerald-400' : status.tone === 'warning' ? 'bg-amber-400' : 'bg-slate-500')} />
-            <span>{status.label}</span>
-          </div>
-        </div>
+      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-slate-200 sm:size-14">
+        {iconUrl ? <img className="size-9 object-contain" src={iconUrl} alt="" /> : <PackageOpen className="text-slate-800" />}
+      </span>
+      <div className="grid w-full min-w-0 gap-1 text-center sm:text-left [&>div]:pointer-events-none [&_button]:pointer-events-auto">
+        <AppCardName className="text-sm font-semibold" name={name} />
+        <span className="text-xs text-slate-300">{stale ? 'Last known · ' : ''}{status.label}</span>
       </div>
-    </article>
+      {openUrl ? <ExternalLink className="hidden size-4 shrink-0 text-cyan-200 sm:block" /> : <Settings className="hidden size-4 shrink-0 text-cyan-200 sm:block" />}
+    </div>
   );
 }
 
 function EmptyAppCard() {
   return (
-    <div className="flex min-h-44 items-center justify-between gap-4 rounded-xl border border-dashed border-cyan-300/25 bg-slate-950/40 px-5 py-4">
+    <div className="flex min-h-32 flex-wrap items-center justify-between gap-4 rounded-xl border border-dashed border-cyan-300/25 bg-slate-950/40 px-5 py-4">
       <div className="flex items-center gap-3">
         <div className="grid size-12 place-items-center rounded-xl bg-cyan-400/10 text-cyan-200"><Store className="size-5" /></div>
         <div>
@@ -119,90 +84,49 @@ function EmptyAppCard() {
   );
 }
 
-export function DashboardSummaryGrid({ metrics }: { metrics: Record<'access' | 'backups' | 'docker' | 'storage', HomeSystemMetric> }) {
+export function HomeActivity() {
+  const { current, active, unavailable, checking } = useCurrentActivity();
+  const job = active[0];
+  if (checking || (!unavailable && !job && !current)) return null;
+  const action = current?.primaryAction;
+  const title = unavailable ? 'Activity unavailable' : job ? jobTypeLabel(job.type) : current?.title;
+  const detail = unavailable ? 'Open Activity to try again.' : job
+    ? job.status === 'queued' ? 'Queued' : currentJobStepText(job, 'Working')
+    : current?.body;
   return (
-    <div className="grid gap-3 lg:grid-cols-[minmax(0,1.25fr)_minmax(20rem,0.75fr)]">
-      <SystemStatusSummary metrics={metrics} />
-      <QuickLinksPanel />
-    </div>
+    <section aria-label="Home activity" className="flex flex-wrap items-center gap-4 rounded-2xl border border-sky-300/20 bg-slate-950/80 p-5">
+      <Activity className="size-5 text-cyan-200" />
+      <div className="min-w-0 flex-1 basis-48 break-words">
+        <h2 className="text-base font-semibold">{title}</h2>
+        <p className="mt-1 text-sm text-slate-300">{detail}</p>
+      </div>
+      {!unavailable && !job && action?.route && !action.disabled ? (
+        <Button asChild><Link to={action.route}>{action.label}</Link></Button>
+      ) : (
+        <Button onClick={() => window.dispatchEvent(new CustomEvent(OPEN_ACTIVITY_EVENT, { detail: { tab: 'now' } }))}>
+          {job && !unavailable ? 'View progress' : 'Open Activity'}
+        </Button>
+      )}
+    </section>
   );
 }
 
-function SystemStatusSummary({ metrics }: { metrics: Record<'access' | 'backups' | 'docker' | 'storage', HomeSystemMetric> }) {
+export function SystemStatusSummary({ metrics }: { metrics: Record<'access' | 'backups' | 'storage', HomeSystemMetric> }) {
   const items = [
-    { detail: metrics.docker.detail, icon: Server, label: 'Docker', tone: metrics.docker.tone, value: metrics.docker.value },
-    { detail: metrics.access.detail, icon: Wifi, label: 'Access', tone: metrics.access.tone, value: metrics.access.value },
-    { detail: metrics.backups.detail, icon: ShieldCheck, label: 'Backups', tone: metrics.backups.tone, value: metrics.backups.value },
-    { detail: metrics.storage.detail, icon: HardDrive, label: 'Storage', tone: metrics.storage.tone, value: metrics.storage.value },
+    { metric: metrics.storage, icon: HardDrive, label: 'Storage', to: '/storage' },
+    { metric: metrics.access, icon: Wifi, label: 'Access', to: '/access' },
+    { metric: metrics.backups, icon: ShieldCheck, label: 'Backups', to: '/backups' },
   ];
   return (
-    <section className="rounded-2xl border border-sky-300/20 bg-[#07142b]/90 p-4 shadow-xl shadow-slate-950/20" aria-labelledby="home-system-status-heading">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <ActivityIcon />
-          <h2 className="m-0 text-lg font-semibold text-white" id="home-system-status-heading">System Status</h2>
-        </div>
-        <Link className="inline-flex items-center gap-1 text-xs font-medium text-cyan-200 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70" to="/diagnostics">View all <ArrowUpRight className="size-3.5" /></Link>
-      </div>
-      <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 md:grid-cols-3" role="list">
-        {items.map((item) => <SystemStatusItem {...item} key={item.label} />)}
-      </div>
+    <section className="grid gap-3 sm:grid-cols-3" aria-label="System Status">
+      {items.map(({ metric, icon: Icon, label, to }) => (
+        <Link className="rounded-xl border border-sky-300/20 bg-slate-950/70 p-4 hover:border-cyan-300/60" key={label} to={to}>
+          <h2 className="flex items-center gap-2 text-sm font-semibold"><Icon className="size-4 text-cyan-200" />{label}</h2>
+          <p className={cn('mt-2 text-sm', statusToneClass(metric.tone))}>{metric.value}</p>
+          <p className="mt-1 text-xs text-slate-400">{metric.detail}</p>
+        </Link>
+      ))}
     </section>
-  );
-}
-
-function SystemStatusItem({ detail, icon: Icon, label, tone, value }: { detail: string; icon: LucideIcon; label: string; tone: string; value: string }) {
-  const statusTone = statusToneClass(tone);
-  return (
-    <div className="min-w-0 rounded-xl border border-sky-300/10 bg-slate-950/25 px-3 py-2.5" role="listitem">
-      <div className="flex items-center gap-2">
-        <Icon className="size-4 shrink-0 text-cyan-200/80" />
-        <p className="m-0 truncate text-xs font-semibold text-slate-200">{label}</p>
-      </div>
-      <div className="mt-2 flex items-center gap-1.5">
-        <span className={cn('size-1.5 shrink-0 rounded-full', statusTone.dot)} />
-        <p className={cn('m-0 truncate text-xs font-semibold', statusTone.text)}>{value}</p>
-      </div>
-      <p className="m-0 mt-1 line-clamp-1 text-[0.68rem] text-slate-500">{detail}</p>
-    </div>
-  );
-}
-
-function ActivityIcon() {
-  return <span className="grid size-7 place-items-center rounded-lg bg-cyan-400/10 text-cyan-200"><Activity className="size-4" /></span>;
-}
-
-function QuickLinksPanel() {
-  const links = [
-    { description: 'Open remote access', icon: LockKeyhole, label: 'Access Portal', to: '/access' },
-    { description: 'Discover new apps', icon: Store, label: 'App Store', to: '/discover' },
-    { description: 'View & restore', icon: ShieldCheck, label: 'Backups', to: '/backups' },
-    { description: 'View logs', icon: Database, label: 'System Logs', to: '/activity' },
-    { description: 'Network overview', icon: Wifi, label: 'Network', to: '/access' },
-    { description: 'Configure system', icon: Settings, label: 'Settings', to: '/settings' },
-  ];
-  return (
-    <section className="rounded-2xl border border-sky-300/20 bg-[#07142b]/90 p-4 shadow-xl shadow-slate-950/20" aria-labelledby="home-quick-links-heading">
-      <div className="mb-3 flex items-center gap-2.5">
-        <span className="grid size-7 place-items-center rounded-lg bg-indigo-400/10 text-indigo-200"><ArrowUpRight className="size-4" /></span>
-        <h2 className="m-0 text-lg font-semibold text-white" id="home-quick-links-heading">Quick Links</h2>
-      </div>
-      <div className="grid grid-cols-2 gap-2" role="list">
-        {links.map((link) => <QuickLinkItem {...link} key={link.label} />)}
-      </div>
-    </section>
-  );
-}
-
-function QuickLinkItem({ description, icon: Icon, label, to }: { description: string; icon: LucideIcon; label: string; to: string }) {
-  return (
-    <Link className="group flex min-w-0 items-center gap-2.5 rounded-xl border border-sky-300/10 bg-slate-950/25 px-2.5 py-2.5 transition hover:-translate-y-px hover:border-cyan-300/35 hover:bg-cyan-400/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/80" role="listitem" to={to}>
-      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-cyan-400/10 text-cyan-200 transition group-hover:bg-cyan-400/15"><Icon className="size-4" /></span>
-      <span className="min-w-0">
-        <span className="block truncate text-xs font-semibold text-slate-100">{label}</span>
-        <span className="mt-0.5 block truncate text-[0.68rem] text-slate-500">{description}</span>
-      </span>
-    </Link>
   );
 }
 
@@ -215,10 +139,7 @@ function appStatus(status: string) {
   return { label: status || 'Unavailable', tone: 'neutral' as const };
 }
 
-function statusToneClass(tone: string): { dot: string; text: string } {
-  if (tone === 'success' || tone === 'teal') return { dot: 'bg-emerald-400', text: 'text-emerald-200' };
-  if (tone === 'warning') return { dot: 'bg-amber-400', text: 'text-amber-200' };
-  if (tone === 'danger' || tone === 'critical') return { dot: 'bg-red-400', text: 'text-red-200' };
-  if (tone === 'info') return { dot: 'bg-cyan-300', text: 'text-cyan-200' };
-  return { dot: 'bg-slate-500', text: 'text-slate-300' };
+function statusToneClass(tone: HomeSystemMetric['tone']) {
+  if (tone === 'success' || tone === 'teal') return 'text-emerald-200';
+  return tone === 'warning' ? 'text-amber-200' : 'text-cyan-200';
 }

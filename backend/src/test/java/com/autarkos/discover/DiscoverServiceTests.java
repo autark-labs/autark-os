@@ -443,7 +443,7 @@ class DiscoverServiceTests {
         org.mockito.Mockito.when(backups.inventoryBackupCheck(org.mockito.ArgumentMatchers.any())).thenReturn(registration -> "");
         return new com.autarkos.apps.ApplicationInventoryService(
                 catalogService(), installedAppRepository, managedApps,
-                mock(com.autarkos.apps.recovery.AppRecoveryService.class), backups)
+                mock(com.autarkos.apps.recovery.AppRecoveryService.class), backups, mock(com.autarkos.system.ProjectSettingsRepository.class))
                 .apps(com.autarkos.testsupport.DockerInventoryTestData.empty(), observedServices.observedServices(), runtimes, Map.of());
     }
 

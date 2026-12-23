@@ -45,7 +45,7 @@ class ApplicationInventoryServiceTests {
     void activeInstallIsNotOfferedAsRecoveryBeforeRegistrationExists() {
         var repository = installedRepository();
         var recovery = recovery();
-        var inventory = new ApplicationInventoryService(catalogService(), repository, managedApps(repository), recovery, backups());
+        var inventory = new ApplicationInventoryService(catalogService(), repository, managedApps(repository), recovery, backups(), JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
         var evidence = List.of(observed("docker:syncthing", "syncthing", "owned_managed", "observed"));
         var operation = com.autarkos.api.AppOperationView.running("installing", "Installing", "install-1", "Starting services", "Starting services");
 
@@ -80,7 +80,7 @@ class ApplicationInventoryServiceTests {
                 "syncthing", "instance", "syncthing", "current-instance", runtimeRoot.resolve("apps/syncthing").toString(),
                 "installed", "owned", Instant.now(), Instant.now()));
         String privateUrl = "https://server.example.ts.net:14384";
-        var service = new ApplicationInventoryService(catalogService(), repository, managedApps(repository), recovery(), backups());
+        var service = new ApplicationInventoryService(catalogService(), repository, managedApps(repository), recovery(), backups(), JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
         var view = service.apps(DockerInventoryTestData.empty(), List.of(), List.of(runtime("syncthing", "Syncthing", privateUrl)), Map.of())
                 .stream().filter(application -> application.id().equals("syncthing")).findFirst().orElseThrow();
         assertThat(view.runtime().accessRoute().privateLinkStatus()).isEqualTo("verified");
@@ -115,7 +115,7 @@ class ApplicationInventoryServiceTests {
         when(snapshot.attest(org.mockito.ArgumentMatchers.<InstalledApp>any())).thenAnswer(invocation ->
                 invocation.getArgument(0) == null ? attestation.attest((InstalledApp) null) : result);
         Files.delete(runtimeRoot.resolve("apps/syncthing/compose.yaml"));
-        var service = new ApplicationInventoryService(catalogService(), repository, snapshot, recovery(), backups());
+        var service = new ApplicationInventoryService(catalogService(), repository, snapshot, recovery(), backups(), JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
         var view = service.apps(DockerInventoryTestData.empty(), List.of(), List.of(runtime("syncthing", "Syncthing", "http://localhost:18384")), Map.of())
                 .stream().filter(application -> application.id().equals("syncthing")).findFirst().orElseThrow();
         assertThat(view.availableActions()).filteredOn(action -> action.id().equals("settings")).singleElement().satisfies(action -> {
@@ -205,6 +205,19 @@ class ApplicationInventoryServiceTests {
                     assertThat(view.evidence()).isNull();
                 });
         assertThat(views).filteredOn(view -> !view.managed()).allSatisfy(view -> assertThat(view.launchers()).isEmpty());
+        var inventory = service(installedRepository, observedRepository);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> inventory.setHomeVisibility("jellyfin", "appinst_jellyfin", false))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> inventory.setHomeVisibility("vaultwarden", "prior-instance", false))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        java.util.function.Supplier<ApplicationView> managedView = () -> inventory.apps(
+                DockerInventoryTestData.empty(), observedService(observedRepository).observedServices(),
+                List.of(runtime("vaultwarden", "Family Passwords", "http://localhost:8090")), Map.of()).stream()
+                .filter(view -> view.id().equals("vaultwarden")).findFirst().orElseThrow();
+        inventory.setHomeVisibility("vaultwarden", "appinst_vaultwarden", false);
+        assertThat(managedView.get().hiddenFromHome()).isTrue();
+        inventory.setHomeVisibility("vaultwarden", "appinst_vaultwarden", true);
+        assertThat(managedView.get().hiddenFromHome()).isFalse();
         assertThat(views).filteredOn(view -> view.id().equals("jellyfin"))
                 .singleElement()
                 .satisfies(view -> {
@@ -325,7 +338,7 @@ class ApplicationInventoryServiceTests {
                 "autarkos_autark-os_vaultwarden", "appinst_vaultwarden", List.of("vaultwarden"), List.of(), List.of(),
                 List.of(), List.of("Restore registration"), List.of())));
         ApplicationInventoryService inventory = new ApplicationInventoryService(
-                catalogService(), repository, managedApps(repository), recovery, backups());
+                catalogService(), repository, managedApps(repository), recovery, backups(), JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
 
         ApplicationView view = app(inventory, observed, "vaultwarden");
 
@@ -394,7 +407,7 @@ class ApplicationInventoryServiceTests {
         ManagedAppAttestationService managedApps = managedApps(repository);
         Files.delete(runtimeRoot.resolve("apps/vaultwarden/manifest.yaml"));
         ApplicationInventoryService inventory = new ApplicationInventoryService(
-                catalogService(), repository, managedApps, recovery(), backups());
+                catalogService(), repository, managedApps, recovery(), backups(), JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
         ObservedService currentRuntime = observed(
                 "docker:vaultwarden", "vaultwarden", "owned_managed", "observed");
 
@@ -416,7 +429,7 @@ class ApplicationInventoryServiceTests {
                 catalogService(),
                 installedRepository,
                 managedApps(installedRepository),
-                recovery(), backups());
+                recovery(), backups(), JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
     }
 
     private com.autarkos.backups.BackupService backups() {

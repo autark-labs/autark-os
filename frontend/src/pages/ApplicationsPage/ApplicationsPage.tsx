@@ -1,3 +1,4 @@
+import { HomeShortcuts } from './components/HomeShortcuts';
 import { isManagedApplication } from '@/repositories/applicationStateRepository.logic';
 import axios from 'axios';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -355,6 +356,7 @@ export const ApplicationsPage = () => {
             {!appState.freshness.hasUsableData && <p>Waiting for confirmed app information.</p>}
             {appState.freshness.hasUsableData && !reviewApplications.length && !installingApplications.length && !attentionCount && <p>No apps need review.</p>}
           </ContextChip>
+          <HomeShortcuts />
         </AppsPageHeader>
       </ExtensionActionTarget>
 

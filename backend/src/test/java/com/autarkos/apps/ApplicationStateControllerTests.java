@@ -18,7 +18,7 @@ class ApplicationStateControllerTests {
         ApplicationStateService service = mock(ApplicationStateService.class);
         ApplicationState expected = state("idle", false);
         when(service.snapshot()).thenReturn(expected);
-        ApplicationStateController controller = new ApplicationStateController(service);
+        ApplicationStateController controller = new ApplicationStateController(service, mock(ApplicationInventoryService.class));
 
         assertThat(controller.state(false)).isSameAs(expected);
 
@@ -31,7 +31,7 @@ class ApplicationStateControllerTests {
         ApplicationStateService service = mock(ApplicationStateService.class);
         ApplicationState expected = state("idle", false);
         when(service.refreshNow()).thenReturn(expected);
-        ApplicationStateController controller = new ApplicationStateController(service);
+        ApplicationStateController controller = new ApplicationStateController(service, mock(ApplicationInventoryService.class));
 
         assertThat(controller.state(true)).isSameAs(expected);
 

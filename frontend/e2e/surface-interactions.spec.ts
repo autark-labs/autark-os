@@ -390,6 +390,7 @@ test('wide view opens global popovers, app management, and the Discover dialog',
   await expectNoHorizontalOverflow(page);
   await page.keyboard.press('Escape');
 
+  await page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('button', { name: 'Advanced' }).click();
   await page.getByRole('button', { name: /Docker:/i }).click();
   await expect(page.getByRole('dialog').getByText(/Docker ready/i)).toBeVisible();
   await page.keyboard.press('Escape');
@@ -456,8 +457,8 @@ test('narrow view keeps sheets and the backup dialog within the viewport', async
   await page.getByRole('button', { name: /Open system status/i }).click();
   await expect(page.getByRole('dialog')).toContainText(/System status/i);
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: /Open navigation/i }).click();
-  await expect(page.getByRole('dialog')).toContainText(/Autark-OS navigation/i);
+  await page.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link', { name: 'Storage' })).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await page.keyboard.press('Escape');
 

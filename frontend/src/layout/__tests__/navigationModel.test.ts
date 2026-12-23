@@ -14,10 +14,10 @@ test('system navigation keeps operational pages always reachable', () => {
   const groups = navigationGroups();
 
   assert.equal(groups.length, 2);
-  assert.equal(groups[1].label, 'System');
-  assert.deepEqual(groups[0].items.map((item) => item.label), ['Home', 'My Apps', 'Discover', 'Access', 'Backups']);
-  assert.deepEqual(groups[1].items.map((item) => item.label), ['Storage', 'Activity Log', 'Diagnostics']);
-  assert.deepEqual(systemNavigation.map((item) => item.to), ['/storage', '/activity', '/diagnostics']);
+  assert.equal(groups[1].label, 'Advanced');
+  assert.deepEqual(groups[0].items.map((item) => item.label), ['Home', 'My Apps', 'Discover', 'Backups']);
+  assert.deepEqual(groups[1].items.map((item) => item.label), ['Access', 'Storage', 'Activity Log', 'Diagnostics']);
+  assert.deepEqual(systemNavigation.map((item) => item.to), ['/access', '/storage', '/activity', '/diagnostics']);
 });
 
 test('old active concepts have intentional aliases to MVP routes', () => {
@@ -29,8 +29,8 @@ test('old active concepts have intentional aliases to MVP routes', () => {
 });
 
 test('primary navigation remains within MVP scope', () => {
-  assert.equal(primaryNavigation.length, 5);
-  assert.equal(primaryNavigation.find((item) => item.id === 'access')?.to, '/access');
+  assert.equal(primaryNavigation.length, 4);
+  assert.equal(systemNavigation.find((item) => item.id === 'access')?.to, '/access');
   assert.equal(primaryNavigation.some((item) => item.id === 'pro'), false);
 });
 

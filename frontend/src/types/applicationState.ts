@@ -30,6 +30,7 @@ export type ApplicationAction = {
 };
 
 export type ApplicationView = {
+  hiddenFromHome?: boolean;
   launchers?: { id: string; name: string }[];
   id: string;
   name: string;

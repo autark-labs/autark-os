@@ -26,7 +26,8 @@ public record ApplicationView(
         List<ApplicationAction> availableActions,
         AppRuntimeView runtime,
         ApplicationEvidence evidence,
-        List<Launcher> launchers) {
+        List<Launcher> launchers,
+        boolean hiddenFromHome) {
 
     public record Launcher(String id, String name) { }
 

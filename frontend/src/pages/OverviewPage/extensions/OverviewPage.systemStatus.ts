@@ -16,29 +16,25 @@ export function homeSummaryAvailability(summary: SystemSummary | null | undefine
   return summaryError ? 'unavailable' : 'loading';
 }
 
-export function homeSystemMetrics(summary: SystemSummary | null | undefined, availability: HomeSummaryAvailability): Record<'access' | 'backups' | 'docker' | 'storage', HomeSystemMetric> {
+export function homeSystemMetrics(summary: SystemSummary | null | undefined, availability: HomeSummaryAvailability): Record<'access' | 'backups' | 'storage', HomeSystemMetric> {
   if (!summary) {
     return unavailableMetrics(availability === 'available' ? 'unavailable' : availability);
   }
 
   return {
-    docker: summary.docker.ready
-      ? metric('Ready', 'Docker is ready.', 'success')
-      : metric('Needs setup', summary.docker.summary || 'Docker is not ready for app installs.', 'warning'),
     access: accessMetric(summary.access.mode, summary.access.summary),
     backups: backupMetric(summary.backups.state, summary.backups.summary),
     storage: storageMetric(summary.storage.state, summary.storage.summary),
   };
 }
 
-function unavailableMetrics(availability: Exclude<HomeSummaryAvailability, 'available'>): Record<'access' | 'backups' | 'docker' | 'storage', HomeSystemMetric> {
+function unavailableMetrics(availability: Exclude<HomeSummaryAvailability, 'available'>): Record<'access' | 'backups' | 'storage', HomeSystemMetric> {
   const checking = availability === 'loading';
   const value = checking ? 'Checking' : 'Status unavailable';
   const tone: HomeMetricTone = checking ? 'info' : 'warning';
   const suffix = checking ? 'is loading.' : 'could not be loaded.';
 
   return {
-    docker: metric(value, `Docker status ${suffix}`, tone),
     access: metric(value, `Access status ${suffix}`, tone),
     backups: metric(value, `Backup status ${suffix}`, tone),
     storage: metric(value, `Storage status ${suffix}`, checking ? 'info' : 'warning'),
@@ -56,6 +52,7 @@ function accessMetric(mode: string | null | undefined, detail: string | null | u
 
 function backupMetric(state: string | null | undefined, detail: string | null | undefined): HomeSystemMetric {
   if (state === 'protected_by_restore_point') return metric('Protected by restore point', detail || 'A completed restore point protects managed app data.', 'success');
+  if (state === 'destination_unavailable') return metric('Backup drive unavailable', detail || 'Check your backup drive.', 'warning');
   if (state === 'needs_restore_point') return metric('First backup needed', detail || 'At least one app needs a restore point.', 'warning');
   if (state === 'not_configured') return metric('Not configured', detail || 'No restore point is required yet.', 'info');
   return metric('Status unavailable', detail || 'Autark-OS could not determine backup protection.', 'warning');
