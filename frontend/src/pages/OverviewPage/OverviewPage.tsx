@@ -1,3 +1,4 @@
+import { StarterApps } from "@/components/autark-os/StarterApps";
 import { useOutletContext } from 'react-router-dom';
 import { isManagedApplication } from '@/repositories/applicationStateRepository.logic';
 import { usePreloadAppPages } from '@/routePreload';
@@ -40,6 +41,7 @@ function OverviewPage() {
         </HomeHero>
       </ExtensionActionTarget>
 
+      <StarterApps />
       <HomeActivity />
       {advanced && <SystemStatusSummary metrics={systemMetrics} />}
 

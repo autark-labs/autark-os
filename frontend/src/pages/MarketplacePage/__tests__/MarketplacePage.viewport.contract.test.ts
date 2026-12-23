@@ -8,12 +8,7 @@ const appList = readFileSync(resolve(process.cwd(), 'src/pages/MarketplacePage/M
 
 test('Discover keeps its first-run guidance without duplicating global recommendations', () => {
   assert.doesNotMatch(page, /CanonicalRecommendedAction/);
-  assert.match(page, /starterGuidanceVisible/);
-  assert.match(page, /starterRecommendation/);
-  assert.match(page, /catalogScope === 'starter'/);
-  assert.match(appList, /aria-label="Starter app recommendation"/);
-  assert.match(appList, /Start with \{appName\}/);
-  assert.match(appList, /Hide starter recommendation/);
+  assert.match(appList, /<StarterApps/);
   assert.doesNotMatch(page, /Recommended path/);
 });
 
@@ -26,12 +21,5 @@ test('Discover uses a compact bounded workspace with browse, catalog, and inspec
   assert.match(page, /onStatusFilterChange=\{setStatusFilter\}/);
   assert.doesNotMatch(page, /Showing new apps only|Hide installed/);
   assert.match(page, /<MarketplaceAppList/);
-  assert.match(page, /starterGuidance=\{starterGuidanceVisible/);
   assert.doesNotMatch(page, /function MarketplaceBrowseSidebar\([\s\S]*Start with one app/);
-});
-
-test('Discover preserves dismissal and explicit restoration of first-run guidance', () => {
-  assert.match(page, /window\.localStorage\.setItem\(START_HERE_DISMISSAL_KEY, 'true'\)/);
-  assert.match(page, /window\.localStorage\.removeItem\(START_HERE_DISMISSAL_KEY\)/);
-  assert.match(page, /onRestoreStarterGuidance=\{canRestoreStarterGuidance \? restoreStartHere : undefined\}/);
 });

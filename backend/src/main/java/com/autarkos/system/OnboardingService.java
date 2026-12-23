@@ -63,7 +63,7 @@ public class OnboardingService {
                 value(values, "privateAccessChoice", connected ? "already-connected" : "local-only"),
                 settings.automaticBackupsEnabled(),
                 settings.backupFrequency(),
-                listValue(values, "onboardingRecommendedApps", List.of()).stream().filter(ELIGIBLE_STARTERS::contains).toList(),
+                savedStarters(values),
                 listValue(values, "onboardingCompletedSteps", List.of()).stream()
                         .filter(step -> !"tailscale".equals(step) || connected).toList(),
                 doctor,
@@ -240,7 +240,11 @@ public class OnboardingService {
         return Instant.parse(value);
     }
 
-    private List<String> listValue(Map<String, String> values, String key, List<String> fallback) {
+    static List<String> savedStarters(Map<String, String> values) {
+        return listValue(values, "onboardingRecommendedApps", List.of()).stream().filter(ELIGIBLE_STARTERS::contains).toList();
+    }
+
+    private static List<String> listValue(Map<String, String> values, String key, List<String> fallback) {
         String value = values.get(key);
         if (value == null) {
             return fallback;

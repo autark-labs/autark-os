@@ -8,8 +8,37 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { downloadSources } from './extensions/MarketplacePage.logic';
 import { cn } from '@/lib/utils';
-import type { CatalogCheck, MarketplaceApp } from '@/types/marketplace';
+import type { CatalogCheck, InstallPlan, MarketplaceApp } from '@/types/marketplace';
+
+export function AppPermissions({ app, plan }: { app: MarketplaceApp; plan?: InstallPlan }) {
+  const runtime = app.runtime;
+  const services = runtime?.services?.length ? runtime.services : runtime ? [runtime] : [];
+  const technical = plan?.technical;
+  const ports = technical?.ports ?? services.flatMap(service => service.ports ?? []);
+  const volumes = technical?.volumes ?? services.flatMap(service => service.volumes ?? []);
+  const dockerControl = volumes.some(volume => volume.split(':')[0].endsWith('/docker.sock'));
+  const privileged = runtime?.privileged || services.some(service => service.privileged);
+  const network = technical?.network || runtime?.network;
+  return (
+    <div className="grid gap-1 text-xs leading-5 text-muted-foreground">
+      {dockerControl && <p className="text-app-status-warning-text">Can control Docker and change other apps on this server.</p>}
+      {network === 'host' && <p className="text-app-status-warning-text">Shares the server’s network directly.</p>}
+      {privileged && <p className="text-app-status-warning-text">Requests privileged access to the server.</p>}
+      <details>
+        <summary className="cursor-pointer font-medium text-foreground">Source and permissions</summary>
+        <p>Source · {app.source || 'Unavailable'}</p>
+        {downloadSources(app).map(source => <p key={source}>Download · {source}</p>)}
+        <p>Privileged mode · {privileged ? 'Requested' : runtime?.privileged === false && services.every(service => service.privileged === false) ? 'Off' : 'Unknown'}</p>
+        {!technical && <p>{runtime ? 'Catalog defaults. Installation settings can change these.' : 'Permission details unavailable.'}</p>}
+        {network && <p>Network · {network}</p>}
+        {[...new Set(ports)].map(port => <p key={port} className="break-all">Port · {port}</p>)}
+        {[...new Set(volumes.map(volume => volume.split(':')[0]))].map(path => <p key={path} className="break-all">Storage · {path}</p>)}
+      </details>
+    </div>
+  );
+}
 
 export function MarketplaceAppDetailsCard({ app, className, compact = false }: { app: MarketplaceApp; className?: string; compact?: boolean }) {
   return (
@@ -22,7 +51,6 @@ export function MarketplaceAppDetailsCard({ app, className, compact = false }: {
       </div>
 
       <dl className={cn('grid gap-x-5 gap-y-2 text-xs', compact ? 'mt-3' : 'mt-3 sm:grid-cols-2')}>
-        <DetailLine label="Source" value={app.source || 'Unavailable'} />
         <DetailLine label="Maintainer" value={app.maintainer || 'Unavailable'} />
         <DetailLine label="Startup tested" value={checkLabel(app.review?.startupCheck)} />
         <DetailLine label="Last qualification" value={checkLabel(app.review?.lastQualification)} />
@@ -36,6 +64,7 @@ export function MarketplaceAppDetailsCard({ app, className, compact = false }: {
         </>}
       </dl>
 
+      <AppPermissions app={app} />
       <p className="mt-3 text-xs leading-5 text-muted-foreground">{app.supportSummary}</p>
 
       <Collapsible className="mt-3 border-t border-sky-300/10 pt-3">

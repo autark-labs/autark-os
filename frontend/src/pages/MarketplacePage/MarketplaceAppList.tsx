@@ -1,6 +1,7 @@
+import { StarterApps } from '@/components/autark-os/StarterApps';
 import { AppBrowserLink } from '@/components/autark-os/AppBrowserLink';
 import { applicationOpenUrl } from '@/repositories/applicationStateRepository.logic';
-import { ChevronDown, ExternalLink, Filter, Loader2, MoreVertical, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { ChevronDown, ExternalLink, Filter, Loader2, MoreVertical, Search, SlidersHorizontal } from 'lucide-react';
 import { AppCardName } from '@/components/autark-os/AppCardName';
 import { ProjectDarkControlButton } from '@/components/primitives/ProjectButtons';
 import {
@@ -22,14 +23,7 @@ import { AppImage, marketplaceStatusTone } from './MarketplacePage.shared';
 type MarketplaceAppListProps = {
   apps: DiscoverAppView[];
   installingAppId?: string | null;
-  onRestoreStarterGuidance?: () => void;
   selectedAppId: string;
-  starterGuidance?: {
-    appName: string;
-    detail: string;
-    onDismiss: () => void;
-    onReview: () => void;
-  } | null;
   onSelect: (appId: string) => void;
 };
 
@@ -103,10 +97,10 @@ export function MarketplaceCatalogToolbar({ onSearchChange, onSortChange, onStat
   );
 }
 
-export function MarketplaceAppList({ apps, installingAppId = null, onRestoreStarterGuidance, selectedAppId, starterGuidance = null, onSelect }: MarketplaceAppListProps) {
+export function MarketplaceAppList({ apps, installingAppId = null, selectedAppId, onSelect }: MarketplaceAppListProps) {
   return (
     <section aria-label="Discover app catalog" className="flex min-h-0 flex-1 flex-col p-3">
-      {starterGuidance ? <StarterGuidance {...starterGuidance} /> : onRestoreStarterGuidance ? <RestoreStarterGuidance onRestore={onRestoreStarterGuidance} /> : null}
+      <StarterApps />
       {apps.length ? (
         <div className="grid min-h-0 flex-1 grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] content-start gap-3 overflow-y-auto pr-1 lg:overscroll-contain">
           {apps.map((app) => (
@@ -125,40 +119,6 @@ export function MarketplaceAppList({ apps, installingAppId = null, onRestoreStar
         </div>
       )}
     </section>
-  );
-}
-
-function StarterGuidance({ appName, detail, onDismiss, onReview }: NonNullable<MarketplaceAppListProps['starterGuidance']>) {
-  return (
-    <section aria-label="Starter app recommendation" className="mb-3 flex shrink-0 items-center justify-between gap-3 rounded-xl border border-sky-300/15 bg-slate-800/60 px-3 py-2.5">
-      <div className="flex min-w-0 items-start gap-2.5">
-        <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-cyan-300/12 text-cyan-200">
-          <Sparkles aria-hidden="true" className="size-3.5" />
-        </span>
-        <div className="min-w-0">
-          <p className="text-xs font-semibold text-white">Start with {appName}</p>
-          <p className="mt-0.5 text-xs leading-4 text-sky-100/70">{detail}</p>
-        </div>
-      </div>
-      <div className="flex shrink-0 items-center gap-1.5">
-        <button className="rounded-md px-2 py-1 text-xs font-medium text-cyan-200 transition hover:bg-cyan-300/12 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300" onClick={onReview} type="button">
-          Review
-        </button>
-        <button aria-label="Hide starter recommendation" className="grid size-6 place-items-center rounded-md text-sky-100/60 transition hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300" onClick={onDismiss} type="button">
-          <X aria-hidden="true" className="size-3.5" />
-        </button>
-      </div>
-    </section>
-  );
-}
-
-function RestoreStarterGuidance({ onRestore }: { onRestore: () => void }) {
-  return (
-    <div className="mb-2 flex shrink-0 justify-end">
-      <button className="rounded-md px-2 py-1 text-xs text-sky-100/60 transition hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300" onClick={onRestore} type="button">
-        Show starter tip
-      </button>
-    </div>
   );
 }
 

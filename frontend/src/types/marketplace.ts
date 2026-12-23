@@ -110,6 +110,9 @@ export type MarketplaceApp = {
   health: MarketplaceHealth;
   smokeTests: CatalogSmokeTest[];
   runtime?: {
+    image?: string;
+    privileged?: boolean;
+    network?: string;
     ports?: string[];
     runtimeRoot?: string;
     volumes?: string[];

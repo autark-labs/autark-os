@@ -13,7 +13,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import type { DiscoverInstallPreview, DiscoverSetupSchema } from '@/types/discover';
 import type { MarketplaceApp } from '@/types/marketplace';
-import { InstallCaution } from './MarketplaceAppInformation';
+import { AppPermissions, InstallCaution } from './MarketplaceAppInformation';
 import { customizableInputs } from './MarketplaceAppSettingsDialog';
 
 type InstallWizardProps = {
@@ -35,9 +35,9 @@ type InstallWizardProps = {
 
 const sectionIcons: Record<string, LucideIcon> = { create: PackageOpen, connect: LockKeyhole, protect: Cloud, check: Check, afterInstall: Info };
 
-type InstallControlsProps = Omit<InstallWizardProps, 'app' | 'open' | 'onOpenChange'>;
+type InstallControlsProps = Omit<InstallWizardProps, 'open' | 'onOpenChange'>;
 
-export function InstallControls({ installLocked, installStatusMessage, installing, installPreview, previewError,
+export function InstallControls({ app, installLocked, installStatusMessage, installing, installPreview, previewError,
   onRequestPlan, onInstall, onOpenSettings, setupAnswers, setupSchema, hasAppSettings }: InstallControlsProps) {
   const ready = Boolean(installPreview?.valid && installPreview.planId);
   const blocked = installLocked || installing || !ready;
@@ -56,6 +56,7 @@ export function InstallControls({ installLocked, installStatusMessage, installin
       {installPreview?.warnings.map(warning => (
         <p className="text-xs leading-5 text-app-status-warning-text" key={warning.message}>{warning.message}</p>
       ))}
+      {!installing && <AppPermissions app={app} plan={installPreview?.valid ? installPreview.technicalDetails : undefined} />}
       {previewError && <ProjectDarkControlButton onClick={onRequestPlan} type="button">Retry plan</ProjectDarkControlButton>}
       <DisabledAction disabled={blocked} reason={reason}>
         <ProjectPrimaryButton className="w-full" disabled={blocked} onClick={() => void onInstall()} type="button">
@@ -119,6 +120,7 @@ export function InstallWizard({ app, hasAppSettings, installLocked, installPrevi
 
         <div className="grid gap-2">
           {installLocked && <InstallBlockedCard message={installStatusMessage} />}
+          <AppPermissions app={app} plan={installPreview?.valid ? installPreview.technicalDetails : undefined} />
           <InstallCaution app={app} />
           {!planReady && <div className="grid gap-2 rounded-lg border border-border bg-muted p-3 text-sm" role="status">
             <p>{planMessage}</p>

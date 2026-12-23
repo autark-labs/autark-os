@@ -1,3 +1,4 @@
+import { StarterReview } from '@/components/autark-os/StarterApps';
 import { appDrive, type DriveChoice } from '@/api/appDrive';
 import { AppDrivePicker, useAppDrives } from '@/components/autark-os/AppDrivePicker';
 import { formatStorageBytes } from '@/pages/StoragePage/StoragePage.presentation';
@@ -147,7 +148,7 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
     }
   }
 
-  const finish = useCallback(async () => {
+  const finish = useCallback(async (start?: () => Promise<void>) => {
     if (!state || !readiness) return;
     if (!readiness.canCompleteOnboarding) {
       setError(readiness.summary);
@@ -161,12 +162,14 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
     setError(null);
     try {
       const completed = await SystemAPIClient.completeOnboarding(advancedFinish);
+      await start?.();
       onComplete(completed.privateAccessChoice === 'setup-now' && !completed.tailscaleConnected);
     } catch (saveError) {
       // Completion may have committed before its response was lost. This small
       // durable read does not depend on the host checks that may currently fail.
       const progress = await SystemAPIClient.setupProgress().catch(() => null);
       if (progress?.setupComplete) {
+        await start?.();
         onComplete(state.privateAccessChoice === 'setup-now' && !state.tailscaleConnected);
         return;
       }
@@ -182,6 +185,8 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
       setSaving(false);
     }
   }, [advancedFinish, checkDrives, onComplete, readiness, state]);
+
+  const FinishButton = selected.length ? ProjectDarkControlButton : ProjectPrimaryButton;
 
   const updateDraft = useCallback((updates: Partial<OnboardingDraft>) => {
     setDraft((currentDraft) => ({ ...currentDraft, ...updates }));
@@ -210,7 +215,7 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
 
         <WizardCard icon={isReviewStep ? ShieldCheck : ServerCog}
           title={isReviewStep ? 'Review your choices' : 'Make it yours'}
-          text={isReviewStep ? 'Your settings are saved. Finishing setup won’t install any apps.' : 'Choose how this server stores your data.'}>
+          text={isReviewStep ? 'Your settings are saved. Only apps you approve will be installed.' : 'Choose how this server stores your data.'}>
           <fieldset className="grid min-w-0 gap-5" disabled={saving}>
             {(existing.length > 0 || setupStatus?.existingInstall?.resources?.length || setupStatus?.existingInstall?.conflict) ? (
               <aside className="rounded-xl border border-amber-300/30 bg-amber-500/10 p-4 text-sm text-amber-100">
@@ -226,7 +231,7 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
             )}
             {isReviewStep ? (
               <ReviewStep advancedFinish={advancedFinish} draft={draft} onAdvancedFinishChange={setAdvancedFinish}
-                readiness={readiness} state={state} shortlist={selected.map(app => app.label).join(', ')} />
+                readiness={readiness} state={state} starterCount={selected.length} />
             ) : (
               <>
                 <DeviceStep deviceName={draft.deviceName} onDeviceNameChange={deviceName => updateDraft({ deviceName })} />
@@ -240,23 +245,26 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                 </div>
                 <BackupsStep state={drive ? { ...state, backupDrives: state.backupDrives?.filter(d => d.identity !== drive.id) } : state} draft={draft} onChange={updateDraft} />
                 <details className="rounded-xl border border-sky-400/25 p-4">
-                  <summary className="cursor-pointer font-semibold text-cyan-200">Access and optional apps</summary>
+                  <summary className="cursor-pointer font-semibold text-cyan-200">Access options</summary>
                   <div className="mt-4 grid gap-4">
                     <AccessStep draft={draft} onChange={updateDraft} state={state} />
-                    <h3 className="font-semibold">Save ideas for Discover</h3>
-                    <p className="text-sm text-slate-300">Choose any suggestions you like, or leave the list empty. Nothing is installed during setup.</p>
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      {choices.map(app => <ChoiceCard active={draft.selectedApps.includes(app.id)} detail={app.detail} key={app.id} label={app.label} onClick={() => toggleApp(app.id)} />)}
-                    </div>
-                    {selected.length > 0 && <ProjectDarkControlButton onClick={() => updateDraft({ selectedApps: [] })} type="button">Clear shortlist</ProjectDarkControlButton>}
                   </div>
                 </details>
+                {!!choices.length && <div className="grid gap-3">
+                  <h3 className="font-semibold">Choose your first apps</h3>
+                  <p className="text-sm text-slate-300">Choose any apps or start empty. Nothing installs until you approve it.</p>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    {choices.map(app => <ChoiceCard active={draft.selectedApps.includes(app.id)} detail={app.detail} key={app.id} label={app.label} onClick={() => toggleApp(app.id)} />)}
+                  </div>
+                  {selected.length > 0 && <ProjectDarkControlButton onClick={() => updateDraft({ selectedApps: [] })} type="button">Clear shortlist</ProjectDarkControlButton>}
+                </div>}
               </>
             )}
             <details className="text-sm text-slate-300" open={!readiness?.canCompleteOnboarding || undefined}>
               <summary className="cursor-pointer font-semibold">Server checks · {readiness?.headline}</summary>
               <ReadinessStep state={state} />
             </details>
+            {isReviewStep && !!selected.length && !missingDrive && <StarterReview revision="initial" ids={selected.map(app => app.id)} disabled={saving || !canFinish} finish={finish} />}
           </fieldset>
         </WizardCard>
 
@@ -272,10 +280,10 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
             <ProjectPrimaryButton disabled={saving} onClick={() => void reconnectDrive()} type="button">Check reconnected drive</ProjectPrimaryButton>
           </div> : isReviewStep ? (
             <DisabledAction disabled={saving || !canFinish} reason={saving ? 'Autark-OS is already saving setup.' : readiness?.summary || 'Review setup before finishing.'}>
-              <ProjectPrimaryButton disabled={saving || !canFinish} onClick={() => void finish()} type="button">
+              <FinishButton disabled={saving || !canFinish} onClick={() => void finish()} type="button">
                 {saving ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
-                {advancedFinish ? 'Finish anyway' : 'Finish setup'}
-              </ProjectPrimaryButton>
+                {selected.length ? 'Save for later' : advancedFinish ? 'Finish anyway' : 'Finish setup'}
+              </FinishButton>
             </DisabledAction>
           ) : (
             <ProjectPrimaryButton disabled={saving} onClick={() => void move(true)} type="button">
@@ -373,7 +381,7 @@ function BackupsStep({ state, draft, onChange }: { state: OnboardingState; draft
   );
 }
 
-function ReviewStep({ advancedFinish, draft, onAdvancedFinishChange, readiness, state, shortlist }: { shortlist: string; advancedFinish: boolean; draft: OnboardingDraft; onAdvancedFinishChange: (value: boolean) => void; readiness: OnboardingState['doctor']['readiness'] | undefined; state: OnboardingState }) {
+function ReviewStep({ advancedFinish, draft, onAdvancedFinishChange, readiness, state, starterCount }: { starterCount: number; advancedFinish: boolean; draft: OnboardingDraft; onAdvancedFinishChange: (value: boolean) => void; readiness: OnboardingState['doctor']['readiness'] | undefined; state: OnboardingState }) {
   return (
     <div className="grid gap-4">
       <div className="grid gap-3 rounded-xl border border-sky-400/25 bg-slate-800 p-4 text-sm">
@@ -382,7 +390,7 @@ function ReviewStep({ advancedFinish, draft, onAdvancedFinishChange, readiness, 
         <SummaryLine label="Access" value={privateAccessSummary(draft.privateAccessChoice, state.tailscaleConnected)} />
         <SummaryLine label="Backups" value={backupSummary(draft.backupPosture, draft.automaticBackups)} />
         {draft.backupPosture === 'external' && <SummaryLine label="Folder" value={draft.backupDestination} />}
-        <SummaryLine label="Discover shortlist" value={shortlist || 'No starter apps'} />
+        <SummaryLine label="Starter apps" value={starterCount ? starterCount + ' selected' : 'No starter apps'} />
       </div>
       <p className="text-sm text-slate-300">Choosing a backup schedule does not create a backup. Check Backups for verified restore points.</p>
       {readiness?.finishAnywayRequiresAdvanced && readiness.canCompleteOnboarding && <label className="flex gap-3 rounded-xl border border-amber-300/25 bg-amber-500/10 p-4 text-sm text-amber-100"><Checkbox checked={advancedFinish} onCheckedChange={(checked) => onAdvancedFinishChange(Boolean(checked))} /><span><span className="block font-semibold">Finish with optional work remaining</span><span className="mt-1 block leading-6">You can return to Access or Diagnostics after setup to finish the remaining optional checks.</span></span></label>}
