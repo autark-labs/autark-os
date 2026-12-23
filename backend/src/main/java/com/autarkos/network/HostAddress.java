@@ -1,6 +1,7 @@
 package com.autarkos.network;
 
 import java.net.Inet4Address;
+import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
 import java.net.URI;
 import java.nio.file.Files;
@@ -13,6 +14,11 @@ public final class HostAddress {
     private HostAddress() { }
 
     public static String lanAddress() {
+        var address = lanInterface();
+        return address == null ? "localhost" : address.getAddress().getHostAddress();
+    }
+
+    static InterfaceAddress lanInterface() {
         try {
             String preferred = defaultRouteInterface(Files.readAllLines(Path.of("/proc/net/route")));
             var interfaces = NetworkInterface.networkInterfaces()
@@ -21,15 +27,15 @@ public final class HostAddress {
                             .thenComparing(NetworkInterface::getName)).toList();
             for (var network : interfaces) {
                 if (!network.isUp() || network.isLoopback() || network.isVirtual()) continue;
-                var address = network.inetAddresses()
-                        .filter(value -> value instanceof Inet4Address && value.isSiteLocalAddress())
+                var address = network.getInterfaceAddresses().stream()
+                        .filter(value -> value.getAddress() instanceof Inet4Address && value.getAddress().isSiteLocalAddress())
                         .findFirst();
-                if (address.isPresent()) return address.get().getHostAddress();
+                if (address.isPresent()) return address.get();
             }
         } catch (Exception ignored) {
             // No usable LAN address: keep the link explicitly server-local.
         }
-        return "localhost";
+        return null;
     }
 
     static boolean eligibleInterface(String name) {
