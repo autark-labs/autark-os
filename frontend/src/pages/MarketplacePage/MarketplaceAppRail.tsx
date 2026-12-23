@@ -111,7 +111,7 @@ export function MarketplaceAppRail({ appView, detailsOpen, installControls, inst
               </ProjectDarkControlButton>
             </div>
 
-            <MarketplaceAppDetailsCard app={appView.app} className="mt-3" compact />
+            {/* <MarketplaceAppDetailsCard app={appView.app} className="mt-3" compact /> */}
           </div>
         </section>
       </div>
