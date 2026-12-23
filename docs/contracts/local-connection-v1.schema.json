@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Autark local connection snapshot v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version", "serverId", "serverKeyId", "memberId", "deviceId", "grantId",
+    "revision", "state", "scopes", "checkedAt", "expiresAt"
+  ],
+  "properties": {
+    "version": { "const": 1 },
+    "serverId": { "type": "string", "pattern": "^pos_[a-f0-9]{32}$" },
+    "serverKeyId": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "memberId": { "$ref": "#/$defs/id" },
+    "deviceId": { "$ref": "#/$defs/id" },
+    "grantId": { "$ref": "#/$defs/id" },
+    "revision": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+    "state": { "enum": ["active", "expired", "revoked"] },
+    "scopes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "enum": ["photos.submit.own", "receipts.read.own"] }
+    },
+    "checkedAt": { "$ref": "#/$defs/seconds" },
+    "expiresAt": { "$ref": "#/$defs/seconds" }
+  },
+  "if": { "properties": { "state": { "const": "active" } } },
+  "then": { "properties": { "scopes": { "minItems": 1 } } },
+  "else": { "properties": { "scopes": { "maxItems": 0 } } },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+    "seconds": { "type": "integer", "minimum": 1, "maximum": 253402300799 }
+  }
+}

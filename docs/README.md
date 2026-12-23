@@ -26,6 +26,7 @@ The repository README is the public overview. These guides focus on installing, 
 - [Technical installation](./technical-installation.md): release artifacts, supported hosts, preflight checks, runtime storage, and installed paths.
 - [Portable and offline installation](./offline-install.md): verify and install copied release artifacts without downloading during setup.
 - [Service and storage reference](./runtime-and-storage.md): the installed service, durable data paths, systemd, Docker access, and direct Tailscale access.
+- [Companion local connection v1](./contracts/local-connection-v1.md) defines identity, access and freshness for future phone pairing.
 - [Autark Pro CE invariants](./pro/ce-invariants.md): release-blocking rules that keep Community Edition complete when Pro is absent or unhealthy.
 - [Autark Pro device identity](./pro/device-identity.md): local Ed25519 identity storage, permissions, and root-only recovery commands.
 - [Autark Pro repository inventory](./pro/repository-inventory.md): public/private ownership, current integration seams, and prototype boundaries.
