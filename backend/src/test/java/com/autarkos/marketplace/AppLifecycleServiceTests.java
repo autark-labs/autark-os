@@ -84,6 +84,26 @@ class AppLifecycleServiceTests {
 
     @BeforeEach
     void setUp() throws Exception {
+        openServices();
+        Path appRoot = runtimeRoot.resolve("apps/vaultwarden");
+        Files.createDirectories(appRoot);
+        Files.writeString(appRoot.resolve("compose.yaml"), "services:\n  vaultwarden:\n    image: vaultwarden/server:1.36.0\n    ports:\n      - '8090:80'\n    labels:\n      - autark-os.instance-id=test-owner\n");
+        repository.save(new InstalledApp("vaultwarden", "Vaultwarden", "Installed", appRoot.toString(), "autark-os-vaultwarden", "http://localhost:8090", Instant.parse("2026-06-11T00:00:00Z")));
+        repository.saveOwnershipMetadata(new RuntimeModels.InstalledAppOwnershipMetadata(
+                "vaultwarden",
+                "appinst_vaultwarden",
+                "vaultwarden",
+                "pos_test",
+                appRoot.toString(),
+                "ready",
+                "owned",
+                Instant.parse("2026-06-11T00:00:00Z"),
+                Instant.parse("2026-06-11T00:00:00Z")));
+        ManagedAppTestContract.writeAll(repository, runtimeLayout, identity);
+        repository.recordEvent("vaultwarden", "installed", "Vaultwarden installed successfully.");
+    }
+
+    void openServices() {
         AutarkOsRuntimeProperties properties = new AutarkOsRuntimeProperties();
         properties.setRuntimeRoot(runtimeRoot.toString());
         runtimeLayout = new RuntimeLayout(properties);
@@ -115,22 +135,53 @@ class AppLifecycleServiceTests {
                 managedApps(),
                 accessChecker,
                 dockerInventory(), checkpointJobs);
-        Path appRoot = runtimeRoot.resolve("apps/vaultwarden");
-        Files.createDirectories(appRoot);
-        Files.writeString(appRoot.resolve("compose.yaml"), "services:\n  vaultwarden:\n    image: vaultwarden/server:1.36.0\n    ports:\n      - '8090:80'\n    labels:\n      - autark-os.instance-id=test-owner\n");
-        repository.save(new InstalledApp("vaultwarden", "Vaultwarden", "Installed", appRoot.toString(), "autark-os-vaultwarden", "http://localhost:8090", Instant.parse("2026-06-11T00:00:00Z")));
-        repository.saveOwnershipMetadata(new RuntimeModels.InstalledAppOwnershipMetadata(
-                "vaultwarden",
-                "appinst_vaultwarden",
-                "vaultwarden",
-                "pos_test",
-                appRoot.toString(),
-                "ready",
-                "owned",
-                Instant.parse("2026-06-11T00:00:00Z"),
-                Instant.parse("2026-06-11T00:00:00Z")));
-        ManagedAppTestContract.writeAll(repository, runtimeLayout, identity);
-        repository.recordEvent("vaultwarden", "installed", "Vaultwarden installed successfully.");
+    }
+
+    @Test
+    void sharedLaunchersDoNotFollowAReplacementInstallationOrAnotherOwner() {
+        var previous = repository.ownershipFor("vaultwarden").orElseThrow();
+        service.attachLauncher(previous.appId(), previous.appInstanceId(), "first", "First");
+        for (boolean replaced : List.of(true, false)) {
+            repository.saveOwnershipMetadata(new RuntimeModels.InstalledAppOwnershipMetadata(
+                    previous.appId(), replaced ? "new" : previous.appInstanceId(), previous.catalogAppId(),
+                    replaced ? previous.autarkOsInstanceId() : "another-host", previous.runtimePathOrHash(),
+                    previous.installState(), previous.ownershipStatus(), previous.createdAt(), previous.updatedAt()));
+            assertThat(repository.activeLaunchers()).isEmpty();
+            assertThat(repository.launcherCount(previous.appId())).isZero();
+        }
+        repository.saveOwnershipMetadata(previous);
+        assertThat(repository.activeLaunchers()).hasSize(1);
+    }
+
+    @Test
+    void sharedLaunchersSurviveRestartAndCannotRemoveOrRetargetTheService() throws Exception {
+        var data = runtimeRoot.resolve("apps/vaultwarden/important.txt");
+        Files.writeString(data, "keep this library");
+        String app = "vaultwarden";
+        String instance = repository.ownershipFor(app).orElseThrow().appInstanceId();
+        service.uninstallPlan(app);
+        service.attachLauncher(app, instance, "first", "First");
+        service.attachLauncher(app, instance, "first", "First");
+        service.attachLauncher(app, instance, "second", "Second");
+        assertThatThrownBy(() -> service.attachLauncher(app, instance, "first", "Other")).hasMessageContaining("changed");
+        assertThatThrownBy(() -> service.attachLauncher(app, "replaced", "third", "Third")).hasMessageContaining("changed");
+        assertThatThrownBy(() -> service.uninstallPlan(app)).hasMessageContaining("shortcuts");
+        assertThatThrownBy(() -> service.uninstall(app)).hasMessageContaining("shortcuts");
+
+        JpaTestRepositories.close(runtimeLayout);
+        openServices();
+        assertThat(repository.activeLaunchers()).extracting(row -> row.getLauncherId()).containsExactly("first", "second");
+        assertThatThrownBy(() -> service.detachLauncher(app, "old-instance", "second")).hasMessageContaining("changed");
+        service.detachLauncher(app, instance, "first");
+        service.detachLauncher(app, instance, "first");
+        assertThat(repository.activeLaunchers()).extracting(row -> row.getLauncherId()).containsExactly("second");
+        assertThatThrownBy(() -> service.uninstall(app)).hasMessageContaining("shortcuts");
+        assertThat(repository.findAllApps()).hasSize(1);
+        assertThat(data).hasContent("keep this library");
+        service.detachLauncher(app, instance, "second");
+        assertThat(service.uninstallPlan(app)).isNotNull();
+        assertThat(repository.findAppById(app)).isPresent();
+        assertThat(data).hasContent("keep this library");
     }
 
     @Test

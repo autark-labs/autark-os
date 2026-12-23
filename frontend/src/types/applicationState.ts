@@ -30,6 +30,7 @@ export type ApplicationAction = {
 };
 
 export type ApplicationView = {
+  launchers?: { id: string; name: string }[];
   id: string;
   name: string;
   category: string;

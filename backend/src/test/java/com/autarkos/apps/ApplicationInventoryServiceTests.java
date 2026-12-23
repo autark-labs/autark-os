@@ -171,6 +171,10 @@ class ApplicationInventoryServiceTests {
                 Instant.parse("2026-06-21T12:00:00Z"),
                 Instant.parse("2026-06-21T12:00:00Z")));
 
+        installedRepository.insertLauncher("vaultwarden", "appinst_vaultwarden", "one", "One");
+        installedRepository.insertLauncher("vaultwarden", "appinst_vaultwarden", "two", "Two");
+        installedRepository.insertLauncher("jellyfin", "appinst_jellyfin", "foreign", "Other");
+
         ObservedServiceRepository observedRepository = observedRepository();
         observedRepository.upsert(observed("docker:found_jellyfin", "jellyfin", "foreign_autark_os", "observed"));
         observedRepository.upsert(observed("docker:found_homepage", "homepage", "legacy_autark_os", "observed"));
@@ -191,9 +195,16 @@ class ApplicationInventoryServiceTests {
                     assertThat(view.managed()).isTrue();
                     assertThat(view.primaryAction()).isEqualTo(new ApplicationAction("manage", "Manage", "route", "/apps?focus=managed%3Avaultwarden&panel=manage", null, false, ""));
                     assertThat(view.appInstanceId()).isEqualTo("appinst_vaultwarden");
+                    assertThat(view.launchers()).extracting(ApplicationView.Launcher::id).containsExactly("one", "two");
+                    assertThat(view.availableActions()).filteredOn(action -> action.id().equals("uninstall"))
+                            .singleElement().satisfies(action -> {
+                                assertThat(action.disabled()).isTrue();
+                                assertThat(action.reason()).contains("shortcuts");
+                            });
                     assertThat(view.runtime()).isNotNull();
                     assertThat(view.evidence()).isNull();
                 });
+        assertThat(views).filteredOn(view -> !view.managed()).allSatisfy(view -> assertThat(view.launchers()).isEmpty());
         assertThat(views).filteredOn(view -> view.id().equals("jellyfin"))
                 .singleElement()
                 .satisfies(view -> {

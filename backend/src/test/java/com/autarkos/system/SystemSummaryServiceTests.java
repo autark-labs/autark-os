@@ -152,7 +152,7 @@ class SystemSummaryServiceTests {
         return new ApplicationView(
                 catalogAppId, name, "General", "", "", "", ApplicationRelationship.MANAGED, "installable",
                 appInstanceId, AppOperationView.idle(), issues, "Installed", "Managed", "success", "success",
-                new ApplicationAction("manage", "Manage", "route", "/apps", null, false, ""), List.of(), runtime, null);
+                new ApplicationAction("manage", "Manage", "route", "/apps", null, false, ""), List.of(), runtime, null, List.of());
     }
 
     private SystemSetupModels.SystemSetupStatus setupStatus(String status, String dockerVersion) {

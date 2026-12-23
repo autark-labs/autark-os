@@ -20,6 +20,7 @@ import com.autarkos.apps.recovery.AppRecoveryService;
 import com.autarkos.host.DockerInventorySnapshot;
 import com.autarkos.host.ObservedService;
 import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
+import com.autarkos.marketplace.install.AppLifecycleService;
 import com.autarkos.marketplace.install.AppRuntimeFiles;
 import com.autarkos.marketplace.install.AppRuntimeView;
 import com.autarkos.marketplace.install.InstalledApp;
@@ -59,9 +60,11 @@ public class ApplicationInventoryService {
                 .collect(Collectors.toMap(InstalledApp::appId, Function.identity()));
         Map<String, AppRuntimeView> runtimeByAppId = runtimes.stream()
                 .collect(Collectors.toMap(AppRuntimeView::appId, view -> view, (left, right) -> left));
+        var launchers = installedAppRepository.activeLaunchers().stream()
+                .collect(Collectors.groupingBy(InstalledAppRepository.LauncherRow::getAppId));
         return catalogService.findAll().stream()
                 .map(manifest -> appView(manifest, evidence, registered.get(manifest.id()),
-                        backupCheck, runtimeByAppId.get(manifest.id()),
+                        backupCheck, runtimeByAppId.get(manifest.id()), launchers.getOrDefault(manifest.id(), List.of()),
                         operations.getOrDefault(manifest.id(), AppOperationView.idle())))
                 .sorted(Comparator.comparing(ApplicationView::name, String.CASE_INSENSITIVE_ORDER))
                 .toList();
@@ -73,6 +76,7 @@ public class ApplicationInventoryService {
             InstalledApp registered,
             Function<ManagedAppAttestationService.Result, String> backupCheck,
             AppRuntimeView runtime,
+            List<InstalledAppRepository.LauncherRow> bindings,
             AppOperationView operation) {
         boolean installing = AutarkOsStates.OperationKind.INSTALLING.equals(operation.kind());
         ManagedAppAttestationService.Result attestation = managedApps.attest(registered);
@@ -101,6 +105,10 @@ public class ApplicationInventoryService {
         ApplicationAction primaryAction = installing
                 ? new ApplicationAction("installing", "Installing", "disabled", null, null, true, "Installation is in progress.")
                 : primaryAction(manifest.id(), relationship, installed, observedService, reviewExistingHref);
+        var launchers = relationship == ApplicationRelationship.MANAGED
+                ? bindings.stream().filter(row -> row.getAppInstanceId().equals(attestation.ownership().appInstanceId()))
+                        .map(row -> new ApplicationView.Launcher(row.getLauncherId(), row.getName())).toList()
+                : List.<ApplicationView.Launcher>of();
         return new ApplicationView(
                 manifest.id(),
                 manifest.name(),
@@ -119,9 +127,9 @@ public class ApplicationInventoryService {
                 cardTone(relationship),
                 primaryAction,
                 installing ? List.of(primaryAction) : availableActions(manifest.id(), relationship, () -> backupCheck.apply(attestation),
-                        runtime, operation, observedService, reviewExistingHref),
+                        runtime, operation, observedService, reviewExistingHref, !launchers.isEmpty()),
                 relationship == ApplicationRelationship.MANAGED ? runtime : null,
-                applicationEvidence);
+                applicationEvidence, launchers);
     }
 
     private ApplicationRelationship relationship(
@@ -171,9 +179,9 @@ public class ApplicationInventoryService {
             AppRuntimeView runtime,
             AppOperationView operation,
             ObservedService observedService,
-            String reviewExistingHref) {
+            String reviewExistingHref, boolean shared) {
         return switch (relationship) {
-            case MANAGED -> managedActions(backupCheck, runtime, operation);
+            case MANAGED -> managedActions(backupCheck, runtime, operation, shared);
             case RECOVERY_REQUIRED -> recoveryActions(observedService, reviewExistingHref);
             case BLOCKED -> existingServiceActions(
                     observedService,
@@ -184,7 +192,7 @@ public class ApplicationInventoryService {
         };
     }
 
-    private List<ApplicationAction> managedActions(Supplier<String> backupCheck, AppRuntimeView runtime, AppOperationView operation) {
+    private List<ApplicationAction> managedActions(Supplier<String> backupCheck, AppRuntimeView runtime, AppOperationView operation, boolean shared) {
         if (operation != null && !AutarkOsStates.OperationKind.IDLE.equals(operation.kind())
                 && !AutarkOsStates.OperationKind.FAILED.equals(operation.kind())) {
             return List.of();
@@ -206,6 +214,9 @@ public class ApplicationInventoryService {
                     ? post(action.id(), action.label(), action.href(), true, missingCompose)
                     : action);
             actions.add(new ApplicationAction("settings", "Settings", "action", "/api/apps/" + runtime.appId() + "/settings", "PUT", true, missingCompose));
+        }
+        if (shared) {
+            actions.add(new ApplicationAction("uninstall", "Uninstall", "disabled", null, null, true, AppLifecycleService.SHARED_SERVICE_REASON));
         }
         String backupReason = backupCheck.get();
         actions.add(post("backup", "Create backup", "/api/backups/apps/" + runtime.appId() + "/run", !backupReason.isBlank(), backupReason));

@@ -203,3 +203,35 @@ test('one inventory keeps foreign evidence separate from managed controls, prote
   await expect(page.getByText(found.relationshipDescription, { exact: true })).toBeVisible();
   await expect(page.getByText(managed.relationshipDescription, { exact: true })).toHaveCount(0);
 });
+
+test('shared Home shortcuts follow one managed service through refresh and removal', async ({ page }) => {
+  await installMockApi(page, 'ready');
+  await page.goto('/home');
+  const snapshot: ApplicationState = await page.evaluate(async () => (await fetch('/api/application-state')).json());
+  const app = snapshot.applications.find(candidate => candidate.id === 'vaultwarden')!;
+  const reason = 'Uninstall is unavailable while Home shortcuts depend on this app.';
+  app.availableActions.push({ id: 'uninstall', label: 'Uninstall', kind: 'disabled', href: null, method: null, disabled: true, reason });
+  app.launchers = [{ id: 'first', name: 'Personal vault' }, { id: 'second', name: 'Work vault' }];
+  const url = app.availableActions.find(action => action.id === 'open')!.href!;
+  await page.route('**/api/application-state*', route => route.fulfill({ json: snapshot }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  const first = page.getByRole('link', { name: 'Open Personal vault', exact: true }).first();
+  const second = page.getByRole('link', { name: 'Open Work vault', exact: true }).first();
+  await expect(first).toHaveAttribute('href', url);
+  await expect(second).toHaveAttribute('href', url);
+  await expectNoHorizontalOverflow(page);
+  app.launchers.shift();
+  await page.reload();
+  await expect(second).toHaveAttribute('href', url);
+  await expect(first).toHaveCount(0);
+  app.availableActions = app.availableActions.filter(action => action.id !== 'open');
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'Manage Work vault', exact: true }).first()).toHaveAttribute('href', /managed%3Avaultwarden/);
+  await expect(second).toHaveCount(0);
+  await page.getByRole('link', { name: 'Work vault management actions' }).click();
+  await page.getByRole('button', { name: 'App actions', exact: true }).click();
+  const uninstall = page.getByRole('menuitem', { name: /Uninstall app/ });
+  await expect(uninstall).toBeDisabled();
+  await expect(uninstall).toContainText(reason);
+});

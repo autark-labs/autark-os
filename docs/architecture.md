@@ -64,6 +64,20 @@ a successful snapshot, app information is unavailable.
 | Linked service | Legacy manual URL records remain dormant in this beta | No inventory row or controls from a shortcut. A catalog match still needs independent evidence to block installation. |
 | Available or installing | No current ownership. Catalog eligibility, operation and actions determine the next step. | `available` alone grants no install action. An in-flight install may already have containers. |
 
+### Shared services and Home shortcuts
+
+A managed installation owns the runtime, data, permissions and backup history.
+Trusted install flows can attach named Home shortcuts with stable IDs through
+`AppLifecycleService`. Each row in `app_launchers` binds to the catalog ID,
+installation ID and appliance ID. Inventory loads these bindings in one query
+and exposes them only on the matching managed `ApplicationView`. A replacement
+installation never inherits a shortcut by name. Shortcuts use the same open
+action and management page as their service.
+
+Detaching a shortcut removes only its binding. With no bindings Home shows
+the standard app card. Both uninstall planning and execution check remaining
+dependencies before stopping anything. The browser has no registration API.
+
 ### Reader map
 
 | Fact and authority | Backend readers and checks | Browser readers |

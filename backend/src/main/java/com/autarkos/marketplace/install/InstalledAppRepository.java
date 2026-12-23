@@ -44,6 +44,46 @@ public interface InstalledAppRepository extends JpaRepository<InstalledAppEntity
         clearSettingsRecovery(app.appId());
     }
 
+    interface LauncherRow {
+        String getLauncherId();
+        String getName();
+        String getAppId();
+        String getAppInstanceId();
+    }
+
+    String ACTIVE_LAUNCHERS = """
+            from app_launchers l join installed_apps a on a.app_id = l.app_id
+              and a.app_instance_id = l.app_instance_id and a.autark_os_instance_id = l.owner_instance_id
+            where lower(a.ownership_status) = 'owned'
+            """;
+
+    @Query(value = "select l.launcher_id as launcherId, l.name as name, l.app_id as appId, l.app_instance_id as appInstanceId "
+            + ACTIVE_LAUNCHERS + " order by l.launcher_id", nativeQuery = true)
+    List<LauncherRow> activeLaunchers();
+
+    @Query(value = "select count(*) " + ACTIVE_LAUNCHERS + " and l.app_id = :appId", nativeQuery = true)
+    int launcherCount(@Param("appId") String appId);
+
+    @Transactional
+    @Modifying
+    @Query(value = """
+            insert into app_launchers(launcher_id, name, app_id, app_instance_id, owner_instance_id)
+            select :launcherId, :name, app_id, app_instance_id, autark_os_instance_id from installed_apps
+            where app_id = :appId and app_instance_id = :instanceId and lower(ownership_status) = 'owned'
+            on conflict(launcher_id) do nothing
+            """, nativeQuery = true)
+    int insertLauncher(@Param("appId") String appId, @Param("instanceId") String instanceId,
+            @Param("launcherId") String launcherId, @Param("name") String name);
+
+    @Transactional
+    @Modifying
+    @Query(value = """
+            delete from app_launchers where launcher_id = :launcherId and app_id = :appId
+              and app_instance_id = :instanceId and owner_instance_id = :ownerId
+            """, nativeQuery = true)
+    int deleteLauncher(@Param("appId") String appId, @Param("instanceId") String instanceId,
+            @Param("ownerId") String ownerId, @Param("launcherId") String launcherId);
+
     List<InstalledAppEntity> findAllByOrderByAppNameAsc();
 
     default void save(InstalledApp app) {
