@@ -30,7 +30,7 @@ public final class ArchiveFilesystemMetadata {
     }
 
     public static List<Entry> capture(Path source, String prefix) throws IOException {
-        if (!Files.isDirectory(source)) {
+        if (!Files.isDirectory(source, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Backup source is not a directory: " + source);
         }
         List<Entry> entries = new ArrayList<>();
@@ -42,12 +42,15 @@ public final class ArchiveFilesystemMetadata {
                 if (path.equals(source)) {
                     continue;
                 }
-                if (Files.isSymbolicLink(path)) {
-                    throw new IOException("Backups cannot include symbolic links: " + source.relativize(path));
-                }
                 String relative = source.relativize(path).toString().replace(path.getFileSystem().getSeparator(), "/");
                 String archivePath = prefix == null || prefix.isBlank() ? relative : prefix + "/" + relative;
-                if (Files.isDirectory(path)) {
+                if (Files.isSymbolicLink(path)) {
+                    Path target = Files.readSymbolicLink(path);
+                    if (!safeSibling(target.toString())) {
+                        throw new IOException("Backups cannot include symbolic links outside their folder.");
+                    }
+                    entries.add(new Entry(archivePath, "link", 0, unixNumber(path, "uid"), unixNumber(path, "gid"), target.toString()));
+                } else if (Files.isDirectory(path)) {
                     entries.add(entry(path, archivePath, "directory"));
                 } else if (Files.isRegularFile(path)) {
                     entries.add(entry(path, archivePath, "file"));
@@ -56,12 +59,13 @@ public final class ArchiveFilesystemMetadata {
                 }
             }
         }
+        validate(entries);
         return entries;
     }
 
     public static void write(ZipOutputStream zip, List<Entry> entries) throws IOException {
         zip.putNextEntry(new ZipEntry(ENTRY_NAME));
-        zip.write(OBJECT_MAPPER.writeValueAsBytes(new Document(SCHEMA_VERSION, List.copyOf(entries))));
+        zip.write(OBJECT_MAPPER.writeValueAsBytes(new Document(entries.stream().anyMatch(e -> "link".equals(e.type())) ? 2 : SCHEMA_VERSION, List.copyOf(entries))));
         zip.closeEntry();
     }
 
@@ -72,10 +76,13 @@ public final class ArchiveFilesystemMetadata {
                 throw new IOException("Backup archive is missing filesystem metadata. Create a new backup before restoring.");
             }
             Document document = OBJECT_MAPPER.readValue(zip.getInputStream(entry), Document.class);
-            if (document == null || document.schemaVersion() != SCHEMA_VERSION || document.entries() == null || document.entries().isEmpty()) {
+            if (document == null || (document.schemaVersion() != SCHEMA_VERSION && document.schemaVersion() != 2) || document.entries() == null || document.entries().isEmpty()) {
                 throw new IOException("Backup archive has invalid filesystem metadata. Create a new backup before restoring.");
             }
             List<Entry> entries = List.copyOf(document.entries());
+            if (document.schemaVersion() == SCHEMA_VERSION && entries.stream().anyMatch(item -> "link".equals(item.type()))) {
+                throw new IOException("Backup link metadata requires a newer archive format.");
+            }
             validate(entries);
             return entries;
         }
@@ -89,7 +96,7 @@ public final class ArchiveFilesystemMetadata {
                 if (!entry.path().startsWith(prefix)) {
                     continue;
                 }
-                selected.add(new Entry(entry.path().substring(prefix.length()), entry.type(), entry.mode(), entry.uid(), entry.gid()));
+                selected.add(new Entry(entry.path().substring(prefix.length()), entry.type(), entry.mode(), entry.uid(), entry.gid(), entry.target()));
             } else {
                 selected.add(entry);
             }
@@ -130,32 +137,53 @@ public final class ArchiveFilesystemMetadata {
                 case OTHERS_EXECUTE -> 0001;
             };
         }
-        return new Entry(archivePath, type, mode, unixNumber(path, "uid"), unixNumber(path, "gid"));
+        return new Entry(archivePath, type, mode, unixNumber(path, "uid"), unixNumber(path, "gid"), null);
     }
 
     private static long unixNumber(Path path, String attribute) throws IOException {
-        Object value = Files.getAttribute(path, "unix:" + attribute);
+        Object value = Files.getAttribute(path, "unix:" + attribute, java.nio.file.LinkOption.NOFOLLOW_LINKS);
         if (!(value instanceof Number number)) {
             throw new IOException("Backup filesystem does not expose numeric " + attribute + " values.");
         }
         return number.longValue();
     }
 
+    private static boolean safeSibling(String target) {
+        return target != null && !target.isBlank() && !target.equals(".") && !target.equals("..")
+                && !target.contains("/") && !target.contains("\\") && !target.contains("\0");
+    }
+
     private static void validate(List<Entry> entries) throws IOException {
-        Set<String> paths = new LinkedHashSet<>();
+        var entriesByPath = new java.util.HashMap<String, Entry>();
         for (Entry entry : entries) {
             if (entry == null || entry.path() == null || entry.path().isBlank()
                     || entry.path().startsWith("/") || entry.path().contains("\\")
                     || java.util.Arrays.stream(entry.path().split("/")).anyMatch(part -> part.isBlank() || ".".equals(part) || "..".equals(part))
-                    || !("file".equals(entry.type()) || "directory".equals(entry.type()))
+                    || !("file".equals(entry.type()) || "directory".equals(entry.type()) || "link".equals(entry.type()))
+                    || ("link".equals(entry.type()) != (entry.target() != null))
                     || entry.mode() < 0 || entry.mode() > 0777 || entry.uid() < 0 || entry.gid() < 0
-                    || !paths.add(entry.path())) {
+                    || entriesByPath.put(entry.path(), entry) != null) {
                 throw new IOException("Backup archive has invalid filesystem metadata.");
+            }
+        }
+        // Validate the whole chain against the archived names, never the host filesystem.
+        for (Entry entry : entries) {
+            if (!"link".equals(entry.type())) continue;
+            Entry current = entry;
+            for (int depth = 0; depth < 8 && current != null && "link".equals(current.type()); depth++) {
+                if (!safeSibling(current.target()) || !current.path().contains("/")) {
+                    throw new IOException("Backup symbolic links must stay in their own folder.");
+                }
+                current = entriesByPath.get(Path.of(current.path()).resolveSibling(current.target()).toString());
+            }
+            if (current == null || !"file".equals(current.type())) {
+                throw new IOException("Backup symbolic links must end at a regular file in the same folder.");
             }
         }
     }
 
-    public record Entry(String path, String type, int mode, long uid, long gid) {
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public record Entry(String path, String type, int mode, long uid, long gid, String target) {
     }
 
     private record Document(int schemaVersion, List<Entry> entries) {

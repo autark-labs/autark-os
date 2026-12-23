@@ -127,12 +127,8 @@ class BackupVerificationService {
         return checksum(archive);
     }
 
-    void writeArchiveManifest(Path archive, String checksumSha256, String appId, String appName, String scope, String source, String includedAppIds, BackupModels.BackupContract contract) throws IOException {
-        writeArchiveManifest(archive, checksumSha256, appId, appName, scope, source, includedAppIds, contract, "not recorded for this safety checkpoint");
-    }
-
-    void writeArchiveManifest(Path archive, String checksumSha256, String appId, String appName, String scope, String source, String includedAppIds, BackupModels.BackupContract contract, String appImageIdentity) throws IOException {
-        archiveManifestService.write(archive, checksumSha256, appId, appName, scope, source, includedAppIds, contract, appImageIdentity);
+    void writeArchiveManifest(Path archive, String checksumSha256, String appId, String appName, String scope, String source, String includedAppIds, BackupModels.BackupContract contract, String appImageIdentity, String serviceReleases) throws IOException {
+        archiveManifestService.write(archive, checksumSha256, appId, appName, scope, source, includedAppIds, contract, appImageIdentity, serviceReleases);
     }
 
     private String confidenceFor(RestorePoint point) {

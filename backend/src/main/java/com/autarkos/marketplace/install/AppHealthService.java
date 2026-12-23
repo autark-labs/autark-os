@@ -63,7 +63,7 @@ class AppHealthService {
                 : AccessModels.AppAccessCheck.notConfigured(app.appId());
         AccessModels.AppAccessCheck privateCheck = privateAccessCheck(app.appId(), privateAccess);
         // Planned downtime is visible live, but must not trigger repair or persist a failure.
-        if (operations.appDriveChanging()) {
+        if (operations.plannedDowntime(app.appId())) {
             return buildHealthSnapshot(app, runtime, manifest, settings, localCheck, privateCheck);
         }
         settings = updateAccessCheckTimestamps(app, settings, localCheck);

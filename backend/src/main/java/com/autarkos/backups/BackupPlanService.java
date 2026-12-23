@@ -74,6 +74,11 @@ public class BackupPlanService {
             var contract = contracts.backupContract(app);
             fingerprint.addAll(List.of(app.appId(), app.appName(), app.runtimePath(), app.composeProject(),
                     policy.toString(), contract.strategy(), Integer.toString(contract.version())));
+            var profile = contracts.profile(app);
+            if (BackupProtectionPolicy.coordinated(profile)) {
+                fingerprint.add(BackupProtectionPolicy.release(profile));
+                warnings.add(app.appName() + " includes files, the database and private settings. This backup is unencrypted. Keep the drive secure. Restore requires the same app and service versions.");
+            }
             String unavailable = backups.backupUnavailableReason(app);
             if (!unavailable.isBlank()) blocked.add(app.appName() + ": " + unavailable);
             installedApps.ownershipFor(app.appId()).ifPresentOrElse(ownership -> {
@@ -132,7 +137,7 @@ public class BackupPlanService {
         if ("app".equals(scope) != (appId != null && !appId.isBlank())) throw new InstallationException("An app backup requires one app; full and routine backups use their reviewed managed-app scope.");
     }
 
-    private String digest(List<String> values) {
+    static String digest(List<String> values) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             for (String value : values) {

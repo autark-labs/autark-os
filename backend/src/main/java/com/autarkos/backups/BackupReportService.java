@@ -20,7 +20,6 @@ import com.autarkos.api.AutarkOsStates;
 import com.autarkos.host.DockerInventorySnapshot;
 import com.autarkos.jobs.AutarkOsJob;
 import com.autarkos.jobs.AutarkOsJobService;
-import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
 import com.autarkos.marketplace.install.AppRuntimeFiles;
 import com.autarkos.marketplace.install.ManagedAppAttestationService;
 import com.autarkos.marketplace.install.InstalledApp;
@@ -36,7 +35,6 @@ class BackupReportService {
     private final InstalledAppRepository installedAppRepository;
     private final BackupRepository backupRepository;
     private final ProjectSettingsService projectSettingsService;
-    private final MarketplaceCatalogService catalogService;
     private final RuntimeFileOperations fileOperations;
     private final BackupContractService backupContractService;
     private final ManagedAppAttestationService managedApps;
@@ -47,7 +45,6 @@ class BackupReportService {
             InstalledAppRepository installedAppRepository,
             BackupRepository backupRepository,
             ProjectSettingsService projectSettingsService,
-            MarketplaceCatalogService catalogService,
             RuntimeFileOperations fileOperations,
             BackupContractService backupContractService,
             ManagedAppAttestationService managedApps,
@@ -56,7 +53,6 @@ class BackupReportService {
         this.installedAppRepository = installedAppRepository;
         this.backupRepository = backupRepository;
         this.projectSettingsService = projectSettingsService;
-        this.catalogService = catalogService;
         this.fileOperations = fileOperations;
         this.backupContractService = backupContractService;
         this.managedApps = managedApps;
@@ -100,7 +96,7 @@ class BackupReportService {
             List<RestorePoint> points, boolean protectedByBackups) { }
 
     private Protection protection(InstalledApp app) {
-        var manifest = catalogService.findById(app.appId()).orElse(null);
+        var manifest = backupContractService.profile(app);
         var policy = installedAppRepository.settingsFor(app.appId())
                 .map(InstallModels.InstallSettings::backup).orElse(InstallModels.BackupPolicy.defaults());
         var points = backupRepository.containingApp(app.appId()).stream().map(RestorePoints::toDomain).toList();

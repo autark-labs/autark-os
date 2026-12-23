@@ -19,6 +19,7 @@ public record RestorePoint(
         String integrityBaselineSha256,
         String backupContractStrategy,
         int backupContractVersion,
+        @com.fasterxml.jackson.annotation.JsonIgnore String serviceReleases,
         String restoreConfidence,
         Instant verifiedAt,
         Instant createdAt) {

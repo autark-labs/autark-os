@@ -2,6 +2,8 @@ package com.autarkos.backups;
 
 import com.autarkos.api.AutarkOsStates;
 import com.autarkos.marketplace.model.ApplicationManifest;
+import com.autarkos.marketplace.install.InstalledApp;
+import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
 import java.util.Arrays;
 import java.util.List;
 
@@ -9,6 +11,24 @@ import java.util.List;
 public final class BackupProtectionPolicy {
 
     private BackupProtectionPolicy() {
+    }
+
+    public static ApplicationManifest profile(InstalledApp app, MarketplaceCatalogService catalog) {
+        return catalog.findById(app.appId()).orElse(null);
+    }
+
+    public static boolean coordinated(ApplicationManifest manifest) {
+        return manifest != null && manifest.runtime().multiService()
+                && "cold_stack".equals(manifest.runtime().backupStrategy());
+    }
+
+    // Stored with the immutable archive baseline. A full backup can contain
+    // independent releases, so check each selected app separately.
+    static String release(ApplicationManifest manifest) {
+        var runtime = manifest.runtime();
+        var images = runtime.services().stream().map(s -> s.name() + "=" + s.image()).sorted().toList();
+        return manifest.id() + "=" + BackupPlanService.digest(List.of(manifest.id(), manifest.version(),
+                Integer.toString(runtime.backupContractVersion()), images.toString(), runtime.backupPaths().stream().sorted().toList().toString()));
     }
 
     public static boolean includesApp(RestorePoint point, String appId) {
@@ -20,7 +40,10 @@ public final class BackupProtectionPolicy {
     public static boolean isCompatible(RestorePoint point, ApplicationManifest manifest) {
         return manifest != null && includesApp(point, manifest.id())
                 && "cold_file".equals(point.backupContractStrategy())
-                && "cold_file".equals(manifest.runtime().backupStrategy())
+                && (coordinated(manifest)
+                    ? point.serviceReleases().lines().anyMatch(release(manifest)::equals)
+                    : "cold_file".equals(manifest.runtime().backupStrategy())
+                        && point.serviceReleases().lines().noneMatch(line -> line.startsWith(manifest.id() + "=")))
                 && !manifest.runtime().backupPaths().isEmpty()
                 && manifest.runtime().backupContractVersion() == point.backupContractVersion()
                 // Full archives currently record only the v1 stopped-file contract.

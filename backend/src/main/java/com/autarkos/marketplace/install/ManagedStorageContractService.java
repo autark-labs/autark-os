@@ -87,7 +87,7 @@ public class ManagedStorageContractService {
         }
         Map<String, Path> protectedPaths = protectedPaths(app, manifest, composeMounts, appRoot);
         if (inventory != null) {
-            verifyLive(app, composeMounts, inventory.get());
+            verifyLive(app, composeMounts, inventory.get(), manifest);
         }
         return new Contract(app, protectedPaths);
     }
@@ -342,8 +342,22 @@ public class ManagedStorageContractService {
 
     void verifyLive(InstalledApp app, List<RuntimeModels.ManagedMount> expected,
             DockerInventorySnapshot snapshot) {
+        verifyLive(app, expected, snapshot, readManifest(Path.of(app.runtimePath())));
+    }
+
+    private void verifyLive(InstalledApp app, List<RuntimeModels.ManagedMount> expected,
+            DockerInventorySnapshot snapshot, ApplicationManifest manifest) {
         snapshot.requireMutationOwnership(app.appId());
         List<DockerInventorySnapshot.Container> containers = snapshot.ownedContainerEvidenceFor(app.appId(), app.composeProject());
+        if (manifest.runtime().multiService() && manifest.runtime().services().stream()
+                .allMatch(service -> service.image().contains("@sha256:"))) {
+            var services = manifest.runtime().services();
+            if (services.size() != containers.size() || !services.stream().allMatch(service -> containers.stream()
+                    .anyMatch(container -> service.name().equals(container.runtimeStatus().service())
+                            && service.image().equals(container.observed().image())))) {
+                throw blocked(app, "The running services do not match the saved app versions.");
+            }
+        }
         if (containers.isEmpty()) return;
         List<RuntimeModels.ManagedMount> actual = containers.stream().flatMap(container ->
                 container.observed().mounts().stream().map(mount -> new RuntimeModels.ManagedMount(

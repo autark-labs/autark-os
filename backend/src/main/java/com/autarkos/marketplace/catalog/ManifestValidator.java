@@ -34,7 +34,7 @@ public class ManifestValidator {
     private static final Set<String> HEALTH_TYPES = Set.of("http", "tcp", "container", "no-web-ui", "none");
     private static final Set<String> SUPPORT_LEVELS = Set.of("Needs testing", "Advanced", "Experimental");
     private static final Set<String> SMOKE_TEST_STATUSES = Set.of("Passed", "Needs hardware test", "Needs end-to-end test", "Blocked", "Not applicable");
-    private static final Set<String> BACKUP_STRATEGIES = Set.of("cold_file", "hot_file", "sqlite_aware", "database_dump_required");
+    private static final Set<String> BACKUP_STRATEGIES = Set.of("cold_file", "cold_stack", "hot_file", "sqlite_aware", "database_dump_required");
 
     public void validate(ApplicationManifest manifest) {
         List<String> errors = new ArrayList<>();
@@ -126,6 +126,18 @@ public class ManifestValidator {
         validateProvisionedFiles(errors, manifest.runtime().provisionedFiles());
 
         validateServices(errors, manifest);
+        if ("cold_stack".equals(manifest.runtime().backupStrategy())) {
+            var runtime = manifest.runtime();
+            var sources = declaredVolumes(manifest).stream().map(volume -> volume.split(":", 2)[0]).toList();
+            if (!runtime.multiService() || runtime.backupContractVersion() != 1
+                    || runtime.services().stream().anyMatch(service -> !service.image().matches(".+@sha256:[a-f0-9]{64}"))
+                    || sources.size() != runtime.backupPaths().size()
+                    || sources.stream().distinct().count() != sources.size()
+                    || sources.stream().anyMatch(source -> !runtime.backupPaths().stream()
+                            .anyMatch(folder -> source.equals(runtime.runtimeRoot() + "/" + folder)))) {
+                errors.add("A coordinated backup requires pinned services and every data folder exactly once.");
+            }
+        }
 
         for (String backupPath : manifest.runtime().backupPaths()) {
             if (backupPath == null || !backupPath.matches("[A-Za-z0-9][A-Za-z0-9._-]*")) {

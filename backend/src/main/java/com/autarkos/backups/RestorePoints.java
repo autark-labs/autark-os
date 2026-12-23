@@ -46,6 +46,7 @@ public final class RestorePoints {
                 entity.integrityBaselineSha256() == null ? "" : entity.integrityBaselineSha256(),
                 clean(entity.backupContractStrategy(), "legacy_unverified"),
                 Math.max(entity.backupContractVersion(), 0),
+                clean(entity.serviceReleases(), ""),
                 clean(entity.restoreConfidence(), "unknown"),
                 instant(entity.verifiedAt()),
                 Instant.parse(entity.createdAt()));

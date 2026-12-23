@@ -1,6 +1,13 @@
 package com.autarkos.backups;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import com.autarkos.fileops.ArchiveFilesystemMetadata;
+import com.autarkos.marketplace.install.InstallationException;
 
 import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
 import com.autarkos.marketplace.install.InstalledApp;
@@ -14,12 +21,26 @@ class BackupContractService {
         this.catalogService = catalogService;
     }
 
+    ApplicationManifest profile(InstalledApp app) {
+        return BackupProtectionPolicy.profile(app, catalogService);
+    }
+
     BackupModels.BackupContract backupContract(InstalledApp app) {
-        return backupContract(app, catalogService.findById(app.appId()).orElse(null));
+        return backupContract(app, profile(app));
+    }
+
+    void requireCompleteArchive(Path archive, String scope, ApplicationManifest manifest) throws IOException {
+        var entries = ArchiveFilesystemMetadata.forRestore(ArchiveFilesystemMetadata.read(archive), scope, manifest.id());
+        var roots = entries.stream().filter(entry -> !entry.path().contains("/") && "directory".equals(entry.type()))
+                .map(ArchiveFilesystemMetadata.Entry::path).collect(Collectors.toSet());
+        if (!roots.equals(Set.copyOf(manifest.runtime().backupPaths()))
+                || entries.stream().anyMatch(entry -> !roots.contains(entry.path().split("/", 2)[0]))) {
+            throw new InstallationException("The backup does not contain the complete set of app data folders.");
+        }
     }
 
     boolean compatible(RestorePoint point, InstalledApp app) {
-        return BackupProtectionPolicy.isCompatible(point, catalogService.findById(app.appId()).orElse(null));
+        return BackupProtectionPolicy.isCompatible(point, profile(app));
     }
 
     BackupModels.BackupContract backupContract(InstalledApp app, ApplicationManifest appManifest) {
@@ -57,6 +78,10 @@ class BackupContractService {
                     List.of("Autark-OS cannot prove what data should be included."));
         }
         return switch (declaredStrategy.trim().toLowerCase()) {
+            case "cold_stack" -> new BackupModels.BackupContract(
+                    "cold_file", declaredVersion, "All services together", "standard", false,
+                    "Autark-OS stops every service and saves the files, database and settings together.",
+                    List.of("Restore requires the same app and service versions.", "Keep the backup drive secure. The archive contains private settings."));
             case "cold_file" -> new BackupModels.BackupContract(
                     "cold_file", declaredVersion, "Stopped app file backup", "standard", false,
                     "Autark-OS stops this app, confirms it is stopped, then creates and verifies a managed-file restore point.",

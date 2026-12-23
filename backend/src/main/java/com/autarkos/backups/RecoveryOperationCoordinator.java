@@ -19,8 +19,16 @@ public class RecoveryOperationCoordinator {
     @org.springframework.beans.factory.annotation.Autowired
     private com.autarkos.marketplace.runtime.RuntimeLayout layout;
 
-    public synchronized boolean appDriveChanging() {
-        return activeOperation != null && activeOperation.operation() == Operation.APP_DRIVE;
+    private final java.util.Set<String> checkpointApps = new java.util.HashSet<>();
+
+    public synchronized void expectCheckpointDowntime(String appId) {
+        if (activeOperation != null && activeOperation.ownerThread() == Thread.currentThread()) {
+            checkpointApps.add(appId);
+        }
+    }
+
+    public synchronized boolean plannedDowntime(String appId) {
+        return activeOperation != null && (activeOperation.operation() == Operation.APP_DRIVE || checkpointApps.contains(appId));
     }
 
     public boolean appDriveReady() {
@@ -98,6 +106,7 @@ public class RecoveryOperationCoordinator {
 
     private synchronized void release(long leaseId) {
         if (activeOperation != null && activeOperation.leaseId() == leaseId) {
+            checkpointApps.clear();
             activeOperation = null;
             notifyAll();
         }

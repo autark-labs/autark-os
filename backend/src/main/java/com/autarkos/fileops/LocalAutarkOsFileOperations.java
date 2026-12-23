@@ -153,6 +153,19 @@ public class LocalAutarkOsFileOperations {
         for (ArchiveFilesystemMetadata.Entry entry : metadata.stream().filter(entry -> "file".equals(entry.type())).toList()) {
             applyFilesystemMetadata(destination.resolve(entry.path()), entry);
         }
+        // Extract ordinary files first. No ZIP entry is ever written through a link.
+        for (var entry : metadata) {
+            if (!"link".equals(entry.type())) continue;
+            var link = destination.resolve(entry.path());
+            var noFollow = java.nio.file.LinkOption.NOFOLLOW_LINKS;
+            if (!Files.isRegularFile(link, noFollow) || Files.size(link) != 0) {
+                throw new IOException("Invalid file link in backup.");
+            }
+            Files.delete(link);
+            Files.createSymbolicLink(link, Path.of(entry.target()));
+            Files.setAttribute(link, "unix:uid", (int) entry.uid(), noFollow);
+            Files.setAttribute(link, "unix:gid", (int) entry.gid(), noFollow);
+        }
         for (ArchiveFilesystemMetadata.Entry entry : metadata.stream().filter(entry -> "directory".equals(entry.type())).toList()) {
             applyFilesystemMetadata(destination.resolve(entry.path()), entry);
         }
@@ -240,19 +253,22 @@ public class LocalAutarkOsFileOperations {
 
             @Override
             public java.nio.file.FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
-                if (Files.isSymbolicLink(file)) {
-                    throw new IOException("Backups cannot include symbolic links: " + source.relativize(file));
-                }
-                if (!attrs.isRegularFile()) {
+                if (!attrs.isSymbolicLink() && !attrs.isRegularFile()) {
                     throw new IOException("Backups cannot include unsupported file type: " + source.relativize(file));
                 }
-                if (!Files.isReadable(file)) {
+                if (!attrs.isSymbolicLink() && !Files.isReadable(file)) {
                     throw new java.nio.file.AccessDeniedException(file.toString());
                 }
                 Path relative = source.relativize(file);
                 String entryName = prefix == null || prefix.isBlank() ? relative.toString() : prefix + "/" + relative;
                 zip.putNextEntry(new ZipEntry(entryName));
-                long copied = Files.copy(file, zip);
+                // Link targets are validated in metadata. Never read through a link.
+                long copied = 0;
+                if (!attrs.isSymbolicLink()) {
+                    try (var input = Files.newInputStream(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                        copied = input.transferTo(zip);
+                    }
+                }
                 writtenBytes.addAndGet(copied);
                 zip.closeEntry();
                 return java.nio.file.FileVisitResult.CONTINUE;
