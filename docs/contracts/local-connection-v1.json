@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "serverId": "pos_0123456789abcdef0123456789abcdef",
+  "serverKeyId": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "memberId": "member_a",
+  "deviceId": "phone_a",
+  "grantId": "grant_a",
+  "revision": 7,
+  "state": "active",
+  "scopes": ["photos.submit.own"],
+  "checkedAt": 1800000000,
+  "expiresAt": 1800000120
+}

@@ -1,0 +1,52 @@
+# Companion local connection v1
+
+This is an interoperability specification for Community, Home and Companion.
+The [schema](local-connection-v1.schema.json) and [example](local-connection-v1.json)
+describe one authenticated server response. The example cannot sign a phone in.
+No pairing route, credential, network listener or permission is enabled by this document.
+
+## Compatibility
+
+| Participant | v1 requirement |
+| --- | --- |
+| Autark-OS | Both editions use the same host contract. Require explicit support for local connection version 1. No released build gains support merely by matching a version number. |
+| Android | Minimum API 24 (Android 7.0), target API 36. API 37 was used for the disconnected preview. Physical pairing is pending. |
+| iOS | Deployment target 18.2, ARM64. Build and device qualification pending. |
+
+A client must recognize the exact version and all required fields before it uses a response.
+Reject unknown fields, states, scopes, duplicate keys and malformed values. Use UTF-8 JSON,
+integer seconds since the Unix epoch in UTC and opaque, case-sensitive IDs.
+An unsupported server or client requires an update. Never fall back to an admin session,
+an editable URL, the legacy connection link or a hosted service. Product availability,
+edition and license status confer no member permissions.
+
+## Establishing trust
+
+1. The owner issues a short-lived, single-use invitation for one member and an explicit set of permissions. The server decides expiry and consumes the invitation atomically on acceptance. Refusal, cancellation, expiry or replay grants nothing.
+2. Discovery supplies possible addresses only. The phone verifies the local TLS identity against the trusted handoff and confirms the household and member before enrollment. Never accept identity from the first network response alone.
+3. Bind the local grant to the installation's existing instance ID (`serverId`), the SHA-256 fingerprint of the verified local server public key (DER SubjectPublicKeyInfo, lowercase hexadecimal `serverKeyId`), and opaque member, phone and grant IDs. No license, Docker, account email or device hardware identifier is needed. A matching string alone cannot authenticate a peer.
+4. Address changes and certificate renewal with the same verified identity preserve the binding. A changed server ID or key stops reconnection. Confirm a new invitation through the trusted appliance. A replacement phone also requires a new grant.
+5. Keep credentials separate from this snapshot in platform-protected storage. Never include credentials, invitation contents, internal addresses or administrator cookies in the snapshot, visible controls, activity history or diagnostics. Sign-out and unlink clear the local binding and its private cache.
+
+## Authority and scope
+
+The appliance checks the current grant, member, device, resource owner and expiry on **every** operation. The phone cannot authorize a write from a snapshot. Authentication failure halts work. A denied permission must not be retried with a broader identity. Never use an ordinary admin API to work around a denial.
+
+| Scope | Maximum authority |
+| --- | --- |
+| `photos.submit.own` | Submit an original to the bound member's destination. No browsing, deletion, sharing or overwrite permission. |
+| `receipts.read.own` | Read a receipt for a submission from this grant only. A receipt does not establish backup protection. |
+
+Scopes are independent. There is no wildcard, administrator, household-wide or implicit scope. Server policy can restrict access further. The server issues a new grant for a new binding or expiry. Within one grant, increment `revision` on each change to state or scopes. Never reset the revision or reuse a grant ID. A scope change invalidates any cached permission decision.
+
+## Freshness and termination
+
+- Accept only a verified response to the current request for the exact five-part binding. Discard old requests after cancellation, account switch or unlink. Reject lower revisions, backwards server time, changed expiry or conflicting data at the same revision. A rejection leaves access unavailable.
+- `active` requires one or more scopes and `checkedAt < expiresAt`. Only a requested, listed scope may appear current. Measure elapsed time monotonically from request start. At `expiresAt - checkedAt` seconds stop treating the grant as live, even during a slow request. The server remains authoritative for actual expiry.
+- At 60 seconds, or immediately on lost contact, missing elapsed time, restart or loading from cache, show last contact as stale. Never show a cached success as a live connection. No automatic 60-second polling is required. Refresh on demand before resuming work.
+- `expired` requires `checkedAt >= expiresAt`. A revoked grant is invalid immediately regardless of its original deadline. Both terminal states have empty scopes. Remember termination so delayed replies cannot revive the grant. Stop pending transfers, isolate private data and require a fresh handoff. Revocation never deletes server originals.
+- A disconnected phone cannot learn about a later revocation until it reconnects. The server still refuses the old grant immediately. Keep queued, received and backed-up states distinct.
+
+## Verification boundary
+
+The Java contract test serializes a reference response against a persisted instance identity. Companion checks the same bytes using its Android host tests and a shared Kotlin test model. Neither implementation is a live authorization service. The public schema covers structure. The tests also cover ordering, time and scope rules that depend on prior state. Trusted LAN transport, enrollment, secure storage and real transfers require separate qualification before enabling any phone action.
