@@ -93,7 +93,16 @@ AUTARK_OS_BACKEND_URL=http://localhost:8092 yarn dev
 
 ## Validation Before Opening A PR
 
-Run the smallest relevant checks for your change.
+Run the smallest relevant checks for your change. Branch pushes and pull requests
+run the public/private boundary scan, including documentation changes. Code changes
+also compile Java, exercise access and ownership rules, and run frontend type,
+lint, unit, design token and simulator checks. A newer push cancels stale runs.
+
+For UI changes, run the affected Playwright specs locally with
+`cd frontend && yarn test:e2e <spec>`. Maintainers can run the full
+[release workflow](.github/workflows/release.yml) in rehearsal mode before
+tagging. The browser suite, all backend tests, installer contracts and package
+checks remain part of release qualification on the path to a draft release.
 
 Frontend changes:
 

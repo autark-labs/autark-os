@@ -250,6 +250,8 @@ test('launcher cards keep selection, geometry and focus while hovering without b
     }
     const card = page.locator('[class~="group/app-card"]').filter({ hasText: 'Vaultwarden' }).first();
     await expect(card).toBeVisible();
+    // Changing the catalog reloads the extension above the grid. Measure only hover.
+    await expect(page.locator('[data-extension-state="loading"]')).toHaveCount(0);
     const trigger = card.locator(':scope > :is(a,button)').first();
     await trigger.focus();
     const initial = await card.boundingBox();
