@@ -394,10 +394,10 @@ const systemSummary = {
   lanUrl: 'http://autark-os.local',
   setup: { complete: true, status: 'complete', nextStep: 'done', summary: 'Setup is complete.' },
   docker: { ready: true, summary: 'Docker is ready.' },
-  access: { mode: 'local-and-private', summary: 'Local and private access are ready.' },
+  access: { mode: 'private_ready', summary: 'Local and private access are ready.' },
   apps: { installed: 1, running: 1, needsAttention: 0, readyToOpen: [{ appInstanceId: managedApp.appInstanceId, name: managedApp.name, url: runtimeApp.accessRoute.primaryOpenUrl }] },
-  backups: { state: 'protected', summary: 'One app has a verified restore point.' },
-  storage: { state: 'warning', summary: 'Storage has room to grow.' },
+  backups: { state: 'protected_by_restore_point', summary: 'One app has a verified restore point.' },
+  storage: { state: 'unknown', summary: 'Storage details are available from the Storage page.' },
   issues: [{ id: 'storage-orphan', scope: 'storage', subjectId: 'old-paperless-import', severity: 'warning', reasonCode: 'orphaned_data', title: 'Unused data is available to review', summary: 'An old import folder is using a small amount of space.', primaryAction: action('review-storage', 'Review storage', '/storage'), secondaryActions: [], advancedDetails: {} }],
   updatedAt: fixedAt,
 };

@@ -1,9 +1,10 @@
+import { useOutletContext } from 'react-router-dom';
 import { isManagedApplication } from '@/repositories/applicationStateRepository.logic';
 import { usePreloadAppPages } from '@/routePreload';
 import { useMemo } from 'react';
 import { apiErrorMessage } from '@/api/httpClient';
 import { HomeHero } from './components/HomeHero';
-import { DashboardSummaryGrid, InstalledAppsLauncher } from './components/HomeDashboardPanels';
+import { HomeActivity, SystemStatusSummary, InstalledAppsLauncher } from './components/HomeDashboardPanels';
 import { PageShell } from '@/components/layout/PageShell';
 import { ApplicationStateContent } from '@/components/autark-os/ApplicationStateNotice';
 import { ExtensionActionTarget } from '@/extensions/ExtensionActionTarget';
@@ -12,6 +13,7 @@ import { useSystemSummaryQuery } from '@/repositories/systemRepository';
 import { homeSummaryAvailability, homeSystemMetrics } from './extensions/OverviewPage.systemStatus';
 
 function OverviewPage() {
+  const { advanced } = useOutletContext<{ advanced: boolean }>();
   const appState = useApplicationStateRepository();
   usePreloadAppPages(appState.freshness.hasUsableData);
   const summaryQuery = useSystemSummaryQuery();
@@ -34,11 +36,12 @@ function OverviewPage() {
           summaryAvailability={summaryAvailability}
           summary={summary}
         >
-          <ApplicationStateContent><InstalledAppsLauncher apps={apps} /></ApplicationStateContent>
+          <ApplicationStateContent><InstalledAppsLauncher apps={apps} stale={appState.freshness.phase === 'stale'} /></ApplicationStateContent>
         </HomeHero>
       </ExtensionActionTarget>
 
-      <DashboardSummaryGrid metrics={systemMetrics} />
+      <HomeActivity />
+      {advanced && <SystemStatusSummary metrics={systemMetrics} />}
 
     </PageShell>
   );

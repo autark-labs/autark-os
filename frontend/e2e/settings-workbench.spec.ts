@@ -180,6 +180,7 @@ async function destinationFixture(page: Parameters<typeof installMockApi>[0]) {
   page.on('request', request => { if (request.method() === 'PUT' && request.url().endsWith('/api/system/settings')) state.settingsWrites++; });
   await page.reload();
   await expect(page.getByRole('button', { name: 'Review full backup', exact: true })).toBeEnabled();
+  await page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('button', { name: 'Advanced' }).click();
   await page.locator('a[href="/storage"]').first().click();
   await expect(page.getByRole('heading', { name: 'Storage', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Open settings' }).click();

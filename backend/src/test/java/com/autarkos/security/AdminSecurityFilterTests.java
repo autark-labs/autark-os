@@ -34,6 +34,18 @@ class AdminSecurityFilterTests {
     }
 
     @Test
+    void libraryCookiesDoNotAuthorizeDashboardActions() throws Exception {
+        AdminSecurityFilter filter = filter(mock(AdminSecurityService.class));
+        for (String[] route : new String[][] {
+                {"GET", "/api/application-state"}, {"PUT", "/api/application-state/example/home"},
+                {"POST", "/api/apps/example/stop"}, {"PUT", "/api/system/settings"}}) {
+            var request = new MockHttpServletRequest(route[0], route[1]);
+            request.setCookies(new Cookie("library_session", "member"));
+            assertRejected(filter, request, 401, "admin_auth_required");
+        }
+    }
+
+    @Test
     void rejectsSensitiveReadAndMutationWithoutSession() throws Exception {
         AdminSecurityFilter filter = filter(mock(AdminSecurityService.class));
 

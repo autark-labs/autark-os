@@ -95,7 +95,9 @@ test('a failed background poll preserves the launcher and a newer poll restores 
   let fail = true;
   await page.route(/\/api\/application-state(?:\?.*)?$/, route => fail ? route.fulfill({ status: 503, json: { message: 'Poll failed' } }) : route.fallback());
   await expect(page.getByRole('button', { name: 'App refresh paused', exact: true })).toBeVisible({ timeout: 15_000 });
-  await expect(app).toBeVisible();
+  await expect(app).toBeHidden();
+  await expect(page.getByRole('region', { name: 'Your Apps' })).toContainText('Last known');
+  await expect(page.getByRole('link', { name: /^Manage Vaultwarden/ })).toBeVisible();
   await expect(page.getByRole('alert')).toHaveCount(0);
   fail = false;
   await expect(page.getByRole('button', { name: 'App information', exact: true })).toBeVisible({ timeout: 15_000 });
@@ -229,7 +231,7 @@ test('shared Home shortcuts follow one managed service through refresh and remov
   await page.reload();
   await expect(page.getByRole('link', { name: 'Manage Work vault', exact: true }).first()).toHaveAttribute('href', /managed%3Avaultwarden/);
   await expect(second).toHaveCount(0);
-  await page.getByRole('link', { name: 'Work vault management actions' }).click();
+  await page.getByRole('link', { name: 'Manage Work vault' }).click();
   await page.getByRole('button', { name: 'App actions', exact: true }).click();
   const uninstall = page.getByRole('menuitem', { name: /Uninstall app/ });
   await expect(uninstall).toBeDisabled();

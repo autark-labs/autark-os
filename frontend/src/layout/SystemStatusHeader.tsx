@@ -36,7 +36,7 @@ type HeaderService = {
   icon: typeof Boxes;
 };
 
-function SystemStatusHeader() {
+function SystemStatusHeader({ advanced }: { advanced: boolean }) {
   const doctorQuery = useSystemDoctorQuery();
   const doctor = doctorQuery.data ?? null;
   const loading = doctorQuery.isLoading;
@@ -70,7 +70,7 @@ function SystemStatusHeader() {
         <div className="flex min-w-0 items-center gap-2">
           <NotificationCenterPopover />
           <ThemeSelectorPopover />
-          <StatusPopover loading={loading} service={dockerService} />
+          {(advanced || dockerService.check?.status !== 'ok') && <StatusPopover loading={loading} service={dockerService} />}
           <TailscaleControlPopover />
           <AdminSessionControl compact />
           <span className="hidden min-w-0 rounded-lg px-2 py-1 text-sm font-medium text-slate-400 sm:inline-flex">

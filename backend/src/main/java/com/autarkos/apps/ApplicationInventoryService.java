@@ -28,10 +28,12 @@ import com.autarkos.marketplace.install.InstalledAppRepository;
 import com.autarkos.marketplace.install.ManagedAppAttestationService;
 import com.autarkos.marketplace.model.ApplicationManifest;
 import com.autarkos.system.BetaScope;
+import com.autarkos.system.ProjectSettingsRepository;
 
 @Service
 public class ApplicationInventoryService {
 
+    private final ProjectSettingsRepository settings;
     private final MarketplaceCatalogService catalogService;
     private final InstalledAppRepository installedAppRepository;
     private final ManagedAppAttestationService managedApps;
@@ -42,7 +44,9 @@ public class ApplicationInventoryService {
             MarketplaceCatalogService catalogService,
             InstalledAppRepository installedAppRepository,
             ManagedAppAttestationService managedApps,
-            AppRecoveryService recovery, com.autarkos.backups.BackupService backups) {
+            AppRecoveryService recovery, com.autarkos.backups.BackupService backups,
+            ProjectSettingsRepository settings) {
+        this.settings = settings;
         this.catalogService = catalogService;
         this.installedAppRepository = installedAppRepository;
         this.managedApps = managedApps;
@@ -60,10 +64,11 @@ public class ApplicationInventoryService {
                 .collect(Collectors.toMap(InstalledApp::appId, Function.identity()));
         Map<String, AppRuntimeView> runtimeByAppId = runtimes.stream()
                 .collect(Collectors.toMap(AppRuntimeView::appId, view -> view, (left, right) -> left));
+        var preferences = settings.readAll();
         var launchers = installedAppRepository.activeLaunchers().stream()
                 .collect(Collectors.groupingBy(InstalledAppRepository.LauncherRow::getAppId));
         return catalogService.findAll().stream()
-                .map(manifest -> appView(manifest, evidence, registered.get(manifest.id()),
+                .map(manifest -> appView(manifest, preferences, evidence, registered.get(manifest.id()),
                         backupCheck, runtimeByAppId.get(manifest.id()), launchers.getOrDefault(manifest.id(), List.of()),
                         operations.getOrDefault(manifest.id(), AppOperationView.idle())))
                 .sorted(Comparator.comparing(ApplicationView::name, String.CASE_INSENSITIVE_ORDER))
@@ -72,6 +77,7 @@ public class ApplicationInventoryService {
 
     private ApplicationView appView(
             ApplicationManifest manifest,
+            Map<String, String> preferences,
             List<ObservedService> evidence,
             InstalledApp registered,
             Function<ManagedAppAttestationService.Result, String> backupCheck,
@@ -132,7 +138,27 @@ public class ApplicationInventoryService {
                 installing || missingDrive ? List.of(primaryAction) : availableActions(manifest.id(), relationship, () -> backupCheck.apply(attestation),
                         runtime, operation, observedService, reviewExistingHref, !launchers.isEmpty()),
                 relationship == ApplicationRelationship.MANAGED ? runtime : null,
-                applicationEvidence, launchers);
+                applicationEvidence, launchers,
+                relationship == ApplicationRelationship.MANAGED && Boolean.parseBoolean(
+                        preferences.get(homeShortcutKey(attestation.ownership().appInstanceId()))));
+    }
+
+    private static String homeShortcutKey(String instanceId) {
+        return "home.hidden." + instanceId;
+    }
+
+    public void setHomeVisibility(String appId, String instanceId, boolean visible) {
+        var current = managedApps.attest(appId);
+        if (!current.managed() || instanceId.isBlank() || !instanceId.equals(current.ownership().appInstanceId())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "This app changed. Refresh My Apps and try again.");
+        }
+        String key = homeShortcutKey(instanceId);
+        if (visible) {
+            settings.deleteById(key);
+        } else {
+            settings.saveValues(Map.of(key, "true"));
+        }
     }
 
     private ApplicationRelationship relationship(

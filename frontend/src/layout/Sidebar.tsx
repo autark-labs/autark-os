@@ -1,59 +1,17 @@
-import { preloadRoute } from '@/routePreload';
-import { useEffect, useState } from 'react';
-import {
-  Archive,
-  Activity,
-  ChevronLeft,
-  ChevronRight,
-  Compass,
-  Database,
-  House,
-  LayoutGrid,
-  Settings,
-  ShieldCheck,
-  Users,
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight, Settings } from 'lucide-react';
 import { SystemAPIClient } from '@/api/SystemAPIClient';
 import { useProjectSettings } from '@/contexts/ProjectSettingsContext';
 import { useSettingsDialog } from '@/contexts/SettingsDialogContext';
 import { cn } from '@/lib/utils';
 import type { ProjectVersionInfo, SystemSetupStatus } from '@/types/system';
-import { navigationGroups } from './navigationModel';
-
-type NavItem = {
-  label: string;
-  to: string;
-  icon: string;
-  activePaths?: string[];
-};
-
-type NavGroup = {
-  label?: string;
-  items: NavItem[];
-};
-
-const navIcons: Record<string, LucideIcon> = {
-  access: Users,
-  activity: Activity,
-  apps: LayoutGrid,
-  backups: Archive,
-  diagnostics: Activity,
-  discover: Compass,
-  home: House,
-  pro: ShieldCheck,
-  settings: Settings,
-  storage: Database,
-};
-
 type SidebarProps = {
+  children: ReactNode;
   collapsed: boolean;
   onToggleCollapse: () => void;
 };
 
-function Sidebar({ collapsed, onToggleCollapse }: SidebarProps) {
-  const location = useLocation();
+function Sidebar({ children, collapsed, onToggleCollapse }: SidebarProps) {
   const { settings } = useProjectSettings();
   const { openSettings } = useSettingsDialog();
   const [version, setVersion] = useState<ProjectVersionInfo | null>(null);
@@ -85,7 +43,6 @@ function Sidebar({ collapsed, onToggleCollapse }: SidebarProps) {
   const setupReady = setup?.status === 'ready' || setup?.status === 'ready_with_notes';
   const deviceName = settings?.deviceName || setup?.runAsUser || 'Autark-OS';
   const versionLabel = version?.version ? `v${version.version}` : 'Version unknown';
-  const navGroups = navigationGroups() as NavGroup[];
 
   return (
     <aside className={cn(
@@ -116,51 +73,7 @@ function Sidebar({ collapsed, onToggleCollapse }: SidebarProps) {
         {!collapsed && <span className="text-xs font-semibold">Collapse</span>}
       </button>
 
-      <nav className={cn('grid gap-2 overflow-x-hidden overflow-y-auto pb-0', collapsed ? 'px-0' : 'pr-0')} aria-label="Primary navigation">
-        {navGroups.map((group, groupIndex) => (
-          <div className={cn('grid gap-2', groupIndex > 0 && 'mt-3 border-t border-border/50 pt-3')} key={group.label || `group-${groupIndex}`}>
-            {!collapsed && group.label && <p className="px-3 text-xs text-muted-foreground">{group.label}</p>}
-            {group.items.map((item) => {
-              const Icon = navIcons[item.icon] || House;
-              const isActive = item.activePaths?.includes(location.pathname);
-
-              return (
-                <NavLink
-                  aria-label={item.label}
-                  className={({ isActive: navActive }) =>
-                    cn(
-                      'group flex min-h-10 shrink-0 items-center rounded-lg text-sm font-medium text-slate-300 no-underline transition hover:bg-slate-900 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300',
-                      collapsed ? 'gap-2 px-3 lg:w-10 lg:justify-center lg:px-0' : 'gap-3 px-3',
-                      (navActive || isActive) &&
-                        'bg-cyan-300 text-slate-950 shadow-lg shadow-cyan-950/30 hover:bg-cyan-200 hover:text-slate-950',
-                    )
-                  }
-                  key={item.label}
-                  title={collapsed ? item.label : undefined}
-                  onFocus={() => preloadRoute(item.to)}
-                  onPointerEnter={() => preloadRoute(item.to)}
-                  to={item.to}
-                >
-                  {({ isActive: navActive }) => (
-                    <>
-                      <span
-                        className={cn(
-                          'grid place-items-center rounded-md text-sky-200/70 transition group-hover:text-cyan-100',
-                          collapsed ? 'size-7 bg-transparent' : 'size-7',
-                          (navActive || isActive) && 'text-slate-950 group-hover:text-slate-950',
-                        )}
-                      >
-                        <Icon className="size-4" />
-                      </span>
-                      <span className={cn('truncate', collapsed && 'lg:hidden')}>{item.label}</span>
-                    </>
-                  )}
-                </NavLink>
-              );
-            })}
-          </div>
-        ))}
-      </nav>
+      {children}
 
       {collapsed ? (
         <div className="mt-6 hidden gap-3 lg:mt-auto lg:grid">
@@ -187,9 +100,9 @@ function Sidebar({ collapsed, onToggleCollapse }: SidebarProps) {
             <Settings className="size-4" />
           </button>
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
+            <div className="grid gap-1">
               <span className="truncate text-sm font-bold text-white">{deviceName}</span>
-              <span className="shrink-0 rounded-full border border-sky-400/25 bg-slate-800 px-2 py-0.5 text-xs font-semibold text-slate-300">{versionLabel}</span>
+              <span className="truncate text-xs font-semibold text-slate-300">{versionLabel}</span>
             </div>
             <p className="mt-1 truncate text-xs text-slate-400">{setup?.devMode ? 'Development mode' : 'Autark-OS appliance'}</p>
           </div>

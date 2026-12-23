@@ -15,9 +15,12 @@ test('Grid/List preserves stable navigation and local disclosures across pages a
   page.on('request', request => {
     if (request.url().endsWith('/api/system/settings') && request.method() === 'PUT') settingsWrites.push(request.url());
   });
+  const advanced = page.getByRole('button', { name: 'Advanced', exact: true });
+  await expect(advanced).toHaveAttribute('aria-expanded', 'false');
+  await advanced.press('Enter');
   const storage = page.getByRole('link', { name: 'Storage', exact: true });
   await expect(storage).toBeVisible();
-  await expect(page.getByRole('button', { name: /^(Basic|Advanced)$/ })).toHaveCount(0);
+  await expect(advanced).toHaveAttribute('aria-expanded', 'true');
   for (const layout of ['Grid', 'List']) {
     const toggle = page.getByRole('radio', { name: `${layout} view` });
     await toggle.focus();
@@ -52,6 +55,7 @@ test('Grid/List preserves stable navigation and local disclosures across pages a
 
 test('saving appliance settings leaves the app layout unchanged', async ({ page }) => {
   await openApps(page);
+  await page.getByRole('button', { name: 'Advanced', exact: true }).click();
   await page.getByRole('radio', { name: 'Grid view' }).click();
   await page.getByRole('button', { name: 'Open settings', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Autark-OS settings' });

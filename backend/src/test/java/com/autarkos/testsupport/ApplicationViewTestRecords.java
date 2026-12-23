@@ -18,6 +18,6 @@ public final class ApplicationViewTestRecords {
                 runtime.appId(), runtime.appName(), runtime.category(), runtime.image(), runtime.description(), runtime.description(),
                 ApplicationRelationship.MANAGED, "installable", runtime.appId(), AppOperationView.idle(), List.of(),
                 "Installed", "Managed by this Autark-OS instance.", "success", "success",
-                new ApplicationAction("manage", "Manage", "route", "/apps", null, false, ""), List.of(), runtime, null, List.of());
+                new ApplicationAction("manage", "Manage", "route", "/apps", null, false, ""), List.of(), runtime, null, List.of(), false);
     }
 }

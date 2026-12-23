@@ -225,12 +225,13 @@ test('recommendations can be dismissed without resolving Pro, and changed notice
   });
   await page.goto('/home');
   await page.getByRole('button', { name: /^Open activity:/ }).click();
-  await expect(page.getByText(recommendation.title, { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Action needed' })).toContainText(recommendation.title);
   await page.getByRole('button', { name: 'Dismiss', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Dismiss', exact: true })).toBeHidden();
   await expect(page.getByText('Nothing needs your attention.', { exact: true })).toBeHidden();
   await expect.poll(() => server.records.length).toBe(1);
+  await expect(page.getByRole('region', { name: 'Home activity' })).toBeHidden();
   expect(server.records[0].title).toBe(recommendation.title);
   expect(server.records[0].nextAction).toEqual(recommendation.primaryAction);
   await page.getByRole('tab', { name: 'History', exact: true }).click();

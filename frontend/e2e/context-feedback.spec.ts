@@ -20,6 +20,9 @@ for (const width of [320, 390, 640, 768, 1024, 1280, 1440]) {
         await expect(heading).toBeVisible();
         if (collapsed && await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).count()) {
           await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click();
+          await page.getByRole('main').first().evaluate(async main => {
+            await Promise.all(main.parentElement!.getAnimations().map(animation => animation.finished));
+          });
         }
         const header = heading.locator('xpath=ancestor::header');
         const bounds = (await header.boundingBox())!;

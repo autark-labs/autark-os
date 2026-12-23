@@ -649,7 +649,7 @@ class ApplicationStateServiceTests {
     }
 
     private ApplicationInventoryService inventory() {
-        return new ApplicationInventoryService(null, null, null, null, null) {
+        return new ApplicationInventoryService(null, null, null, null, null, org.mockito.Mockito.mock(com.autarkos.system.ProjectSettingsRepository.class)) {
             @Override
             public List<ApplicationView> apps(com.autarkos.host.DockerInventorySnapshot inventory, List<ObservedService> observed, List<AppRuntimeView> runtime, java.util.Map<String, com.autarkos.api.AppOperationView> operations) {
                 List<ApplicationView> applications = new ArrayList<>();
@@ -663,7 +663,7 @@ class ApplicationStateServiceTests {
                             ApplicationRelationship.BLOCKED, "unavailable", "", com.autarkos.api.AppOperationView.idle(), List.of(),
                             "Found on server", "Detected host resource", "neutral", "observed",
                             new ApplicationAction("review_existing", "Review existing service", "route", "/apps", null, false, ""),
-                            List.of(), null, evidence(service), List.of()));
+                            List.of(), null, evidence(service), List.of(), false));
                 }
                 return List.copyOf(applications);
             }
@@ -676,7 +676,7 @@ class ApplicationStateServiceTests {
                 id, name, "Apps", "", "", "", ApplicationRelationship.MANAGED, "installable",
                 appInstanceId, operation, List.of(), "Installed", "Managed by Autark-OS", "success", "success",
                 new ApplicationAction("manage", "Manage", "route", "/apps", null, false, ""),
-                testActions(runtime, operation), runtime, evidence, List.of());
+                testActions(runtime, operation), runtime, evidence, List.of(), false);
     }
 
     private List<ApplicationAction> testActions(AppRuntimeView runtime, com.autarkos.api.AppOperationView operation) {

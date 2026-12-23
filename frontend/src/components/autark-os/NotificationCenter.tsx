@@ -96,7 +96,12 @@ function useNotificationState() {
     });
   }
 
-  return { jobs, recommendation, unsaved, saveReceipt, dismissed, dismissRecommendation, dismissalSessionOnly };
+  const current = recommendation.data?.id !== 'no-action-needed'
+    && dismissed[recommendation.data?.id ?? ''] !== JSON.stringify(recommendation.data) ? recommendation.data : null;
+  const active = (jobs.data ?? []).filter((job) => !terminalJob(job));
+  const unavailable = jobs.isError || recommendation.isError;
+  const checking = jobs.isPending || recommendation.isPending;
+  return { current, active, unavailable, checking, jobs, recommendation, unsaved, saveReceipt, dismissRecommendation, dismissalSessionOnly };
 }
 
 export function AppNotificationsProvider({ children }: { children: ReactNode }) {
@@ -104,10 +109,14 @@ export function AppNotificationsProvider({ children }: { children: ReactNode }) 
   return <NotificationContext.Provider value={state}>{children}</NotificationContext.Provider>;
 }
 
-export function NotificationCenterPopover({ compact = false }: { compact?: boolean }) {
+export function useCurrentActivity() {
   const state = useContext(NotificationContext);
   if (!state) throw new Error('Activity requires AppNotificationsProvider');
-  const { jobs, recommendation, unsaved, saveReceipt, dismissed, dismissRecommendation, dismissalSessionOnly } = state;
+  return state;
+}
+
+export function NotificationCenterPopover({ compact = false }: { compact?: boolean }) {
+  const { jobs, recommendation, unsaved, saveReceipt, current, active, unavailable, checking, dismissRecommendation, dismissalSessionOnly } = useCurrentActivity();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('now');
   const [runningAction, setRunningAction] = useState(false);
@@ -121,11 +130,6 @@ export function NotificationCenterPopover({ compact = false }: { compact?: boole
     staleTime: 0,
     refetchInterval: open && tab === 'history' ? 10_000 : false,
   });
-  const current = recommendation.data?.id !== 'no-action-needed'
-    && dismissed[recommendation.data?.id ?? ''] !== JSON.stringify(recommendation.data) ? recommendation.data : null;
-  const active = (jobs.data ?? []).filter((job) => !terminalJob(job));
-  const unavailable = jobs.isError || recommendation.isError;
-  const checking = jobs.isPending || recommendation.isPending;
   const summary = unavailable ? 'Status unavailable' : checking ? 'Checking' : current ? 'Needs review' : active.length ? `${active.length} running` : 'Activity';
   const Icon = unavailable || current ? CircleAlert : active.length ? Loader2 : Bell;
 

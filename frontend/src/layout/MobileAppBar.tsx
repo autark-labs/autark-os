@@ -1,7 +1,5 @@
-import { preloadRoute } from '@/routePreload';
-import { Activity, Archive, CheckCircle2, CircleAlert, Compass, Database, House, LayoutGrid, Menu, Settings, ShieldCheck, Users } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
-import { Link, NavLink, useLocation } from 'react-router-dom';
+import { CheckCircle2, CircleAlert, Settings } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { NotificationCenterPopover } from '@/components/autark-os/NotificationCenter';
 import { TailscaleControlPopover } from '@/components/autark-os/TailscaleControlPopover';
 import { AdminSessionControl } from '@/components/autark-os/AdminSessionControl';
@@ -20,38 +18,9 @@ import {
 import { useSettingsDialog } from '@/contexts/SettingsDialogContext';
 import { cn } from '@/lib/utils';
 import { useSystemDoctorQuery } from '@/repositories/systemRepository';
-import { navigationGroups } from './navigationModel';
-
-type NavItem = {
-  label: string;
-  to: string;
-  icon: string;
-  activePaths?: string[];
-};
-
-type NavGroup = {
-  label?: string;
-  items: NavItem[];
-};
-
-const navIcons: Record<string, LucideIcon> = {
-  access: Users,
-  activity: Activity,
-  apps: LayoutGrid,
-  backups: Archive,
-  diagnostics: Activity,
-  discover: Compass,
-  home: House,
-  pro: ShieldCheck,
-  settings: Settings,
-  storage: Database,
-};
-
 function MobileAppBar() {
-  const location = useLocation();
   const { openSettings } = useSettingsDialog();
   const doctorQuery = useSystemDoctorQuery();
-  const navGroups = navigationGroups() as NavGroup[];
   const checks = doctorQuery.data?.checks ?? [];
   const issueCount = checks.filter((check) => check.status !== 'ok').length;
   const statusLabel = doctorQuery.isError ? 'Status unavailable' : doctorQuery.isLoading ? 'Checking' : issueCount ? 'Needs attention' : 'Ready';
@@ -118,57 +87,12 @@ function MobileAppBar() {
 
               <div className="grid grid-cols-2 gap-2">
                 <Button asChild className="border-sky-400/30 bg-slate-900 text-sky-50 hover:bg-slate-800 hover:text-white" size="sm" variant="outline">
-                  <Link to="/diagnostics">Diagnostics</Link>
+                  <SheetClose asChild><Link to="/diagnostics">Diagnostics</Link></SheetClose>
                 </Button>
                 <Button className="border-sky-400/30 bg-slate-900 text-sky-50 hover:bg-slate-800 hover:text-white" onClick={() => openSettings()} size="sm" type="button" variant="outline">Settings</Button>
               </div>
               <AdminSessionControl className="w-full" />
             </div>
-          </SheetContent>
-        </Sheet>
-
-        <Sheet>
-          <SheetTrigger asChild>
-            <Button aria-label="Open navigation" className="border-sky-400/30 bg-slate-900 text-sky-50 hover:bg-slate-800 hover:text-white" size="sm" type="button" variant="outline">
-              <Menu data-icon="inline-start" />
-              Menu
-            </Button>
-          </SheetTrigger>
-          <SheetContent className="w-[min(92vw,22rem)] overflow-y-auto border-sky-400/25 bg-slate-950 p-0 text-slate-50" side="left">
-            <SheetHeader className="border-b border-sky-400/25 p-4">
-              <SheetTitle className="text-white">Autark-OS navigation</SheetTitle>
-              <SheetDescription>Move between core appliance flows and advanced tools.</SheetDescription>
-            </SheetHeader>
-            <nav aria-label="Mobile navigation" className="grid gap-5 p-4">
-              {navGroups.map((group, groupIndex) => (
-                <section className="grid gap-2" key={group.label || `group-${groupIndex}`}>
-                  {group.label && <p className="m-0 text-xs font-black uppercase tracking-normal text-slate-500">{group.label}</p>}
-                  <div className="grid gap-1">
-                    {group.items.map((item) => {
-                      const Icon = navIcons[item.icon] || House;
-                      const activeByAlias = item.activePaths?.includes(location.pathname);
-                      return (
-                        <SheetClose asChild key={item.label}>
-                          <NavLink
-                            aria-label={item.label}
-                            className={({ isActive }) => cn(
-                              'flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-semibold text-slate-300 no-underline transition hover:bg-slate-900 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300',
-                              (isActive || activeByAlias) && 'bg-cyan-300 text-slate-950 shadow-lg shadow-cyan-950/30 hover:bg-cyan-200 hover:text-slate-950'
-                            )}
-                            onFocus={() => preloadRoute(item.to)}
-                            onPointerEnter={() => preloadRoute(item.to)}
-                            to={item.to}
-                          >
-                            <Icon className="size-4" />
-                            <span>{item.label}</span>
-                          </NavLink>
-                        </SheetClose>
-                      );
-                    })}
-                  </div>
-                </section>
-              ))}
-            </nav>
           </SheetContent>
         </Sheet>
       </div>

@@ -3,7 +3,7 @@ import type { DiscoverAppView } from '../src/types/discover';
 import type { ApplicationState } from '../src/types/applicationState';
 import { expectNoHorizontalOverflow, installMockApi } from './support/mockApi';
 
-test('Home does not fetch an unused activity feed and keeps recommendations in notifications', async ({ page }) => {
+test('Home does not fetch an unused activity feed and shares recommendations with Activity', async ({ page }) => {
   await installMockApi(page, 'idle');
   const activityRequests: string[] = [];
   await page.route('**/api/activity*', (route) => {
@@ -12,6 +12,7 @@ test('Home does not fetch an unused activity feed and keeps recommendations in n
   });
   await page.goto('/home');
   await expect(page.getByRole('region', { name: 'Your Apps' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Home activity' })).toContainText('Review unused data');
   await page.getByRole('button', { name: 'Open activity: Needs review', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Action needed' })).toContainText('Review unused data');
   expect(activityRequests).toEqual([]);
@@ -304,4 +305,90 @@ test('warm navigation keeps the latest inventory across Home, My Apps and Discov
   await expect(page.getByRole('button', { name: 'Select Renamed vault', exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Home', exact: true }).first().click();
   await expect(page.getByRole('region', { name: 'Your Apps' })).toContainText('Renamed vault');
+});
+
+test('Home and Activity share the running job and return keyboard focus on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await installMockApi(page, 'ready');
+  await page.goto('/home');
+  const activity = page.getByRole('region', { name: 'Home activity' });
+  await expect(activity).toContainText('Creating the encrypted archive.');
+  const progress = activity.getByRole('button', { name: 'View progress' });
+  await progress.press('Enter');
+  await expect(page.getByRole('tab', { name: 'Now' })).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Escape');
+  await expect(progress).toBeFocused();
+  await expectNoHorizontalOverflow(page);
+});
+
+test('owner can hide and restore Home shortcuts without removing the managed app', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  await page.goto('/apps');
+  const snapshot: ApplicationState = await page.evaluate(async () => (await fetch('/api/application-state')).json());
+  const app = snapshot.applications.find(item => item.relationship === 'managed')!;
+  snapshot.applications = [app];
+  await page.route('**/api/application-state**', route => {
+    const request = route.request();
+    if (request.method() === 'PUT') {
+      const url = new URL(request.url());
+      expect(url.pathname).toBe(`/api/application-state/${app.id}/home`);
+      expect(url.searchParams.get('instanceId')).toBe(app.appInstanceId);
+      app.hiddenFromHome = url.searchParams.get('visible') === 'false';
+    }
+    return route.fulfill({ json: snapshot });
+  });
+  for (const hide of [true, false]) {
+    await page.goto('/apps');
+    await page.getByRole('button', { name: 'Home shortcuts' }).press('Enter');
+    const dialog = page.getByRole('dialog', { name: 'Home shortcuts' });
+    await dialog.getByRole('button', { name: hide ? /^Hide / : /^Show / }).click();
+    await expect(dialog.getByRole('button', { name: hide ? /^Show / : /^Hide / })).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link', { name: 'Home', exact: true }).click();
+    const tiles = page.getByRole('region', { name: 'Your Apps' });
+    await expect(tiles).toContainText(hide ? 'All shortcuts are hidden' : app.name);
+    await expect(tiles).not.toContainText('No apps installed');
+  }
+});
+
+test('Advanced persists across mobile, desktop and reload without changing owner access', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await installMockApi(page, 'idle');
+  await page.goto('/home');
+  const nav = page.getByRole('navigation', { name: 'Primary navigation' });
+  const advanced = nav.getByRole('button', { name: 'Advanced' });
+  await expect(advanced).toHaveAttribute('aria-expanded', 'false');
+  await advanced.press('Enter');
+  await expectNoHorizontalOverflow(page);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.reload();
+  await expect(advanced).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('region', { name: 'System Status' }).getByRole('link', { name: /Storage/ }).click();
+  await expect(page).toHaveURL(/\/storage$/);
+  await advanced.press('Space');
+  await expect(nav.getByRole('link', { name: 'Storage' })).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Storage', exact: true })).toBeVisible();
+});
+
+test('shortcut changes are blocked on stale data and a failed save keeps the previous choice', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  for (const stale of [true, false]) {
+    await installMockApi(page, stale ? 'app-state-stale' : 'idle');
+    await page.route('**/api/application-state/vaultwarden/home*', route => route.fulfill({ status: 409, json: { message: 'App changed. Refresh My Apps.' } }));
+    await page.goto('/apps');
+    await page.getByRole('button', { name: 'Home shortcuts' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Home shortcuts' });
+    const hide = dialog.getByRole('button', { name: /^Hide Vaultwarden/ });
+    if (stale) {
+      await expect(hide).toBeDisabled();
+      await expect(dialog).toContainText('Refresh app information');
+    } else {
+      await hide.click();
+      await expect(page.locator('[data-sonner-toast]')).toBeVisible();
+      await expect(hide).toBeEnabled();
+    }
+    await expectNoHorizontalOverflow(page);
+    await page.keyboard.press('Escape');
+    await page.unrouteAll({ behavior: 'wait' });
+  }
 });
