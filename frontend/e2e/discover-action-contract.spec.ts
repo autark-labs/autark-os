@@ -92,7 +92,7 @@ for (const width of [1024, 1440]) {
         slowRequests++;
         await slow;
       }
-      await route.fulfill({ json: { ...preview, valid: Boolean(answers.displayName),
+      await route.fulfill({ json: { ...preview, planId: answers.displayName, valid: Boolean(answers.displayName),
         blockingIssues: answers.displayName ? [] : [{ fieldId: 'displayName', severity: 'error', message: 'Enter an app name.' }],
         sections: preview.sections.map(section => section.id === 'create' ? { ...section, items: [{ label: `Create ${answers.displayName}`, tone: 'default' }] } : section),
       } });
@@ -146,7 +146,7 @@ for (const width of [1024, 1440]) {
     await confirmation.check();
     await wizard.getByRole('button', { name: 'Install app', exact: true }).click();
     await expect.poll(() => installs.length).toBe(1);
-    expect(installs[0]).toMatchObject({ answers: { displayName: 'Final library' } });
+    expect(installs[0]).toMatchObject({ planId: 'Final library', answers: { displayName: 'Final library' } });
     await expect(wizard).not.toBeVisible();
   });
 }

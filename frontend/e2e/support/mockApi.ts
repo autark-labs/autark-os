@@ -537,7 +537,7 @@ function defaultResponse(pathname: string, method: string, scenario: FixtureScen
   if (pathname.includes('/install-preview')) {
     const previewApp = discoverApps.find((app) => pathname.includes(app.application.id)) ?? discoverApps[0];
     const appName = previewApp.application.name;
-    return { valid: true, blockingIssues: [], warnings: [], sections: [
+    return { planId: 'fixture-review', valid: true, blockingIssues: [], warnings: [], sections: [
       { id: 'create', title: 'Create', items: [{ label: `Create ${appName} as a managed Autark-OS app.`, description: 'Create managed folders for app data.', tone: 'default' }] },
       { id: 'connect', title: 'Connect', items: [{ label: 'Create a home network link and request private Tailscale access.', tone: 'default' }] },
       { id: 'protect', title: 'Protect', items: [{ label: 'Include this app in backups and recommend a first restore point.', tone: 'success' }] },

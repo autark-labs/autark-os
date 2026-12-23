@@ -122,6 +122,15 @@ public interface InstalledAppRepository extends JpaRepository<InstalledAppEntity
         saveOwnershipMetadata(ownership);
     }
 
+    /** Nothing becomes visible until ownership, preferences and setup have all been verified. */
+    @Transactional
+    default void commitInstallation(InstalledApp app, InstallModels.InstallSettings settings,
+            RuntimeModels.InstalledAppOwnershipMetadata ownership, Runnable verifyAndSaveSetup) {
+        commitRecoveredApp(app, settings, ownership);
+        verifyAndSaveSetup.run();
+        recordEvent(app.appId(), "installed", app.appName() + " installed successfully.");
+    }
+
     default Optional<RuntimeModels.InstalledAppOwnershipMetadata> ownershipFor(String appId) {
         return findById(appId).map(InstalledApps::ownership);
     }

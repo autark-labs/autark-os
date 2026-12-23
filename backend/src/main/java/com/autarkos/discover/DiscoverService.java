@@ -18,7 +18,6 @@ import com.autarkos.jobs.AutarkOsJobStep;
 import com.autarkos.marketplace.api.InstallOptionsRequest;
 import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
 import com.autarkos.marketplace.install.MarketplaceInstallService;
-import com.autarkos.marketplace.install.models.InstallModels;
 import com.autarkos.marketplace.model.ApplicationManifest;
 
 @Service
@@ -76,25 +75,34 @@ public class DiscoverService {
         ApplicationManifest manifest = catalogService.findById(appId).orElseThrow(() -> new IllegalArgumentException("Unknown app: " + appId));
         DiscoverSetupModels.DiscoverSetupAnswersRequest answersRequest = request == null ? new DiscoverSetupModels.DiscoverSetupAnswersRequest(Map.of()) : request.answersRequest();
         DiscoverSetupModels.DiscoverSetupAnswers answers = setupService.mergedAnswers(manifest, answersRequest);
-        Map<String, Object> parameters = Map.of("answers", answers.values(),
-                "reinstall", request != null && request.reinstallRequested(),
-                "duplicateAcknowledged", request != null && request.duplicateAcknowledgedRequested());
-        var existing = jobService.existingForRequest(AutarkOsStates.JobType.INSTALL_APP, appId, InstallJob.installJobSteps(manifest.name()), parameters);
-        if (existing.isPresent()) return existing.get();
-        DiscoverInstallModels.DiscoverInstallPreview preview = previewService.preview(manifest, answersRequest);
-        if (!preview.valid()) {
-            throw new IllegalArgumentException(preview.blockingIssues().getFirst().message());
+        if (request != null && request.reinstallRequested()) {
+            throw new IllegalArgumentException("Use My Apps to review changes to an existing installation.");
         }
-        AutarkOsJob job = jobService.startWithJob(AutarkOsStates.JobType.INSTALL_APP, appId, InstallJob.installJobSteps(manifest.name()), parameters, activeJob -> {
-            setupService.persist(appId, manifest.id(), answers);
+        String planId = request == null ? null : request.planId();
+        String key = "install:" + appId + ":" + InstallRevision.digest(request);
+        var accepted = jobService.findById(AutarkOsJobService.onceJobId("review:" + key));
+        if (accepted.isPresent()) return accepted.get();
+        var preview = previewService.preview(manifest, answersRequest);
+        if (!preview.valid()) throw new IllegalArgumentException(preview.blockingIssues().getFirst().message());
+        InstallRevision.requireCurrent(planId, preview.planId());
+        var review = new MarketplaceInstallService.Review(() -> {
+            var current = installPreview(appId, answersRequest);
+            InstallRevision.requireCurrent(planId, current.planId());
+            return current.technicalDetails();
+        }, () -> setupService.persist(appId, manifest.id(), answers));
+
+        var job = jobService.startReviewedWithJob(key, AutarkOsStates.JobType.INSTALL_APP, appId,
+                InstallJob.installJobSteps(manifest.name()), activeJob -> {
             List<AutarkOsJobStep> liveSteps = new ArrayList<>();
-            InstallOptionsRequest installOptions = installOptions(preview.installOptions(), request);
-            InstallModels.InstallResult result = marketplaceInstallService.install(manifest, installOptions, step -> {
-                liveSteps.add(InstallJob.installStep(step));
-                jobService.recordProgress(activeJob.jobId(), List.copyOf(liveSteps));
-            });
-            applicationStateService.invalidate();
-            return InstallJob.installOutcome(result);
+            try {
+                var result = marketplaceInstallService.installReviewed(manifest, installOptions(preview.installOptions(), request), step -> {
+                    liveSteps.add(InstallJob.installStep(step));
+                    jobService.recordProgress(activeJob.jobId(), List.copyOf(liveSteps));
+                }, review);
+                return InstallJob.installOutcome(result);
+            } finally {
+                applicationStateService.invalidate();
+            }
         });
         applicationStateService.invalidate();
         return job;
@@ -106,7 +114,7 @@ public class DiscoverService {
                 options.access(),
                 options.storage(),
                 options.backup(),
-                request != null && request.reinstallRequested(),
+                false,
                 request != null && request.duplicateAcknowledgedRequested());
     }
 

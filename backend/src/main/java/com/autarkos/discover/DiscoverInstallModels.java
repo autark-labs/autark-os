@@ -25,7 +25,8 @@ public final class DiscoverInstallModels {
             List<DiscoverInstallIssue> warnings,
             List<DiscoverInstallPreviewSection> sections,
             InstallPlan technicalDetails,
-            InstallOptionsRequest installOptions) {
+            InstallOptionsRequest installOptions,
+            String planId) {
     }
 
     public record DiscoverInstallPreviewItem(
@@ -43,11 +44,8 @@ public final class DiscoverInstallModels {
     public record DiscoverInstallRequest(
             Map<String, Object> answers,
             Boolean reinstall,
-            Boolean duplicateAcknowledged) {
-
-        public DiscoverInstallRequest(Map<String, Object> answers, Boolean reinstall) {
-            this(answers, reinstall, false);
-        }
+            Boolean duplicateAcknowledged,
+            String planId) {
 
         public DiscoverSetupAnswersRequest answersRequest() {
             return new DiscoverSetupAnswersRequest(answers);

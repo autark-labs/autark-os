@@ -255,12 +255,12 @@ class DiscoverServiceTests {
         var service = discoverService(observedRepository(), installService, jobs);
         var request = new DiscoverInstallModels.DiscoverInstallRequest(Map.of(
                 "jellyfinMediaFolder", "existing_folder",
-                "jellyfinExistingMediaPath", Files.createDirectory(runtimeRoot.resolve("existing-media")).toString()), false, false);
+                "jellyfinExistingMediaPath", Files.createDirectory(runtimeRoot.resolve("existing-media")).toString()), false, false, null);
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.install("jellyfin", request))
                 .isInstanceOf(IllegalArgumentException.class);
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.install("vaultwarden",
-                new DiscoverInstallModels.DiscoverInstallRequest(Map.of("accessMode", "local_only"), false, false)))
+                new DiscoverInstallModels.DiscoverInstallRequest(Map.of("accessMode", "local_only"), false, false, null)))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("private HTTPS");
 
         assertThat(jobs.list()).isEmpty();
@@ -270,16 +270,21 @@ class DiscoverServiceTests {
         assertThat(JpaTestRepositories.discoverSetupRepository(runtimeLayout()).recordByAppId("vaultwarden")).isEmpty();
     }
 
+    private static DiscoverInstallModels.DiscoverInstallRequest reviewed(DiscoverService service, Map<String, Object> answers) {
+        var preview = service.installPreview("vaultwarden", new DiscoverSetupModels.DiscoverSetupAnswersRequest(answers));
+        return new DiscoverInstallModels.DiscoverInstallRequest(answers, false, true, preview.planId());
+    }
+
     @Test
     void installRetriesJoinOnlyMatchingChoicesAndNeverPersistRejectedChoices() {
         var installService = new RecordingMarketplaceInstallService();
         var jobs = jobService();
         var service = discoverService(observedRepository(), installService, jobs);
-        var firstRequest = new DiscoverInstallModels.DiscoverInstallRequest(Map.of("displayName", "Original name"), false, true);
+        var firstRequest = reviewed(service, Map.of("displayName", "Original name"));
         var first = service.install("vaultwarden", firstRequest);
         assertThat(service.install("vaultwarden", firstRequest).jobId()).isEqualTo(first.jobId());
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.install("vaultwarden",
-                new DiscoverInstallModels.DiscoverInstallRequest(Map.of("displayName", "Rejected name"), false, true)))
+                reviewed(service, Map.of("displayName", "Rejected name"))))
                 .isInstanceOf(com.autarkos.jobs.JobConflictException.class);
         assertThat(JpaTestRepositories.discoverSetupRepository(runtimeLayout()).recordByAppId("vaultwarden")).isEmpty();
         jobs.runQueuedJobsNow();
@@ -289,12 +294,41 @@ class DiscoverServiceTests {
     }
 
     @Test
+    void staleOrMissingReviewCannotQueueAndStorageDriftWhileQueuedRequiresFreshReview() throws Exception {
+        var installer = new RecordingMarketplaceInstallService();
+        var jobs = jobService();
+        var service = discoverService(observedRepository(), installer, jobs);
+        var request = reviewed(service, Map.of());
+        for (String token : List.of("", request.planId())) {
+            var changed = new DiscoverInstallModels.DiscoverInstallRequest(Map.of("displayName", "Changed"), false, true, token);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.install("vaultwarden", changed))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("Review");
+        }
+        assertThat(jobs.list()).isEmpty();
+        var queued = service.install("vaultwarden", request);
+        var storage = Files.createDirectories(runtimeLayout().appRoot("vaultwarden"));
+        Files.writeString(storage.resolve("original.txt"), "family");
+        jobs.runQueuedJobsNow();
+        assertThat(jobs.findById(queued.jobId()).orElseThrow().status()).isEqualTo("failed");
+        assertThat(installer.lastOptions).isNull();
+        assertThat(JpaTestRepositories.discoverSetupRepository(runtimeLayout()).recordByAppId("vaultwarden")).isEmpty();
+
+        var restarted = discoverService(observedRepository(), installer, jobService());
+        assertThat(restarted.install("vaultwarden", request).jobId()).isEqualTo(queued.jobId());
+        var fresh = service.install("vaultwarden", reviewed(service, Map.of()));
+        assertThat(fresh.jobId()).isNotEqualTo(queued.jobId());
+        jobs.runQueuedJobsNow();
+        assertThat(jobs.findById(fresh.jobId()).orElseThrow().status()).isEqualTo("succeeded");
+        assertThat(Files.readString(storage.resolve("original.txt"))).isEqualTo("family");
+    }
+
+    @Test
     void installPassesDuplicateAcknowledgementToMarketplaceInstall() {
         RecordingMarketplaceInstallService installService = new RecordingMarketplaceInstallService();
         AutarkOsJobService jobService = jobService();
         DiscoverService service = discoverService(observedRepository(), installService, jobService);
 
-        service.install("vaultwarden", new DiscoverInstallModels.DiscoverInstallRequest(Map.of(), false, true));
+        service.install("vaultwarden", reviewed(service, Map.of()));
         jobService.runQueuedJobsNow();
 
         assertThat(installService.lastOptions).isNotNull();
@@ -316,12 +350,12 @@ class DiscoverServiceTests {
                 new RecordingMarketplaceInstallService(),
                 jobs);
 
-        service.install("vaultwarden", new DiscoverInstallModels.DiscoverInstallRequest(Map.of(
+        service.install("vaultwarden", reviewed(service, Map.of(
                 "displayName", "Family Passwords",
                 "accessMode", "private_only",
                 "storageMode", "autark_os_default",
                 "backupPolicy", "enabled_first_checkpoint",
-                "localBrowserPort", "auto"), false, true));
+                "localBrowserPort", "auto")));
 
         assertThat(setupRepository.recordByAppId("vaultwarden")).isEmpty();
         jobs.runQueuedJobsNow();
@@ -349,7 +383,7 @@ class DiscoverServiceTests {
                 new RecordingMarketplaceInstallService(),
                 jobService());
 
-        service.install("vaultwarden", new DiscoverInstallModels.DiscoverInstallRequest(Map.of(), false, true));
+        service.install("vaultwarden", reviewed(service, Map.of()));
 
         verify(applicationStateService).invalidate();
     }
@@ -465,11 +499,14 @@ class DiscoverServiceTests {
         private InstallOptionsRequest lastOptions;
 
         private RecordingMarketplaceInstallService() {
-            super(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, com.autarkos.testsupport.JpaTestRepositories.defaultProjectSettings());
+            super(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, com.autarkos.testsupport.JpaTestRepositories.defaultProjectSettings(), null);
         }
 
         @Override
-        public InstallModels.InstallResult install(com.autarkos.marketplace.model.ApplicationManifest manifest, InstallOptionsRequest options, java.util.function.Consumer<InstallModels.InstallStep> progressSink) {
+        public InstallModels.InstallResult installReviewed(com.autarkos.marketplace.model.ApplicationManifest manifest,
+                InstallOptionsRequest options, java.util.function.Consumer<InstallModels.InstallStep> progressSink, Review review) {
+            review.recheck().get();
+            review.saveSetup().run();
             lastOptions = options;
             return new InstallModels.InstallResult(manifest.id(), manifest.name(), "installed", "Installed.", manifest.accessUrl(), null, List.of(), List.of(), null, null);
         }

@@ -16,8 +16,9 @@ public class CatalogPackageCopier {
 
     public void copyManifest(ApplicationManifest manifest, Path appRoot) {
         ClassPathResource resource = new ClassPathResource("catalog/apps/" + manifest.id() + "/manifest.yaml");
-        try {
-            Files.copy(resource.getInputStream(), appRoot.resolve("manifest.yaml"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        try (InputStream input = resource.getInputStream()) {
+            InstallFile.publish(appRoot.resolve("manifest.yaml"), true,
+                    temp -> Files.copy(input, temp, java.nio.file.StandardCopyOption.REPLACE_EXISTING));
         } catch (IOException exception) {
             throw new InstallationException("Unable to copy manifest for " + manifest.name(), exception);
         }
@@ -40,7 +41,8 @@ public class CatalogPackageCopier {
             ClassPathResource resource = new ClassPathResource("catalog/apps/" + manifest.id() + "/" + file.source());
             try (InputStream input = resource.getInputStream()) {
                 Files.createDirectories(target.getParent());
-                Files.copy(input, target);
+                InstallFile.publish(target, false,
+                        temp -> Files.copy(input, temp, java.nio.file.StandardCopyOption.REPLACE_EXISTING));
             } catch (IOException exception) {
                 throw new InstallationException("Unable to provision " + file.target() + " for " + manifest.name(), exception);
             }

@@ -75,7 +75,7 @@ public class ComposeRenderer {
         Path composePath = appRoot.resolve("compose.yaml");
         try {
             Files.createDirectories(composePath.getParent());
-            Files.writeString(composePath, compose);
+            InstallFile.publish(composePath, true, temp -> Files.writeString(temp, compose));
             return composePath;
         } catch (IOException exception) {
             throw new InstallationException("Unable to render Compose file for " + manifest.name(), exception);
