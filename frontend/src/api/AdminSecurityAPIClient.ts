@@ -53,6 +53,11 @@ export const AdminSecurityAPIClient = {
     return response.data.authorized;
   },
 
+  async logoutOthers() {
+    const response = await httpClient.post('/api/admin/security/logout-others', undefined, { timeout: 10_000 });
+    if (response.status !== 204) throw new Error('Other sessions could not be confirmed.');
+  },
+
   async logout() {
     const response = await httpClient.post<AdminSecuritySession>('/api/admin/security/logout', undefined, { timeout: 10_000 });
     if (response.data.authorized !== false) throw new Error('Log out was not confirmed.');

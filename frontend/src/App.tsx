@@ -199,6 +199,8 @@ function ReadyApplication({ bootstrap, onRebootstrap }: { bootstrap: Application
       void checkSession(true);
     };
     const revalidate = () => { void checkSession(false); };
+    // A quiet dashboard must also notice a remote sign-out. This read never renews access.
+    const sessionCheck = window.setInterval(revalidate, 30_000);
     const activityEvents = ['pointerdown', 'keydown', 'wheel'] as const;
     activityEvents.forEach((name) => window.addEventListener(name, activity, { capture: true, passive: true }));
     window.addEventListener('focus', revalidate);
@@ -206,6 +208,7 @@ function ReadyApplication({ bootstrap, onRebootstrap }: { bootstrap: Application
     document.addEventListener('visibilitychange', revalidate);
     return () => {
       mounted = false;
+      window.clearInterval(sessionCheck);
       activityEvents.forEach((name) => window.removeEventListener(name, activity, true));
       window.removeEventListener('focus', revalidate);
       window.removeEventListener('pageshow', revalidate);

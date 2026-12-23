@@ -1,3 +1,4 @@
+import { dismissedRecommendationsKey } from '@/lib/adminSecuritySession';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Bell, Check, ChevronRight, CircleAlert, Info, Loader2, X } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -24,7 +25,6 @@ import type { AutarkOsAction } from '@/types/app';
 import type { AutarkOsJob } from '@/types/jobs';
 
 const historyQueryKey = ['activity', 'notifications'];
-const dismissedRecommendationsKey = 'autark-os:dismissed-recommendations';
 type UnsavedReceipt = NotificationReceipt & { failed?: boolean };
 const NotificationContext = createContext<ReturnType<typeof useNotificationState> | null>(null);
 

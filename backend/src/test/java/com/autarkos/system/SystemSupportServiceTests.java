@@ -32,6 +32,15 @@ class SystemSupportServiceTests {
     }
 
     @Test
+    void protectsOwnerCookieInDiagnosticsOutsideAHeader() {
+        var redactor = new SupportDataRedactor();
+        assertThat(redactor.redact("autark-os-admin-session=fixture-session status=ready"))
+                .doesNotContain("fixture-session").contains("status=ready");
+        assertThat(redactor.redact("{\"autark-os-admin-session\":\"fixture-session\"}"))
+                .doesNotContain("fixture-session");
+    }
+
+    @Test
     void redactsCommonCredentialAndJournalFormatsWithoutDamagingDiagnostics() {
         SupportDataRedactor redactor = new SupportDataRedactor();
         String source = """

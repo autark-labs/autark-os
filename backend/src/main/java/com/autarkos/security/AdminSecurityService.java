@@ -241,7 +241,18 @@ public class AdminSecurityService {
         return isLoopback(remoteAddress) && localCredentialStore.matchesLocalSecret(localSecret);
     }
 
-    public void logout(String token) {
+    // Serialize with login, logout and reset so two competing requests cannot
+    // both claim to have retained their session.
+    public synchronized boolean revokeOtherSessions(String token) {
+        if (devMode || !authenticate(token)) return false;
+        String retained = tokenHash(token);
+        sessions.keySet().removeIf(key -> !key.equals(retained));
+        recordSuccess("admin_sessions_revoked", "Other dashboard sessions ended",
+                "Other administrator sessions were signed out. App logins were unchanged.");
+        return true;
+    }
+
+    public synchronized void logout(String token) {
         if (token != null && !token.isBlank()) {
             sessions.remove(tokenHash(token));
         }
