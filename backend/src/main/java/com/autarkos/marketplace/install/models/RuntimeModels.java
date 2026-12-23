@@ -85,7 +85,11 @@ public final class RuntimeModels {
             String state,
             String health,
             String status,
-            String ports) {
+            String ports,
+            Instant startedAt) {
+        public DockerContainerStatus(String name, String service, String state, String health, String status, String ports) {
+            this(name, service, state, health, status, ports, null);
+        }
     }
 
     public record DockerResourceClassification(

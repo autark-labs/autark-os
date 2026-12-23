@@ -1,5 +1,6 @@
 package com.autarkos.host;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -59,12 +60,13 @@ public class ProcessHostDockerContainerDiscovery implements HostDockerContainerD
 
     private DockerInventory inspectMounts(List<HostModels.HostDockerContainer> containers) {
         List<String> command = new ArrayList<>(List.of(
-                "docker", "inspect", "--format", "{{.Name}}\t{{json .Mounts}}"));
+                "docker", "inspect", "--format", "{{.Name}}\t{{json .Mounts}}\t{{.State.StartedAt}}"));
         containers.stream().map(HostModels.HostDockerContainer::name).forEach(command::add);
         SystemCommandRunner.CommandExecutionResult result = commandRunner.run(command.toArray(String[]::new));
         if (!result.successful()) {
             return DockerInventory.failed(result.output());
         }
+        Map<String, Instant> starts = new LinkedHashMap<>();
         Map<String, List<HostModels.HostDockerMount>> mountsByContainer = new LinkedHashMap<>();
         try {
             for (String line : result.outputLines()) {
@@ -73,7 +75,9 @@ public class ProcessHostDockerContainerDiscovery implements HostDockerContainerD
                     return DockerInventory.failed("Docker returned incomplete live mount details.");
                 }
                 String name = normalizeName(line.substring(0, separator));
-                mountsByContainer.put(name, mounts(line.substring(separator + 1)));
+                int timestamp = line.indexOf('\t', separator + 1);
+                if (timestamp >= 0) starts.put(name, Instant.parse(line.substring(timestamp + 1)));
+                mountsByContainer.put(name, mounts(line.substring(separator + 1, timestamp < 0 ? line.length() : timestamp)));
             }
         } catch (RuntimeException exception) {
             return DockerInventory.failed("Docker returned unreadable live mount details.");
@@ -84,7 +88,7 @@ public class ProcessHostDockerContainerDiscovery implements HostDockerContainerD
         return DockerInventory.successful(containers.stream()
                 .map(container -> new HostModels.HostDockerContainer(
                         container.name(), container.image(), container.status(), container.labels(), container.ports(),
-                        mountsByContainer.get(container.name())))
+                        mountsByContainer.get(container.name()), starts.get(container.name())))
                 .toList());
     }
 

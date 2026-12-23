@@ -164,11 +164,11 @@ class RestoreExecutor {
 
     private AppActionResult startAndCheck(InstalledApp app, List<String> logs) {
         AppActionResult result = appLifecycleService.start(app.appId());
+        appLifecycleService.awaitRestoredStartup(app);
         appLifecycleService.confirmCheckpointRunning(app);
         AppHealthSnapshot health = appLifecycleService.healthSnapshot(app.appId());
         logs.add("Post-restore health: " + health.status() + " - " + health.message());
-        if (AutarkOsStates.AppStatus.UNAVAILABLE.equals(health.status())
-                || AutarkOsStates.AppStatus.NEEDS_ATTENTION.equals(health.status())) {
+        if (!AutarkOsStates.AppStatus.READY.equals(health.status())) {
             throw new InstallationException("Post-restore health check failed for " + app.appName() + ": " + health.message());
         }
         return result;

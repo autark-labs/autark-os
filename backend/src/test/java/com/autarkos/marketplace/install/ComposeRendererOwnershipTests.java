@@ -24,6 +24,25 @@ class ComposeRendererOwnershipTests {
     Path runtimeRoot;
 
     @Test
+    void homepageAllowsOnlyTheSelectedDashboardHostsAndTracksPortEdits() throws Exception {
+        var layout = runtimeLayout();
+        var renderer = new ComposeRenderer(layout);
+        var homepage = manifest("homepage");
+        var path = renderer.render(homepage, layout.appRoot("homepage"), homepageConfig(3123, "network"));
+        assertThat(Files.readString(path)).contains("HOMEPAGE_ALLOWED_HOSTS=localhost:3123,127.0.0.1:3123,192.168.1.15:3123");
+        renderer.updatePorts(path, homepage, homepageConfig(3124, "local"));
+        assertThat(Files.readString(path)).contains("HOMEPAGE_ALLOWED_HOSTS=localhost:3124,127.0.0.1:3124")
+                .doesNotContain("192.168.1.15", "3123", "HOMEPAGE_ALLOWED_HOSTS=*");
+    }
+
+    private RuntimeModels.ResolvedRuntimeConfiguration homepageConfig(int port, String mode) {
+        var ports = java.util.List.of(port + ":3000");
+        return new RuntimeModels.ResolvedRuntimeConfiguration(ports, java.util.Map.of("homepage", ports),
+                "http://192.168.1.15:" + port, null, java.util.Map.of(), java.util.Map.of(), false,
+                com.autarkos.marketplace.install.models.InstallModels.BackupPolicy.defaults(), mode);
+    }
+
+    @Test
     void rendersScopedDockerLabelsAndContainerName() throws Exception {
         RuntimeLayout runtimeLayout = runtimeLayout();
         DockerOwnershipService ownershipService = ownershipService(false);

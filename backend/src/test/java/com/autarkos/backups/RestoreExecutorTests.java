@@ -53,7 +53,7 @@ class RestoreExecutorTests {
         when(archives.createCheckpoint(first, Map.of(), "pre_restore")).thenReturn(point);
         when(verification.restoreIntegrity(any())).thenReturn(BackupVerificationService.IntegrityCheck.ready());
         when(lifecycle.start(first.appId())).thenReturn(new AppActionResult(first.appId(), "start", "ready", "Started", null, List.of(), Instant.now()));
-        when(lifecycle.healthSnapshot(first.appId())).thenReturn(new AppHealthSnapshot(first.appId(), "ready", "Healthy", "", "running", "", "", false, Instant.now()));
+        when(lifecycle.healthSnapshot(first.appId())).thenReturn(new AppHealthSnapshot(first.appId(), "Ready", "Healthy", "", "running", "", "", false, Instant.now()));
 
         var executor = new RestoreExecutor(repository, mock(InstalledAppRepository.class), mock(ActivityLogService.class),
                 lifecycle, archives, verification, planner, managed, mock(BackupJobs.class));
@@ -64,6 +64,7 @@ class RestoreExecutorTests {
         assertThat(result.failedAppIds()).containsExactly("second");
         assertThat(result.unattemptedAppIds()).containsExactly("third");
         assertThat(result.message()).contains("Restored: First app", "Failed: Second app", "Not attempted: Third app", "Earlier successful restores were kept");
+        verify(lifecycle).awaitRestoredStartup(first);
         verify(archives).restoreAppData(Path.of(point.path()), "full", first.appId());
         verify(managed, never()).durableStorage(third, true);
         verify(lifecycle, never()).prepareCheckpoint(second.appId());

@@ -1,4 +1,9 @@
 package com.autarkos.marketplace.install;
 
-record AppRuntimeStatus(String friendlyStatus, String technicalStatus, String healthCheck) {
+import java.time.Instant;
+
+record AppRuntimeStatus(String friendlyStatus, String technicalStatus, String healthCheck, Instant startedAt) {
+    AppRuntimeStatus(String friendlyStatus, String technicalStatus, String healthCheck) {
+        this(friendlyStatus, technicalStatus, healthCheck, null);
+    }
 }

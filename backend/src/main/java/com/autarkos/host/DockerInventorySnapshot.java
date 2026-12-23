@@ -94,7 +94,7 @@ public record DockerInventorySnapshot(
                     state,
                     health,
                     status,
-                    observed.ports());
+                    observed.ports(), observed.startedAt());
         }
     }
 

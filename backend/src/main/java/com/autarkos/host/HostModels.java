@@ -1,5 +1,6 @@
 package com.autarkos.host;
 
+import java.time.Instant;
 import java.util.Map;
 import java.util.List;
 
@@ -14,7 +15,13 @@ public final class HostModels {
             String status,
             Map<String, String> labels,
             String ports,
-            List<HostDockerMount> mounts) {
+            List<HostDockerMount> mounts,
+            Instant startedAt) {
+
+        public HostDockerContainer(String name, String image, String status, Map<String, String> labels, String ports,
+                                   List<HostDockerMount> mounts) {
+            this(name, image, status, labels, ports, mounts, null);
+        }
 
         public HostDockerContainer(String name, String image, String status, Map<String, String> labels, String ports) {
             this(name, image, status, labels, ports, List.of());

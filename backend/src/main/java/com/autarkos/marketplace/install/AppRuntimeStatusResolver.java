@@ -127,7 +127,11 @@ class AppRuntimeStatusResolver {
             return new AppRuntimeStatus(AutarkOsStates.AppStatus.NEEDS_ATTENTION, technicalStatus, "failing");
         }
         if (containers.stream().anyMatch(this::starting)) {
-            return new AppRuntimeStatus(AutarkOsStates.AppStatus.STARTING, technicalStatus, "starting");
+            // The oldest still-starting service sets the deadline. A sibling restart must not extend it.
+            var start = containers.stream().filter(this::starting)
+                    .map(RuntimeModels.DockerContainerStatus::startedAt).filter(java.util.Objects::nonNull)
+                    .min(java.time.Instant::compareTo).orElse(null);
+            return new AppRuntimeStatus(AutarkOsStates.AppStatus.STARTING, technicalStatus, "starting", start);
         }
         if (containers.stream().allMatch(this::stopped)) {
             return new AppRuntimeStatus(AutarkOsStates.AppStatus.STOPPED, technicalStatus, "not running");

@@ -104,4 +104,16 @@ class AppRuntimeStatusResolverTests {
         assertThat(status.friendlyStatus()).isEqualTo("Starting");
         assertThat(status.healthCheck()).isEqualTo("starting");
     }
+
+    @Test
+    void startupDeadlineUsesOldestServiceStillStarting() {
+        var now = java.time.Instant.now();
+        var status = resolver.normalize(List.of(
+                new RuntimeModels.DockerContainerStatus("web", "web", "running", "starting", "Up", "", now),
+                new RuntimeModels.DockerContainerStatus("db", "db", "running", "starting", "Up", "", now.minusSeconds(30)),
+                new RuntimeModels.DockerContainerStatus("cache", "cache", "running", "healthy", "Up", "", now.minusSeconds(600))),
+                List.of("web", "db", "cache"));
+
+        assertThat(status.startedAt()).isEqualTo(now.minusSeconds(30));
+    }
 }
