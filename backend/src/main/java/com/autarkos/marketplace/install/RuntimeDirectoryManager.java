@@ -19,7 +19,16 @@ public class RuntimeDirectoryManager {
     }
 
     public Path prepare(ApplicationManifest manifest) {
+        return prepare(manifest, false);
+    }
+
+    Path prepare(ApplicationManifest manifest, boolean guided) {
         Path appRoot = runtimeLayout.appRoot(manifest.id());
+        Path marker = appRoot.resolve(GuidedInstallV1.MARKER);
+        if (guided ? !Files.isRegularFile(marker, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                : !Files.notExists(marker, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            throw new InstallationException("The saved setup does not match this installation. Review My Apps.");
+        }
         try {
             Files.createDirectories(appRoot);
             Files.createDirectories(appRoot.resolve("config"));

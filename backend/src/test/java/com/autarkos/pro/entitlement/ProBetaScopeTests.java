@@ -20,6 +20,8 @@ class ProBetaScopeTests {
         assertThat(scope.guidedApps()).isEmpty();
         assertThat(scope.automaticRepairDefault()).isFalse();
         assertThat(BetaScope.allowsInstall("nextcloud")).isFalse();
+        assertThat(BetaScope.allowsGuidedInstall("nextcloud")).isFalse();
+        assertThatThrownBy(() -> BetaScope.requireGuidedInstall("nextcloud", 1)).isInstanceOf(BetaScope.UnavailableException.class);
     }
 
     @Test

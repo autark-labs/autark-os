@@ -28,6 +28,14 @@ public final class BetaScope {
         }
     }
 
+    public static boolean allowsGuidedInstall(String appId) {
+        return CURRENT.proInstallationAvailable() && CURRENT.guidedApps().contains(appId) && !allowsInstall(appId);
+    }
+
+    public static void requireGuidedInstall(String appId, int version) {
+        if (version != 1 || !allowsGuidedInstall(appId)) throw new UnavailableException(INSTALL_UNAVAILABLE);
+    }
+
     public static void requireProInstallation() {
         if (!CURRENT.proInstallationAvailable()) {
             throw new UnavailableException(PRO_UNAVAILABLE);
