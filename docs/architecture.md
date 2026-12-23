@@ -176,6 +176,19 @@ and job completion share one SQLite transaction. Docker and the filesystem
 remain outside that transaction, so interrupted resources are preserved for
 inspection and recovery.
 
+## Guided installations
+
+`GuidedInstallV1` is a package-private Java contract for a trusted adapter
+compiled into a release. It adds no HTTP route, plugin loader or client-supplied
+Compose input. The public beta has no guided apps. A compatible host must
+explicitly allow the app on the guided list and exclude it from ordinary installs.
+
+The adapter checks authorization again under the operation lock. The installer
+requires a matching running job, local access and managed storage. It checks
+inventory before reservation and the running installation identity before
+adapter verification. Only then can the shared registration transaction commit.
+An ordinary install cannot replace a reserved guided directory.
+
 ## Boundaries
 
 - **Core is local-first.** It works without a cloud service, native mobile app,

@@ -1,6 +1,7 @@
 package com.autarkos.marketplace.install;
 
 import com.autarkos.system.ProjectSettingsService;
+import com.autarkos.system.BetaScope;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -111,15 +112,35 @@ public class MarketplaceInstallService {
             Consumer<InstallModels.InstallStep> progressSink, Review review) {
         return recoveryOperations.runExclusive(
                 RecoveryOperationCoordinator.Operation.APP_INSTALL,
-                () -> installUnlocked(manifest, options, progressSink, review));
+                () -> installUnlocked(manifest, options, progressSink, review, null));
+    }
+
+    // Only compiled host adapters can call this. No manifest or hook comes from an HTTP request.
+    InstallModels.InstallResult installGuided(int version, GuidedInstallV1 guided,
+            Consumer<InstallModels.InstallStep> progressSink) {
+        var manifest = guided.manifest();
+        BetaScope.requireGuidedInstall(manifest.id(), version);
+        return recoveryOperations.runExclusive(RecoveryOperationCoordinator.Operation.APP_INSTALL, () -> {
+            String id = jobs.executingJobId();
+            if (id == null || jobs.findById(id).filter(job -> AutarkOsStates.JobType.INSTALL_APP.equals(job.type())
+                    && manifest.id().equals(job.subjectId()) && AutarkOsStates.JobStatus.RUNNING.equals(job.status())).isEmpty()) {
+                throw new InstallationException("Guided setup requires a running installation job for this app.");
+            }
+            return installUnlocked(manifest, GuidedInstallV1.OPTIONS, progressSink, null, guided);
+        });
     }
 
     private InstallModels.InstallResult installUnlocked(ApplicationManifest manifest, InstallOptionsRequest options,
-            Consumer<InstallModels.InstallStep> progressSink, Review review) {
+            Consumer<InstallModels.InstallStep> progressSink, Review review, GuidedInstallV1 guided) {
         List<InstallModels.InstallStep> steps = new ArrayList<>();
         List<String> logs = new ArrayList<>();
         Consumer<InstallModels.InstallStep> sink = progressSink == null ? ignored -> { } : progressSink;
-        RuntimeModels.ResolvedRuntimeConfiguration runtimeConfiguration = customizationResolver.resolve(manifest, options);
+        var runtimeConfiguration = guided == null ? customizationResolver.resolve(manifest, options)
+                : guided.resolve(customizationResolver, dockerInventory.requireFresh());
+        if (guided != null && (!"local".equals(runtimeConfiguration.accessMode()) || runtimeConfiguration.tailscaleEnabled()
+                || !runtimeConfiguration.storageHostPaths().isEmpty())) {
+            throw new InstallationException("Guided setup requires managed storage and local access.");
+        }
         InstallPlan plan = installPlanService.planForRuntime(manifest, runtimeConfiguration);
         InstalledApp existingApp = installedAppRepository.findAppById(manifest.id()).orElse(null);
         if (existingApp != null && !managedApps.attest(existingApp).managed()) {
@@ -129,7 +150,7 @@ public class MarketplaceInstallService {
                     runtimeConfiguration.accessUrl(), plan, steps, logs, null,
                     setupGuide(manifest, existingApp.accessUrl(), null, GuideModels.PostInstallProvisioningResult.empty()));
         }
-        if (existingApp != null && review != null) {
+        if (existingApp != null && (review != null || guided != null)) {
             throw new InstallationException("This app is already installed. Review it in My Apps.");
         }
         if (existingApp != null && (options == null || !options.reinstallRequested())) {
@@ -146,8 +167,9 @@ public class MarketplaceInstallService {
                     null,
                     setupGuide(manifest, existingApp.accessUrl(), null, GuideModels.PostInstallProvisioningResult.empty()));
         }
+        boolean resuming = existingApp != null || (guided != null && guided.retry());
         List<ObservedService> duplicates = matchingObservedDuplicates(manifest).stream()
-                .filter(service -> existingApp == null || !"owned_managed".equals(service.ownershipState()))
+                .filter(service -> !resuming || !"owned_managed".equals(service.ownershipState()))
                 .toList();
         if (duplicates.stream().anyMatch(service -> "owned_managed".equals(service.ownershipState()))) {
             String message = manifest.name() + " has current-instance runtime resources but no complete managed registration. Review recovery in My Apps before installing it again.";
@@ -172,17 +194,21 @@ public class MarketplaceInstallService {
         Path appRoot = null;
         String composeProject = "";
         try {
-            String appInstanceId = priorInstance == null ? newAppInstanceId() : priorInstance;
+            String appInstanceId = guided == null
+                    ? (priorInstance == null ? newAppInstanceId() : priorInstance)
+                    : reserveGuided(manifest, guided, runtimeConfiguration.accessUrl());
             composeProject = composeProject(manifest);
             activityInfo("install_started", "Installing " + manifest.name(), "Autark-OS is preparing storage, networking, and containers for " + manifest.name() + ".", manifest.id());
             recordStep(steps, sink, InstallModels.InstallStep.completed("Preparing app", "Validated manifest and generated install plan."));
-            appRoot = directoryManager.prepare(manifest);
+            appRoot = directoryManager.prepare(manifest, guided != null);
             recordStep(steps, sink, InstallModels.InstallStep.completed("Creating safe storage", appRoot.toString()));
 
-            packageCopier.copyManifest(manifest, appRoot);
+            if (guided == null) packageCopier.copyManifest(manifest, appRoot);
+            else guided.prepare(appRoot);
             packageCopier.copyProvisionedFiles(manifest, appRoot);
             recordStep(steps, sink, InstallModels.InstallStep.completed("Preparing app configuration", "Prepared the catalog configuration required to start " + manifest.name() + "."));
             Path composeFile = composeRenderer.render(manifest, appRoot, runtimeConfiguration, appInstanceId, composeProject);
+            if (guided != null) guided.configureCompose(composeFile);
             RuntimeModels.AppRuntimeMetadata runtimeMetadata = writeRuntimeMetadata(manifest, appRoot, appInstanceId, composeProject);
             recordStep(steps, sink, InstallModels.InstallStep.completed("Configuring private access", "Prepared the app's local connection and ownership labels."));
 
@@ -210,6 +236,15 @@ public class MarketplaceInstallService {
                 return new InstallModels.InstallResult(manifest.id(), manifest.name(), AutarkOsStates.JobStatus.FAILED, startupCheck.detail(), runtimeConfiguration.accessUrl(), plan, steps, logs, null, setupGuide(manifest, runtimeConfiguration.accessUrl(), null, GuideModels.PostInstallProvisioningResult.empty()));
             }
             recordStep(steps, sink, InstallModels.InstallStep.completed("Checking app health", startupCheck.detail()));
+            if (guided != null) {
+                var inventory = dockerInventory.requireFresh();
+                inventory.requireMutationOwnership(manifest.id());
+                var containers = inventory.ownedContainerEvidenceFor(manifest.id(), composeProject);
+                if (containers.isEmpty() || containers.stream().anyMatch(c -> !appInstanceId.equals(c.classification().appInstanceId()))) {
+                    throw new InstallationException("Could not verify the new installation. Review My Apps.");
+                }
+                recordStep(steps, sink, guided.verify(inventory));
+            }
             TailscaleServeResult privateAccess = configurePrivateAccess(manifest, runtimeConfiguration);
             logs.addAll(privateAccess.output());
             if (privateAccess.configured()) {
@@ -330,6 +365,12 @@ public class MarketplaceInstallService {
 
     private RuntimeModels.AppRuntimeMetadata writeRuntimeMetadata(ApplicationManifest manifest, Path appRoot, String appInstanceId, String composeProject) {
         return appRuntimeMetadataWriter.write(manifest, appRoot, appInstanceId, composeProject);
+    }
+
+    private String reserveGuided(ApplicationManifest manifest, GuidedInstallV1 guided, String url) {
+        var inventory = dockerInventory.requireFresh();
+        inventory.requireMutationOwnership(manifest.id());
+        return guided.reserve(inventory, url);
     }
 
     private String reviewedInstance(ApplicationManifest manifest, InstallPlan plan) {
