@@ -103,6 +103,8 @@ export function jobTypeLabel(type?: string | null) {
       return 'Settings change';
     case 'backup':
       return 'Backup';
+    case 'app_drive':
+      return 'App drive change';
     case 'storage_cleanup':
       return 'Storage cleanup';
     case 'backup_verify':

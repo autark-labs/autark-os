@@ -1341,6 +1341,7 @@ print_dependency_plan() {
   log "Host: $(os_field PRETTY_NAME || true) ($(host_architecture))"
   log "Package manager: $(apt_support_label)"
   log "Python 3: $(dependency_state python3 'python3 --version')"
+  log "App drive tools: rsync $(dependency_state rsync 'rsync --version'), chattr $(dependency_state chattr 'command -v chattr')"
   if bundled_java_available; then
     log "Java: bundled with this Autark-OS release"
   else
@@ -1504,7 +1505,7 @@ install_dependencies_apt() {
   log "Installing missing supported host dependencies with apt."
   local packages=()
   local package
-  for package in ca-certificates curl gnupg git python3; do
+  for package in ca-certificates curl gnupg git python3 rsync e2fsprogs; do
     apt_package_installed "${package}" || packages+=("${package}")
   done
   if [[ ! -x "${RELEASE_BUNDLE_DIR:+${RELEASE_BUNDLE_DIR}/runtime/bin/java}" ]]; then

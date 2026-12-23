@@ -1,3 +1,6 @@
+import { appDrive, type DriveChoice } from '@/api/appDrive';
+import { AppDrivePicker, useAppDrives } from '@/components/autark-os/AppDrivePicker';
+import { formatStorageBytes } from '@/pages/StoragePage/StoragePage.presentation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SetupProgress } from './SetupProgress';
 import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
@@ -38,6 +41,10 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
   const [state, setState] = useState<OnboardingState | null>(null);
   const [setupStatus, setSetupStatus] = useState<SystemSetupStatus | null>(null);
   const [draft, setDraft] = useState<OnboardingDraft>(emptyDraft());
+  const [drive, setDrive] = useState<DriveChoice>();
+  const drives = useAppDrives(!!state);
+  const { refetch: checkDrives } = drives;
+  const missingDrive = drives.data?.connected === false;
   const inventory = useApplicationStateRepository();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -78,6 +85,20 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
   const choices = starterApps.filter(app => !existing.some(item => item.id === app.id));
   const selected = choices.filter(app => draft.selectedApps.includes(app.id));
 
+  async function reconnectDrive() {
+    setSaving(true);
+    setError(null);
+    try {
+      await appDrive.reconnect();
+      setState(await SystemAPIClient.onboarding());
+      await checkDrives();
+    } catch (failure) {
+      setError(apiErrorMessage(failure, 'Reconnect your original app drive and try again.'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function move(review: boolean) {
     if (!state || saving) return;
     const validation = review && validateServer(draft);
@@ -90,6 +111,16 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
     setAdvancedFinish(false);
     try {
       const destination = draft.backupDestination.trim();
+      if (review && drive) {
+        if (draft.backupPosture === 'external' && state.backupDrives?.some(d => d.path === destination && d.identity === drive.id)) {
+          setError('Choose a separate drive for backups.');
+          return;
+        }
+        const saved = await appDrive.setup(drive.id);
+        setState({ ...state, backupDrives: state.backupDrives?.filter(d => d.identity !== drive.id), appDrive: saved.current + ' · ' + formatStorageBytes(saved.free) + ' free' });
+        setDrive(undefined);
+        void drives.refetch();
+      }
       const next = await SystemAPIClient.updateOnboarding({
         status: 'in_progress',
         currentStep: review ? REVIEW_STEP : 0,
@@ -109,6 +140,7 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
       setDraft(draftFromState(next));
       window.scrollTo(0, 0);
     } catch (saveError) {
+      void checkDrives();
       setError(apiErrorMessage(saveError, 'Autark-OS could not save setup progress.'));
     } finally {
       setSaving(false);
@@ -138,6 +170,7 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
         onComplete(state.privateAccessChoice === 'setup-now' && !state.tailscaleConnected);
         return;
       }
+      void checkDrives();
       const refreshed = await SystemAPIClient.onboarding().catch(() => null);
       if (refreshed) {
         setState(refreshed);
@@ -148,7 +181,7 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
     } finally {
       setSaving(false);
     }
-  }, [advancedFinish, onComplete, readiness, state]);
+  }, [advancedFinish, checkDrives, onComplete, readiness, state]);
 
   const updateDraft = useCallback((updates: Partial<OnboardingDraft>) => {
     setDraft((currentDraft) => ({ ...currentDraft, ...updates }));
@@ -199,9 +232,13 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                 <DeviceStep deviceName={draft.deviceName} onDeviceNameChange={deviceName => updateDraft({ deviceName })} />
                 <div>
                   <h3 className="flex items-center gap-2 font-semibold"><HardDrive className="size-5 text-cyan-300" />Apps and data</h3>
-                  <p className="mt-1 break-words text-sm text-slate-300">Drive chosen during installation · {state.appDrive || state.runtimePath}</p>
+                  <p className="mt-1 break-words text-sm text-slate-300">{drive ? drive.label + ' · ' + formatStorageBytes(drive.free) + ' free' : state.appDrive || state.runtimePath}</p>
+                  <p className="my-2 text-sm text-slate-300">Server settings stay on the system drive. Keep your app drive connected.</p>
+                  {inventory.applications.some(app => app.relationship === 'managed')
+                    ? <p>To move existing apps, finish setup and open Storage.</p>
+                    : <AppDrivePicker drives={drives} selected={drive?.id} onSelect={setDrive} setup />}
                 </div>
-                <BackupsStep state={state} draft={draft} onChange={updateDraft} />
+                <BackupsStep state={drive ? { ...state, backupDrives: state.backupDrives?.filter(d => d.identity !== drive.id) } : state} draft={draft} onChange={updateDraft} />
                 <details className="rounded-xl border border-sky-400/25 p-4">
                   <summary className="cursor-pointer font-semibold text-cyan-200">Access and optional apps</summary>
                   <div className="mt-4 grid gap-4">
@@ -230,7 +267,10 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
             <ChevronLeft className="size-4" />
             Back
           </ProjectDarkControlButton> : <p className="text-sm text-slate-300">Review saves your settings. No apps will be installed.</p>}
-          {isReviewStep ? (
+          {missingDrive ? <div className="grid gap-2">
+            <p role="alert">Reconnect the original {drives.data?.current} drive to continue setup.</p>
+            <ProjectPrimaryButton disabled={saving} onClick={() => void reconnectDrive()} type="button">Check reconnected drive</ProjectPrimaryButton>
+          </div> : isReviewStep ? (
             <DisabledAction disabled={saving || !canFinish} reason={saving ? 'Autark-OS is already saving setup.' : readiness?.summary || 'Review setup before finishing.'}>
               <ProjectPrimaryButton disabled={saving || !canFinish} onClick={() => void finish()} type="button">
                 {saving ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
@@ -322,7 +362,7 @@ function BackupsStep({ state, draft, onChange }: { state: OnboardingState; draft
           </label>
         </details>
       </>}
-      {draft.backupPosture !== 'later' && <label className="flex items-center gap-3 rounded-xl border border-sky-400/25 bg-slate-800 p-4"><Checkbox checked={draft.automaticBackups} onCheckedChange={(checked) => onChange({ automaticBackups: Boolean(checked) })} /><span><span className="block font-semibold text-white">Run routine backups</span><span className="text-sm text-slate-400">{draft.backupPosture === 'external' ? draft.backupDestination || 'Choose a destination above.' : 'Save restore points on the app drive.'}</span></span></label>}
+      {draft.backupPosture !== 'later' && <label className="flex items-center gap-3 rounded-xl border border-sky-400/25 bg-slate-800 p-4"><Checkbox checked={draft.automaticBackups} onCheckedChange={(checked) => onChange({ automaticBackups: Boolean(checked) })} /><span><span className="block font-semibold text-white">Run routine backups</span><span className="text-sm text-slate-400">{draft.backupPosture === 'external' ? draft.backupDestination || 'Choose a destination above.' : 'Save restore points on the system drive.'}</span></span></label>}
       {draft.backupPosture !== 'later' && <p className="text-sm leading-6 text-slate-400">
         {draft.automaticBackups && <>Backups run {backupFrequency || 'as scheduled'} and pause participating apps while copying data. </>}
         {draft.backupPosture === 'external'

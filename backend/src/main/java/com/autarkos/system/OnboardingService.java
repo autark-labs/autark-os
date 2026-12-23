@@ -77,8 +77,10 @@ public class OnboardingService {
 
     private String appDrive() {
         try {
-            var store = Files.getFileStore(runtimeLayout.runtimeRoot());
-            return store.name() + " · " + store.getUsableSpace() / 1_000_000_000 + " GB free";
+            var drives = runtimeLayout.drives();
+            if (!drives.connected()) return "Reconnect your app drive in Storage";
+            var store = Files.getFileStore(drives.state().active().system() ? runtimeLayout.runtimeRoot() : drives.apps());
+            return drives.state().active().label() + " · " + store.getUsableSpace() / 1_000_000_000 + " GB free";
         } catch (IOException unavailable) {
             return "Storage information unavailable";
         }
@@ -171,6 +173,7 @@ public class OnboardingService {
 
     @Transactional
     public OnboardingModels.OnboardingState complete(boolean acknowledgeOptionalWork) {
+        runtimeLayout.drives().requireConnected();
         var values = settingsRepository.readAll();
         if (SetupCompletionState.isComplete(values)) return state();
         if (backupDestinationService != null && "external".equals(values.get("onboardingBackupPosture"))) {

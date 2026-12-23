@@ -97,7 +97,7 @@ public class AppLifecycleService {
                 activityLogService, recoveryOperations, dockerInventory,
                 new BackupArchiveService(new com.autarkos.system.RuntimeFileOperations(), fileOpsService,
                         backupDestinationService, backupRepository, repository, catalogService, activityLogService));
-        this.healthService = new AppHealthService(repository, catalogService, runtimeStatusResolver, settingsPolicy, accessChecker, activityLogService, privateAccessStateResolver);
+        this.healthService = new AppHealthService(repository, catalogService, runtimeStatusResolver, settingsPolicy, accessChecker, activityLogService, privateAccessStateResolver, recoveryOperations);
         this.containerLifecycleService = new AppContainerLifecycleService(repository, composeExecutor, activityLogService, this::refresh);
         this.reliabilityService = new AppReliabilityService(repository, tailscaleService);
         this.activityLogService = activityLogService;
@@ -254,6 +254,7 @@ public class AppLifecycleService {
     @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
     @org.springframework.core.annotation.Order(0)
     public void recoverInterruptedCheckpoints() {
+        if (!recoveryOperations.appDriveReady()) return; // Job reconciliation keeps the interrupted checkpoint visible.
         recoveryOperations.runExclusive(RecoveryOperationCoordinator.Operation.APP_LIFECYCLE, () -> {
             for (var job : jobs.activeJobs()) {
                 for (var step : job.steps()) {
@@ -1022,7 +1023,7 @@ public class AppLifecycleService {
         AccessModels.AccessObservedState observedAccess = settingsPolicy.observedAccessState(settings, accessUrl, privateAccess);
         AccessModels.AppAccessRoute accessRoute = settingsPolicy.accessRoute(settings, accessUrl, observedAccess, privateAccess);
         AppHealthSnapshot healthSnapshot = healthService.healthSnapshot(app, manifest, status, accessUrl, settings, privateAccess);
-        repository.updateStatus(app.appId(), healthSnapshot.status());
+        if (!recoveryOperations.appDriveChanging()) repository.updateStatus(app.appId(), healthSnapshot.status());
         String remediationStatus = healthSnapshot.status();
         String backupState = backupState(app.appId(), settings);
         ReliabilityModels.AppRemediationView remediation = AppRemediationPolicy.remediation(

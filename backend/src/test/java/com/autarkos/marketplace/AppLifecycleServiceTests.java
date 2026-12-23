@@ -390,6 +390,20 @@ class AppLifecycleServiceTests {
     }
 
     @Test
+    void plannedDrivePauseDoesNotRecordAHealthFailure() {
+        var ready = service.getApp("vaultwarden");
+        composeExecutor.containers = List.of(new RuntimeModels.DockerContainerStatus(
+                "autark-os-vaultwarden", "vaultwarden", "exited", "", "Exited", ""));
+        var during = recoveryOperations.runExclusive(RecoveryOperationCoordinator.Operation.APP_DRIVE,
+                () -> service.getApp("vaultwarden"));
+        assertThat(during.healthSnapshot().status()).isEqualTo("Paused");
+        assertThat(during.recentEvents()).hasSameSizeAs(ready.recentEvents());
+        assertThat(repository.healthFor("vaultwarden").orElseThrow().status()).isEqualTo("Ready");
+        assertThat(service.getApp("vaultwarden").healthSnapshot().status()).isEqualTo("Paused");
+        assertThat(repository.healthFor("vaultwarden").orElseThrow().status()).isEqualTo("Paused");
+    }
+
+    @Test
     void healthSnapshotMarksStoppedContainersAsPaused() {
         composeExecutor.containers = List.of(new RuntimeModels.DockerContainerStatus(
                 "autark-os-vaultwarden",

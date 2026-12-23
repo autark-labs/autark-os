@@ -302,6 +302,7 @@ const backupReport = {
 };
 
 const storageReport = {
+  appDriveLabel: "System drive", appDriveConnected: true, externalAppDrive: false, appDriveFree: 430_000_000_000,
   status: 'warning',
   headline: 'Storage has room to grow',
   summary: 'There is enough space for new apps and backups. One unused folder can be reviewed.',
@@ -498,6 +499,7 @@ function defaultResponse(pathname: string, method: string, scenario: FixtureScen
   if (pathname === '/api/system/doctor') return doctor;
   if (pathname === '/api/system/setup-status') return setupStatus;
   if (pathname === '/api/system/metrics') return metrics;
+  if (pathname === "/api/system/app-drive") return { current: "System drive", connected: true, free: 42000000000, choices: [], backup: "the system drive" };
   if (pathname === '/api/system/storage') return storageReport;
   if (pathname === '/api/system/settings') return method === 'PUT' ? { settings, appDefaults: { ok: true, severity: 'success', title: 'Settings saved', message: 'Fixture settings saved.', updatedApps: 1, completedAt: fixedAt } } : settings;
   if (pathname === '/api/system/version') return version;

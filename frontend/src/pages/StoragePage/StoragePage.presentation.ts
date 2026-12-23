@@ -46,7 +46,7 @@ export function weeklyAppGrowth(report: StorageReport) {
 
 export function capacitySegments(report: StorageReport): CapacitySegment[] {
   const hostUsedBytes = Math.max(0, report.hostDisk.usedBytes);
-  const appBytes = Math.min(hostUsedBytes, appStorageTotal(report));
+  const appBytes = report.externalAppDrive ? 0 : Math.min(hostUsedBytes, appStorageTotal(report));
   const backupIsOnHost = report.backupDestination?.kind !== 'external';
   const backupBytes = backupIsOnHost
     ? Math.min(Math.max(0, report.backupStorage.usedBytes), Math.max(0, hostUsedBytes - appBytes))

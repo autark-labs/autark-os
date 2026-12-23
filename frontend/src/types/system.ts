@@ -315,6 +315,10 @@ export type InstallStorageSafety = {
 };
 
 export type StorageReport = {
+  appDriveLabel?: string;
+  appDriveConnected?: boolean;
+  externalAppDrive?: boolean;
+  appDriveFree?: number;
   status: 'healthy' | 'warning' | 'critical' | string;
   headline: string;
   summary: string;

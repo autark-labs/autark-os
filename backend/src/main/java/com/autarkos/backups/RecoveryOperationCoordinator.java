@@ -16,6 +16,17 @@ import org.springframework.stereotype.Service;
 @Service
 public class RecoveryOperationCoordinator {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.autarkos.marketplace.runtime.RuntimeLayout layout;
+
+    public synchronized boolean appDriveChanging() {
+        return activeOperation != null && activeOperation.operation() == Operation.APP_DRIVE;
+    }
+
+    public boolean appDriveReady() {
+        return layout == null || layout.drives().connected();
+    }
+
     private ActiveOperation activeOperation;
     private long nextLeaseId;
 
@@ -76,6 +87,10 @@ public class RecoveryOperationCoordinator {
     }
 
     private Lease reserve(Operation operation) {
+        if (layout != null && operation != Operation.APP_DRIVE && operation != Operation.BACKUP_DESTINATION_CHANGE
+                && operation != Operation.RESTORE_VERIFICATION && operation != Operation.BACKUP_RETENTION) {
+            layout.drives().requireConnected();
+        }
         long leaseId = ++nextLeaseId;
         activeOperation = new ActiveOperation(leaseId, operation, Thread.currentThread());
         return new Lease(this, leaseId);
@@ -89,6 +104,7 @@ public class RecoveryOperationCoordinator {
     }
 
     public enum Operation {
+        APP_DRIVE("an app drive change", "changing the app drive"),
         APP_BACKUP("an app backup", "creating an app backup"),
         FULL_BACKUP("a full backup", "creating a full backup"),
         ROUTINE_BACKUP("a routine backup", "creating a routine backup"),

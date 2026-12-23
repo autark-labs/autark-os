@@ -8,9 +8,15 @@ import org.springframework.stereotype.Component;
 public class RuntimeLayout {
 
     private final AutarkOsRuntimeProperties properties;
+    private final AppDriveStore drives;
 
     public RuntimeLayout(AutarkOsRuntimeProperties properties) {
         this.properties = properties;
+        drives = new AppDriveStore(runtimeRoot());
+    }
+
+    public AppDriveStore drives() {
+        return drives;
     }
 
     public Path runtimeRoot() {

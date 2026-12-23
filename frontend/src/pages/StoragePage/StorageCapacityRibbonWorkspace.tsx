@@ -1,3 +1,4 @@
+import { AppDriveDialog } from "./AppDriveDialog";
 import { PageHeader } from '@/components/layout/PageHeader';
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -189,9 +190,13 @@ function CapacityReadout({ appDataBytes, appsWithBackupsOn, report }: {
           <p className="mt-0.5 max-w-2xl text-xs text-sky-100/60">{report.summary}</p>
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-sky-100/60">
+          {report.appDriveLabel && <>
+            <span>{report.appDriveLabel}{!report.appDriveConnected ? " · Reconnect your app drive" : report.externalAppDrive ? " · " + formatStorageBytes(report.appDriveFree ?? -1) + " free for apps" : ""}</span>
+            <AppDriveDialog connected={!!report.appDriveConnected} />
+          </>}
           <CapacityValue label="app data" value={formatStorageBytes(appDataBytes)} />
           <CapacityValue label={externalBackups ? 'external backups' : 'backups'} value={formatStorageBytes(report.backupStorage.usedBytes)} />
-          <CapacityValue label="free" value={formatStorageBytes(report.hostDisk.usableBytes)} />
+          <CapacityValue label={report.externalAppDrive ? "free on system drive" : "free"} value={formatStorageBytes(report.hostDisk.usableBytes)} />
         </div>
       </div>
       <CapacityRibbon report={report} />

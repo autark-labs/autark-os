@@ -152,7 +152,7 @@ test('first-load failure is unavailable and retry restores saved choices', async
   await expect(page.getByRole('button', { name: /^Same-device backups/ })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('quick setup shows the fixed drive, keeps existing apps separate and saves an empty shortlist', async ({ page }) => {
+test('quick setup shows the current drive, keeps existing apps separate and saves an empty shortlist', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   const { state, writes } = await setupState(page, 0);
   state.appDrive = 'Maple SSD · 714 GB free';

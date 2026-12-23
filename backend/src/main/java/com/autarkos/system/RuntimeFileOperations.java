@@ -42,6 +42,10 @@ public class RuntimeFileOperations {
     }
 
     public long directorySize(Path path) {
+        return directorySize(path, null);
+    }
+
+    long directorySize(Path path, Path excludedMount) {
         if (!Files.exists(path)) {
             return 0;
         }
@@ -63,6 +67,7 @@ public class RuntimeFileOperations {
 
                 @Override
                 public FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attrs) {
+                    if (directory.equals(excludedMount)) return FileVisitResult.SKIP_SUBTREE;
                     return Files.isReadable(directory) ? FileVisitResult.CONTINUE : FileVisitResult.SKIP_SUBTREE;
                 }
             });

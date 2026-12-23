@@ -23,6 +23,10 @@ public class InstallPlanService {
         this.customizationResolver = customizationResolver;
     }
 
+    public void requireAppDrive() {
+        runtimeLayout.drives().requireConnected();
+    }
+
     public InstallPlan generatePlan(ApplicationManifest manifest) {
         return generatePlan(manifest, InstallOptionsRequest.defaults());
     }

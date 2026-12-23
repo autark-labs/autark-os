@@ -82,7 +82,8 @@ public class ApplicationInventoryService {
         ManagedAppAttestationService.Result attestation = managedApps.attest(registered);
         InstalledApp storedRegistration = !attestation.managed() ? null
                 : registered;
-        AppRecoveryModels.RecoveryPlan recoveryPlan = installing || attestation.managed()
+        boolean missingDrive = "app_drive_missing".equals(attestation.reasonCode());
+        AppRecoveryModels.RecoveryPlan recoveryPlan = missingDrive || installing || attestation.managed()
                 ? null
                 : recovery.applicablePlan(manifest.id(), evidence, registered != null).orElse(null);
         ObservedService registrationLost = matchingObserved(manifest.id(), evidence,
@@ -102,7 +103,9 @@ public class ApplicationInventoryService {
                 : null;
         ApplicationEvidence applicationEvidence = installing ? null : evidence(observedService, failedRegistration);
         String reviewExistingHref = reviewExistingHref(manifest.id());
-        ApplicationAction primaryAction = installing
+        ApplicationAction primaryAction = missingDrive
+                ? new ApplicationAction("check_storage", "Check app drive", "route", "/storage", null, false, "")
+                : installing
                 ? new ApplicationAction("installing", "Installing", "disabled", null, null, true, "Installation is in progress.")
                 : primaryAction(manifest.id(), relationship, installed, observedService, reviewExistingHref);
         var launchers = relationship == ApplicationRelationship.MANAGED
@@ -126,7 +129,7 @@ public class ApplicationInventoryService {
                 statusTone(relationship),
                 cardTone(relationship),
                 primaryAction,
-                installing ? List.of(primaryAction) : availableActions(manifest.id(), relationship, () -> backupCheck.apply(attestation),
+                installing || missingDrive ? List.of(primaryAction) : availableActions(manifest.id(), relationship, () -> backupCheck.apply(attestation),
                         runtime, operation, observedService, reviewExistingHref, !launchers.isEmpty()),
                 relationship == ApplicationRelationship.MANAGED ? runtime : null,
                 applicationEvidence, launchers);

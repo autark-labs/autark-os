@@ -73,6 +73,8 @@ public class BackupDestinationService {
         return inspectExternal(requested, null, false);
     }
 
+    public Inspection inspectMount(Path mount) throws IOException { return inspector.inspect(mount); }
+
     public record DriveChoice(String label, String path, String identity, long usableBytes) {}
 
     /** Only local data mounts. Never create a backup folder while listing choices. */
@@ -194,6 +196,9 @@ public class BackupDestinationService {
             validatePathShape(requested);
             Path existingBase = nearestExistingDirectory(requested);
             Inspection baseInspection = inspector.inspect(existingBase);
+            if (baseInspection.identity().equals(runtimeLayout.drives().state().active().id())) {
+                throw new InstallationException("Choose a separate drive for backups. This drive holds your apps.");
+            }
             if (expectedIdentity != null && !expectedIdentity.equals(baseInspection.identity())) {
                 boolean targetExists = Files.exists(requested);
                 return destination("external", targetExists ? "swapped" : "missing", requested, baseInspection, false,
@@ -397,7 +402,7 @@ public class BackupDestinationService {
         Inspection inspect(Path path) throws IOException;
     }
 
-    record Inspection(String mountPoint, String identity, String filesystemType, boolean writable, long usableBytes) {
+    public record Inspection(String mountPoint, String identity, String filesystemType, boolean writable, long usableBytes) {
     }
 
     private static final class NioDestinationInspector implements DestinationInspector {
