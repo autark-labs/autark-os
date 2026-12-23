@@ -402,6 +402,7 @@ const systemSummary = {
 };
 
 const onboardingComplete = {
+  appDrive: "System drive · 43 GB free",
   backupPosture: 'routine', status: 'complete', currentStep: 4, deviceName: systemSummary.deviceName, runtimePath: '/var/lib/autark-os', backupDestination: '/var/lib/autark-os/backups', tailscaleConnected: true, privateAccessChoice: 'already-connected', automaticBackupsEnabled: true, backupFrequency: 'daily', recommendedApps: ['vaultwarden'], completedSteps: ['welcome', 'host_check', 'tailscale', 'starter_apps', 'done'], doctor, updatedAt: fixedAt,
 };
 

@@ -12,7 +12,7 @@ Open the address printed by the installer. On the host, the usual address is
 autark-os url
 ```
 
-For first-time setup, retrieve the local setup code on the host:
+Use the setup code shown by the interactive installer. If needed, retrieve it on the host:
 
 ```bash
 sudo autark-os admin setup-code

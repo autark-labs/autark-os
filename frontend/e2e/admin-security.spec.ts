@@ -88,6 +88,9 @@ test('claims an unclaimed appliance without disclosing the local setup proof', a
   await page.goto('/storage');
 
   await expect(page.getByRole('heading', { name: 'Protect this dashboard' })).toBeVisible();
+  await expect(page.getByText('Owner', { exact: true })).toHaveAttribute('aria-current', 'step');
+  await expect(page.getByText('sudo autark-os admin setup-code')).toBeHidden();
+  await page.getByText('Can’t find the code?').click();
   await expect(page.getByText('sudo autark-os admin setup-code')).toBeVisible();
   await expect(page.getByText(setupCode)).toHaveCount(0);
   await expectNoHorizontalOverflow(page);

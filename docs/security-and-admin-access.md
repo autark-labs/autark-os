@@ -6,7 +6,7 @@ Autark-OS uses one local administrator account for the appliance. It does not cu
 
 The first browser that opens an unclaimed installation must provide a setup code and create an administrator password. The web page intentionally does not display that code.
 
-On the Autark-OS server, run:
+A fresh interactive installation shows the code after logging ends. If you missed it, run this on the Autark-OS server:
 
 ```bash
 sudo autark-os admin setup-code
@@ -24,7 +24,7 @@ If a session expires, Autark-OS returns to one login screen. Work already comple
 
 ## Reset A Lost Password
 
-Password recovery requires local root approval. On the Autark-OS server, run:
+Password recovery requires local root approval. A fresh interactive installation shows the code after logging ends. If you missed it, run this on the Autark-OS server:
 
 ```bash
 sudo autark-os admin reset-password

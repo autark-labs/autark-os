@@ -56,7 +56,7 @@ class OnboardingServiceTests {
         RuntimeLayout layout = runtimeLayout();
         ProjectSettingsRepository repository = JpaTestRepositories.projectSettingsRepository(layout);
         OnboardingService onboarding = service(repository, layout);
-        assertThat(onboarding.state().recommendedApps()).containsExactly("freshrss", "homepage", "syncthing");
+        assertThat(onboarding.state().recommendedApps()).isEmpty();
         assertThat(ProjectSettings.defaults("Autark-OS").automaticRepairEnabled()).isFalse();
 
         repository.saveValues(java.util.Map.of("onboardingRecommendedApps", "vaultwarden,homepage"));
@@ -316,6 +316,24 @@ class OnboardingServiceTests {
         assertThat(reloaded.backupPosture()).isEqualTo("later");
         assertThat(reloaded.backupDestination()).isEqualTo(layout.runtimeRoot().resolve("backups").toString());
         assertThat(reloaded.automaticBackupsEnabled()).isFalse();
+    }
+
+    @Test
+    void disconnectAfterReviewBlocksCompletionAndPreservesTheApprovedDestination() {
+        var layout = runtimeLayout();
+        var repository = JpaTestRepositories.projectSettingsRepository(layout);
+        var folder = Path.of("/mnt", "detached-" + runtimeRoot.getFileName(), "archives");
+        repository.saveValues(Map.of("backupDestination", folder.toString(),
+                "backupDestinationIdentity", "disconnected-drive", "onboardingStatus", "in_progress",
+                "onboardingBackupPosture", "external", "onboardingCurrentStep", "5"));
+        var before = repository.readAll();
+        var service = new OnboardingService(repository, mock(ProjectSettingsService.class), layout,
+                new FakeTailscaleService(), new FakeSystemDoctorService(), new BackupDestinationService(layout, repository));
+
+        assertThatThrownBy(() -> service.complete(true)).isInstanceOf(InstallationException.class)
+                .hasMessageContaining("not mounted");
+        assertThat(repository.readAll()).isEqualTo(before);
+        assertThat(folder).doesNotExist();
     }
 
     @Test

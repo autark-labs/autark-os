@@ -48,6 +48,26 @@ class BackupDestinationServiceTests {
     }
 
     @Test
+    void offersWritableLocalDataMountsAndChecksIdentityBeforeCreatingAnything() throws Exception {
+        assertThat(BackupDestinationService.dataMount("/dev/sda1 /media/owner/Drive\\040A ext4 rw,relatime 0 0"))
+                .isEqualTo(Path.of("/media/owner/Drive A"));
+        assertThat(BackupDestinationService.dataMount("/dev/sda1 /mnt/archive ext4 ro,relatime 0 0")).isNull();
+        assertThat(BackupDestinationService.dataMount("/dev/sda1 /boot ext4 rw,relatime 0 0")).isNull();
+        assertThat(BackupDestinationService.dataMount("remote /mnt/share nfs rw,relatime 0 0")).isNull();
+        var settings = new HashMap<String, String>();
+        var mount = Files.createDirectories(externalRoot());
+        var service = service(settings, mount);
+        var choice = service.driveChoice(mount);
+        assertThat(choice.identity()).isEqualTo("external-drive");
+        assertThat(Path.of(choice.path())).doesNotExist();
+        assertThatThrownBy(() -> service.configure(choice.path(), "another-drive"))
+                .isInstanceOf(InstallationException.class);
+        assertThat(Path.of(choice.path())).doesNotExist();
+        assertThat(settings).isEmpty();
+        assertThat(service.configure(choice.path(), choice.identity()).ready()).isTrue();
+    }
+
+    @Test
     void configuresAnExternalDestinationAndPersistsItsMountIdentity() throws Exception {
         Map<String, String> settings = new HashMap<>();
         Path external = Files.createDirectories(externalRoot().resolve("backups"));

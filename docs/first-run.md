@@ -4,7 +4,7 @@ After installation, open the address printed by the installer. On the server its
 
 ## Claim the appliance
 
-Before the setup wizard opens, Autark-OS asks for a local setup code and a new administrator password. On the server, run:
+Before the setup wizard opens, Autark-OS asks for a local setup code and a new administrator password. Use the code shown at the end of a fresh interactive installation. If you missed it, run this on the server:
 
 ```bash
 sudo autark-os admin setup-code
@@ -14,15 +14,11 @@ Enter that code in the browser and choose a password with at least 12 characters
 
 ## Complete setup
 
-The setup screen asks for a few choices:
+On **Server**, name your device and check the drive selected during installation. Apps and their data stay on that drive. Setup leaves existing services and files in place.
 
-1. **Device name** — choose a name you will recognize later.
-2. **Readiness** — read any warning before continuing. Docker is required to install apps from **Discover**.
-3. **Private access** — choose private access now if you use Tailscale, or choose local-only if you only need your home network.
-4. **Backups** — keep automatic backups on unless you have a reason to postpone them. Same-device backups help with app recovery; select a mounted external drive if you also need protection from a runtime-drive failure. See [Backups and recovery](./backups-and-recovery.md) before selecting or removing a drive.
-5. **Starter apps** — these are optional suggestions, not installed apps.
+Choose same-device backups for everyday mistakes, a mounted external drive for protection against app drive failure, or **Configure backups later**. You need a successful backup before you have a restore point. See [Backups and recovery](./backups-and-recovery.md).
 
-Choose **Finish setup** when the review screen says the server is ready.
+Open **Access and optional apps** to request private access or shortlist apps. You can leave the list empty. Choose **Review setup** to save your choices. Reloading resumes at the saved step. Check any warnings, then choose **Finish setup**. Setup installs no apps.
 
 ## Enable private access
 
@@ -48,7 +44,7 @@ You can continue using local access while setup is pending.
 1. Open **Discover**.
 2. Select an app and read its description.
 3. Choose **Install**.
-4. Review the install plan, then confirm the install.
+4. If Autark-OS flags a problem, review the available options before continuing.
 5. When the job finishes, open **My Apps** and choose **Open**.
 
 ## Understand what you see
