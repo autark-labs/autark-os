@@ -52,7 +52,6 @@ class BoundaryTests(unittest.TestCase):
             ("frontend/src/wireframes/household/main.tsx", ""),
             ("test/renamed.spec.ts", "member." + "authorize"),
             ("design/option-c/frontend/index.html", ""),
-            ("preview.html", "wireframes/" + "option-c/main.tsx"),
             ("notes.patch", "wireframe." + "household.v1"),
         ]:
             with self.subTest(path=path):
@@ -62,10 +61,28 @@ class BoundaryTests(unittest.TestCase):
                 self.scan(error="Private feature material in working tree")
                 file.unlink()
 
+    def test_local_wireframes_stay_out_of_the_index(self):
+        (self.root / ".gitignore").write_bytes((SCANNER.parents[1] / ".gitignore").read_bytes())
+        for path, body, error in [
+            ("frontend/wireframes/example/index.html", "", "Private feature material"),
+            ("frontend/src/wireframes/example/main.tsx", "", "Private feature material"),
+            ("frontend/development/prototype.tsx", "", "Private feature material"),
+            ("frontend/example.html", '<script src="/src/wireframes/example/main.tsx"></script>', "Local wireframe launcher"),
+        ]:
+            with self.subTest(path=path):
+                file = self.root / path
+                file.parent.mkdir(exist_ok=True, parents=True)
+                file.write_text(body)
+                self.scan()
+                self.git("add", "--force", path)
+                self.scan(error=error + " in index")
+                self.git("rm", "--cached", "-q", path)
+
     def test_release_scope_classes_and_resources(self):
         prefix = "BOOT-INF/classes/"
         for path, content, scope, error in [
             ("catalog/apps/nextcloud/manifest.yaml", "Nextcloud", SCOPE, None),
+            ("static/wireframes/example/index.html", "", SCOPE, "Private feature material"),
             ("a.class", "Nextcloud" + "Owner", SCOPE, "Private feature material"),
             ("household/" + "join.html", "", SCOPE, "Private feature material"),
             ("static/assets/x.js", "household" + "View", SCOPE, "Private feature material"),

@@ -19,6 +19,13 @@ backend/.gradle/
 # Node / Vite
 frontend/node_modules/
 /frontend/development/
+
+# Local prototypes, including legacy launchers beside the production entry.
+/frontend/wireframes/
+/frontend/src/wireframes/
+/frontend/*.html
+!/frontend/index.html
+
 frontend/dist/
 frontend/.vite/
 frontend/.env.local
@@ -52,4 +59,3 @@ screenshots/
 /docs/development/*
 /build/
 /.superpowers/
-frontend/src/wireframes/*
