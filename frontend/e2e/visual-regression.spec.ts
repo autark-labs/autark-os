@@ -28,6 +28,16 @@ async function openVisualRoute(page: Page, visualCase: VisualCase) {
   await page.setViewportSize(visualCase.viewport);
   await page.goto(visualCase.path, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { name: visualCase.expected }).first()).toBeVisible();
+  // The ready fixture includes an active backup. Wait for the matching page data
+  // so the baseline never captures the brief state before jobs or archives load.
+  if (visualCase.path === '/access') {
+    await expect(page.getByText('Processing', { exact: true }).filter({ visible: true })).toBeVisible();
+    await expect(page.getByText(/LAN \+ private: reachable/).filter({ visible: true })).toBeVisible();
+  }
+  if (visualCase.path === '/backups') {
+    await expect(page.getByRole('button', { name: 'Review full backup' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'View verification' })).toBeEnabled();
+  }
   await stabilizePage(page);
   await expectNoHorizontalOverflow(page);
 }

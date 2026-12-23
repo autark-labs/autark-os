@@ -1,12 +1,12 @@
 import { lazy, Suspense, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
-import { Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, Loader2, RefreshCw } from 'lucide-react';
 import { AdminSecurityAPIClient } from './api/AdminSecurityAPIClient';
 import { SystemAPIClient } from './api/SystemAPIClient';
 import { loadApplicationBootstrap, type ApplicationBootstrap } from './App.bootstrap';
 import { safePostSetupPath, setupRedirectTarget } from './App.onboarding';
 import { ProjectSettingsProvider } from './contexts/ProjectSettingsContext';
-import { SettingsDialogProvider, useSettingsDialog } from './contexts/SettingsDialogContext';
+import { SettingsDialogProvider } from './contexts/SettingsDialogContext';
 import { AdminSessionControlsProvider } from './contexts/AdminSessionContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { ProjectPrimaryButton } from './components/primitives/ProjectButtons';
@@ -288,16 +288,7 @@ function SetupRoute({ onComplete }: { onComplete: (destination: string) => void 
 
 function SettingsLegacyRoute() {
   const location = useLocation();
-  const navigate = useNavigate();
-  const { openSettings } = useSettingsDialog();
-  useEffect(() => {
-    openSettings();
-    navigate(`${appRoutes.home}?settings=open`, {
-      replace: true,
-      state: location.state,
-    });
-  }, [location.state, navigate, openSettings]);
-  return null;
+  return <Navigate replace state={location.state} to={`${appRoutes.home}?settings=open`} />;
 }
 
 export default App;

@@ -3,6 +3,7 @@ package com.autarkos.backups;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -49,6 +50,7 @@ import com.autarkos.marketplace.install.models.RuntimeModels;
 import com.autarkos.marketplace.runtime.AutarkOsRuntimeProperties;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
 import com.autarkos.network.tailscale.TailscaleService;
+import com.autarkos.network.tailscale.TailscaleStatus;
 import com.autarkos.system.AutarkOsIdentity;
 import com.autarkos.system.ProjectSettingsService;
 import com.autarkos.system.RuntimeFileOperations;
@@ -267,8 +269,10 @@ class BackupDockerRehearsalTests {
             var destination = new BackupDestinationService(layout, settings);
             var coordinator = new RecoveryOperationCoordinator();
             jobs = new AutarkOsJobService(JpaTestRepositories.jobRepository(layout), Runnable::run, false);
+            var tailscale = mock(TailscaleService.class);
+            when(tailscale.status()).thenReturn(TailscaleStatus.notInstalled());
             lifecycle = new AppLifecycleService(installed, compose, catalog, layout, new PostInstallGuideBuilder(),
-                    new TailscaleService(), activity, points, new AppTelemetryService(compose), destination, coordinator,
+                    tailscale, activity, points, new AppTelemetryService(compose), destination, coordinator,
                     files, managed, new AppAccessChecker(), inventory,
                     jobs);
             backups = new BackupService(layout, installed, points, activity, settings, projectSettings, lifecycle,

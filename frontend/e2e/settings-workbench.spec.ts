@@ -50,6 +50,11 @@ for (const entry of [
     await expect(dialog.getByRole('heading', { name: entry.section, exact: true }).first()).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
+    if (entry.path === '/settings') {
+      await expect(page).toHaveURL(/\/home\?settings=open$/);
+      await expect(page.getByRole('heading', { name: 'Your Apps', exact: true })).toBeVisible();
+      await expect(dialog).toHaveCount(0);
+    }
     if (entry.button) await expect(page.getByRole('button', { name: entry.button, exact: true })).toBeFocused();
   });
 }

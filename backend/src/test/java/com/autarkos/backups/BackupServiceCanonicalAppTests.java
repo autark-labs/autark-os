@@ -37,6 +37,7 @@ import com.autarkos.marketplace.install.models.RuntimeModels;
 import com.autarkos.marketplace.runtime.AutarkOsRuntimeProperties;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
 import com.autarkos.network.tailscale.TailscaleService;
+import com.autarkos.network.tailscale.TailscaleStatus;
 import com.autarkos.system.ProjectSettingsRepository;
 import com.autarkos.system.ProjectSettingsService;
 import com.autarkos.system.RuntimeFileOperations;
@@ -860,13 +861,15 @@ class BackupServiceCanonicalAppTests {
     private AppLifecycleService appLifecycleService(RuntimeLayout runtimeLayout, InstalledAppRepository repository, MarketplaceCatalogService catalogService, BackupRepository backupRepository, DockerComposeExecutor composeExecutor) {
         BackupDestinationService backupDestination = mock(BackupDestinationService.class);
         when(backupDestination.activeRoot()).thenReturn(runtimeLayout.runtimeRoot().resolve("backups"));
+        var tailscale = mock(TailscaleService.class);
+        when(tailscale.status()).thenReturn(TailscaleStatus.notInstalled());
         return new AppLifecycleService(
                 repository,
                 composeExecutor,
                 catalogService,
                 runtimeLayout,
                 new PostInstallGuideBuilder(),
-                new TailscaleService(),
+                tailscale,
                 new ActivityLogService(mock(ActivityLogRepository.class)),
                 backupRepository,
                 new AppTelemetryService(composeExecutor),

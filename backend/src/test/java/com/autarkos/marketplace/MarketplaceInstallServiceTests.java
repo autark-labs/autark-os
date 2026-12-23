@@ -48,6 +48,7 @@ import com.autarkos.marketplace.model.RuntimeServiceManifest;
 import com.autarkos.marketplace.plan.InstallPlanService;
 import com.autarkos.marketplace.runtime.AutarkOsRuntimeProperties;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
+import com.autarkos.network.tailscale.TailscaleServeConfig;
 import com.autarkos.network.tailscale.TailscaleServeResult;
 import com.autarkos.network.tailscale.TailscaleService;
 import com.autarkos.system.AutarkOsIdentity;
@@ -948,6 +949,11 @@ class MarketplaceInstallServiceTests {
     private static class FakeTailscaleService extends TailscaleService {
         int lastLocalPort;
         int lastHttpsPort;
+
+        @Override
+        public TailscaleServeConfig serveConfig() {
+            return new TailscaleServeConfig(true, "available", "No mappings", List.of(), List.of(), Instant.now());
+        }
 
         @Override
         public TailscaleServeResult serveHttps(int localPort) {
