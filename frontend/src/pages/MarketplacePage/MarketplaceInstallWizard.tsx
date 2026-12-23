@@ -13,6 +13,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import type { DiscoverInstallPreview, DiscoverSetupSchema } from '@/types/discover';
 import type { MarketplaceApp } from '@/types/marketplace';
+import { InstallCaution } from './MarketplaceAppInformation';
 import { appSpecificSetupInputs } from './MarketplaceAppSettingsDialog';
 
 type InstallWizardProps = {
@@ -72,7 +73,7 @@ export function InstallWizard({ app, hasAppSettings, installLocked, installPrevi
 
         <div className="grid gap-2">
           {installLocked && <InstallBlockedCard message={installStatusMessage} />}
-          {requiresInstallCaution(app) && <InstallCaution app={app} />}
+          <InstallCaution app={app} />
           {!planReady && <div className="grid gap-2 rounded-lg border border-border bg-muted p-3 text-sm" role="status">
             <p>{planMessage}</p>
             {previewError && <>
@@ -166,23 +167,4 @@ function InstallBlockedCard({ message }: { message: string }) {
       </div>
     </section>
   );
-}
-
-function InstallCaution({ app }: { app: MarketplaceApp }) {
-  return (
-    <section className="rounded-lg border border-orange-400/40 bg-orange-500/10 p-4">
-      <div className="flex items-start gap-3">
-        <TriangleAlert className="mt-0.5 size-5 shrink-0 text-orange-200" />
-        <div>
-          <h4 className="font-bold text-slate-50">{app.supportLevel} app</h4>
-          <p className="mt-1 text-sm leading-6 text-slate-300">{app.supportSummary}</p>
-          <p className="mt-2 text-xs leading-5 text-slate-400">Autark-OS can still install it, but review the generated plan and smoke-test notes before using it for anything important.</p>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function requiresInstallCaution(app: MarketplaceApp) {
-  return ['Advanced', 'Needs testing', 'Experimental'].includes(app.supportLevel);
 }

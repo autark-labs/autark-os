@@ -6,6 +6,7 @@ metadata:
   shortValue: "Stream your personal music collection through a web player or compatible client."
   image: /app-images/navidrome.svg
   version: "0.64.2"
+  maintainer: "navidrome (GitHub)"
   source: GitHub
   sourceUrl: https://github.com/navidrome/navidrome
   documentationUrl: https://www.navidrome.org/docs/installation/docker/

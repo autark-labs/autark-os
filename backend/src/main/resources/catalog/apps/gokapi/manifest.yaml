@@ -6,7 +6,7 @@ metadata:
   shortValue: "Share files using expiring download links."
   image: /app-images/gokapi.svg
   version: "2.2.4"
-  maintainer: "Upstream project"
+  maintainer: "Forceu (GitHub)"
   source: GitHub
   sourceUrl: https://github.com/Forceu/Gokapi
   documentationUrl: https://gokapi.readthedocs.io/en/latest/setup.html

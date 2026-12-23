@@ -39,7 +39,6 @@ import {
   START_HERE_DISMISSAL_KEY,
   defaultDiscoverAppId,
   marketplaceVisibleAppViews,
-  readyCatalogForDiscover,
   starterCatalogForDiscover,
   shouldShowStartHereSection,
   starterAppsForMarketplace,
@@ -112,16 +111,12 @@ function MarketplacePage() {
     const starterIds = new Set(starterCatalogForDiscover(apps.map((view) => view.app)).map((app: MarketplaceApp) => app.id));
     return apps.filter((view) => starterIds.has(view.application.id));
   }, [apps]);
-  const readyCatalogApps = useMemo(() => {
-    const safeIds = new Set(readyCatalogForDiscover(apps.map((view) => view.app)).map((app: MarketplaceApp) => app.id));
-    return apps.filter((view) => safeIds.has(view.application.id));
-  }, [apps]);
   const catalogApps = useMemo(() => {
     if (catalogScope === 'all') {
       return apps;
     }
-    return catalogScope === 'ready' ? readyCatalogApps : starterCatalogApps;
-  }, [apps, catalogScope, readyCatalogApps, starterCatalogApps]);
+    return catalogScope === 'tested' ? apps.filter(view => view.app.review?.startupCheck) : starterCatalogApps;
+  }, [apps, catalogScope, starterCatalogApps]);
   const visibleApps = useMemo(() => marketplaceVisibleAppViews({
     views: catalogApps,
     searchQuery,
@@ -518,7 +513,7 @@ function DiscoverGuidedHeader({ error, lastRefreshAt, onRefresh, refreshing }: {
 
 const catalogOptions = [
   { value: 'starter', label: 'Starter apps' },
-  { value: 'ready', label: 'Ready apps' },
+  { value: 'tested', label: 'Startup tested' },
   { value: 'all', label: 'All apps' },
 ];
 const categoryOptions = categories.map(value => ({ value, label: value === 'All' ? 'All categories' : value }));

@@ -44,6 +44,7 @@ for (const width of [1024, 1440]) {
     await expect(wizard.getByRole('checkbox', { name: 'Confirm install plan' })).toBeDisabled();
     await expect(wizard.getByRole('button', { name: 'Install app', exact: true })).toBeDisabled();
     await expect(wizard).toContainText('Checking installation');
+    await expect(wizard).toContainText('Last qualification · None recorded');
     await expect(wizard).not.toContainText('Backup protection will be enabled');
     expect(installs).toBe(0);
     releasePreview();
@@ -133,6 +134,7 @@ for (const width of [1024, 1440]) {
       } else if (name === 'Slow library') {
         await expect.poll(() => slowRequests).toBeGreaterThan(0);
         await expect(wizard).toContainText('Checking installation');
+    await expect(wizard).toContainText('Last qualification · None recorded');
         await expect(confirmation).toBeDisabled();
       }
       expect(installs).toHaveLength(0);
@@ -193,6 +195,7 @@ test('a late preview for another app cannot authorize the current selection', as
 test('local catalog and category filters keep an empty result usable without unrelated app actions', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 960 });
   const apps = await discoverFixture(page);
+  apps.find(view => view.application.id === 'vaultwarden')!.app.review = { startupCheck: { architecture: 'AMD64', checkedOn: '2026-09-27' }, lastQualification: null };
   apps.find(view => view.application.id === 'immich')!.app.supportLevel = 'Experimental';
   await page.goto('/discover');
   const catalog = page.getByRole('combobox', { name: 'Catalog', exact: true });
@@ -202,13 +205,18 @@ test('local catalog and category filters keep an empty result usable without unr
   await expect(rail).toHaveCount(0);
   await expect(page.getByText('Loading Discover', { exact: true })).toHaveCount(0);
   await catalog.click();
-  await page.getByRole('option', { name: 'Ready apps', exact: true }).click();
+  await page.getByRole('option', { name: 'Startup tested', exact: true }).click();
+  await page.getByRole('button', { name: /^Select Vaultwarden/ }).click();
+  await expect(rail).toContainText('AMD64 · 2026-09-27');
+  await expect(rail).toContainText('Setup and recovery still need testing.');
   await expect(page.getByRole('button', { name: /^Select Vaultwarden/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Select Immich', exact: true })).toHaveCount(0);
   await catalog.click();
   await page.getByRole('option', { name: 'All apps', exact: true }).click();
   await page.getByRole('button', { name: 'Select Immich', exact: true }).click();
   await expect(rail).toContainText('Experimental');
+  await expect(rail).toContainText('Last qualification');
+  await expect(rail).toContainText('None recorded');
   const category = page.getByRole('combobox', { name: 'Category', exact: true });
   await category.click();
   await page.getByRole('option', { name: 'Security', exact: true }).click();

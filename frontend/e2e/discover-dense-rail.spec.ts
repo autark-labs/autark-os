@@ -57,7 +57,13 @@ test('narrow Discover opens the selected app in the full review sheet', async ({
   await openDiscover(page, { width: 390, height: 844 });
 
   await page.getByRole('button', { name: 'Select Immich' }).click();
-  await expect(page.getByRole('dialog')).toContainText('Immich');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Immich');
+  await dialog.getByRole('tab', { name: 'Details' }).click();
+  await expect(dialog).toContainText('Immich Team');
+  await expect(dialog).toContainText('Last qualification');
+  await dialog.getByRole('button', { name: 'Advanced app info' }).press('Enter');
+  await expect(dialog.getByText('Requirements', { exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
 

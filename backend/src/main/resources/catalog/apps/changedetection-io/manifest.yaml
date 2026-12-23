@@ -6,6 +6,7 @@ metadata:
   shortValue: "Watch web pages for text changes and send alerts through your chosen notification service."
   image: /app-images/changedetection-io.svg
   version: "0.60.7"
+  maintainer: "dgtlmoon (GitHub)"
   source: GitHub
   sourceUrl: https://github.com/dgtlmoon/changedetection.io
   documentationUrl: https://github.com/dgtlmoon/changedetection.io/wiki

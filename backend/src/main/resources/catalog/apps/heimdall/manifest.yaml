@@ -6,6 +6,7 @@ metadata:
   shortValue: "Organize links to your frequently used websites and services."
   image: /app-images/heimdall.svg
   version: "2.8.3"
+  maintainer: "linuxserver (GitHub)"
   source: GitHub
   sourceUrl: https://github.com/linuxserver/Heimdall
   documentationUrl: https://docs.linuxserver.io/images/docker-heimdall/

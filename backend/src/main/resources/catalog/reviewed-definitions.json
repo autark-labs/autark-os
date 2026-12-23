@@ -1,0 +1,46 @@
+{
+  "evidence": {
+    "startupCheck": {
+      "architecture": "AMD64",
+      "checkedOn": "2026-09-27"
+    },
+    "lastQualification": null
+  },
+  "definitions": {
+    "freshrss": "22de537e333104d50d63cce9f1df102794dde1b9a23bb7c7b63d99a5668a6df8",
+    "homepage": "cfb116ab3cdf9c36c38066d9b0211bfee592c66324f0f4ca03e1d5eedf40f98f",
+    "syncthing": "3be6b14d3b78ac718955fcad5e910743327c78bc14d53beec2cbec40220cb7c0",
+    "actual-budget": "ff9ce2332c39e821d16bbe8033503fe7de338e36c3d2435847cf6cb4e6cd44bf",
+    "gitea": "a32ff372c1a0422b8fd335c0e7fc3fa4736fa2b380e8e6f24205225fd9ae97e8",
+    "jellyfin": "0c7b07de8c07f57ae005fb2fa0f10373ec656e84b29c895beaf1e9980b95266d",
+    "memos": "fc3f06eae5ada33e86d216a78976c5f8b02003a780a1b1196de35c0f1a235c5b",
+    "uptime-kuma": "117b02c1cf86656f2a8d32dae5d62c26d59faa463e7d4631f8f486ea46f2dd3a",
+    "vaultwarden": "56ce82c6dbac5ff3db78223f6f477818a4a495581c0367f92f688e53adc2dd98",
+    "stirling-pdf": "1d31943966283daa51f9bc0acc47bf44568caef0a272749015673430f057a14f",
+    "prowlarr": "381b1b3b4b1636b804db11de7b064f9ee7dc93ac33b9623000a19615655dcab5",
+    "radarr": "129b4124c51de0fcd9400769c9cc4c4613491709459ae56900b04f3229bbd06a",
+    "sonarr": "b80a61238be3e5ed5ce2496085a3519f9e4e2bc44acf7745f83a3970f325093d",
+    "audiobookshelf": "e5fb8b103a9147e5d483dc959307919e2db10664f55cababe64c80476e308400",
+    "navidrome": "f937fd8bc92ea595d012be7c0b360f623b0fbfc9df42642ac21f596667b4049b",
+    "kavita": "914c903ee04aafbadc3460b23956cf659857f259601421ec9b1446d1dfb72d8f",
+    "changedetection-io": "f7cdcb1f4fe71c8450509de7a191016c0850ae5a0c10e1f2ada37b72e32fe8e7",
+    "grocy": "dcaf8a2a3dd3b0710bdf42e3fb8f7a2f11ec3e352298bf9677a2e40f5b544ea4",
+    "dokuwiki": "a1efe9e1a949759b96daedf5719ea8b435e921a5a47bfc032c1b559a84f9b8f5",
+    "gotify": "fa21155d54f6ef0c94d49262681593f0e7207becaeb91eaebc050208a84a015b",
+    "trilium": "b22ea1c7a06cf47506b242fac2469e070a002e286a57cc1e02361892024490d8",
+    "wikijs": "02a98dd91b0004a9a926b3816b707d98188f048bfb69e5395c8b02ad7a4c461b",
+    "heimdall": "66999ff14aadd63bf1ecb6c376c670142706a9ec55f847772f50085ab4225a51",
+    "mealie": "8759cca4904c5495332328467ea7a6ba51305a9bafaadb685e855515a0fbb31d",
+    "silverbullet": "64dcccc29d85381213d41098ccfa95330a87000b2b722d9948632548c2b3e980",
+    "komga": "cb9289e1bee2dc64c53e99ba746006abecc00f0d1a44b38b2177e1e743758a06",
+    "gokapi": "b41524639257a349a1cd2ba156a00ced48b80f4e66148e146ba792afe645b0e3",
+    "sabnzbd": "2d7c14fa4d861a017ac1e3a264dea11d296543cbce59b53a8d2d6ad3e5a76db7",
+    "transmission": "d696f1080b053ed4cada3d143c40b81d742246792a167bbba9d3450f339f1008",
+    "nzbget": "fc1130ad25ce1b9a7e89159c36f47e217cd8f3ff1525e60fdc28d490c0b44199",
+    "grav": "a2e48783eb8a587189a02e58056ca177527ffae3a758d5ffceacfb76d571f9fd",
+    "tautulli": "d9211307a6f30fd7947ef6afc25a1063432f541e05ff6793009c240f1f745c7a",
+    "wallos": "a52b461c94112cab38f9b2aea334fa44300c1a2938270a3308a21df76a921a96",
+    "kanboard": "318c037f78211c0c9a248b7b65595642dd7b2421de2701c6107ed07cbd2cd44a",
+    "flatnotes": "24594bd02abd1c49b867e61c4975d4888380a5952640bdf876e60b11bfd31bfb"
+  }
+}

@@ -65,6 +65,8 @@ export type MarketplaceHealth = {
   description: string;
 };
 
+export type CatalogCheck = { architecture: string; checkedOn: string };
+
 export type CatalogSmokeTest = {
   label: string;
   status: 'Passed' | 'Needs hardware test' | 'Needs end-to-end test' | 'Blocked' | 'Not applicable' | string;
@@ -90,7 +92,8 @@ export type MarketplaceApp = {
   documentationUrl: string;
   installTime: string;
   difficulty: string;
-  supportLevel: 'Ready' | 'Needs testing' | 'Advanced' | 'Experimental' | string;
+  review?: { startupCheck: CatalogCheck | null; lastQualification: CatalogCheck | null } | null;
+  supportLevel: 'Needs testing' | 'Advanced' | 'Experimental' | string;
   supportSummary: string;
   accessUrl: string;
   tags: string[];

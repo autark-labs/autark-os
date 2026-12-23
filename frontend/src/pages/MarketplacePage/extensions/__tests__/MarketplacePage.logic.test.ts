@@ -7,7 +7,6 @@ import {
   marketplacePrimaryRoute,
   marketplaceVisibleAppViews,
   marketplaceVisibleApps,
-  readyCatalogForDiscover,
   shouldShowStartHereSection,
   starterCatalogForDiscover,
   starterAppsForMarketplace,
@@ -224,15 +223,4 @@ test('starterCatalogForDiscover keeps the basic catalog focused on selected star
   ];
 
   assert.deepEqual(starterCatalogForDiscover(apps).map((item) => item.id), betaStarterAppIds);
-});
-
-test('readyCatalogForDiscover shows only entries marked Ready', () => {
-  const apps = [
-    app({ id: 'ready', name: 'Ready App', supportLevel: 'Ready' }),
-    app({ id: 'needs-testing', name: 'Needs Testing App', supportLevel: 'Needs testing' }),
-    app({ id: 'advanced', name: 'Advanced App', supportLevel: 'Advanced' }),
-    app({ id: 'experimental', name: 'Experimental App', supportLevel: 'Experimental' }),
-  ];
-
-  assert.deepEqual(readyCatalogForDiscover(apps).map((item) => item.id), ['ready']);
 });

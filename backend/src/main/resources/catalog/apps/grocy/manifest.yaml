@@ -6,6 +6,7 @@ metadata:
   shortValue: "Track household groceries, shopping lists, and chores."
   image: /app-images/grocy.svg
   version: "4.7.1"
+  maintainer: "grocy (GitHub)"
   source: GitHub
   sourceUrl: https://github.com/grocy/grocy
   documentationUrl: https://docs.linuxserver.io/images/docker-grocy/

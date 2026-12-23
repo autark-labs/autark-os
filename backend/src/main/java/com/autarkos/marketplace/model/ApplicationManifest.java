@@ -2,6 +2,8 @@ package com.autarkos.marketplace.model;
 
 import java.util.List;
 
+import com.autarkos.marketplace.catalog.CatalogReview.Evidence;
+
 public record ApplicationManifest(
         String id,
         String name,
@@ -36,6 +38,7 @@ public record ApplicationManifest(
         UsageManifest usage,
         SetupManifest setup,
         HealthManifest health,
+        Evidence review,
         List<CatalogSmokeTest> smokeTests,
         RuntimeManifest runtime) {
 }

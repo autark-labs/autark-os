@@ -4,7 +4,6 @@ metadata:
   category: Monitoring
   description: Real-time host and container metrics with a ready-made dashboard.
   shortValue: See live CPU, memory, disk, and network activity immediately.
-  badge: Verified
   downloads: 2.8M
   rating: '4.7'
   image: /app-images/netdata.svg
@@ -17,8 +16,8 @@ metadata:
   documentationUrl: https://learn.netdata.cloud/docs/
   installTime: 3-5 minutes
   difficulty: Easy
-  supportLevel: Ready
-  supportSummary: Good default candidate for normal users; template is simple and low-risk.
+  supportLevel: Needs testing
+  supportSummary: Startup, private access and recovery have not been qualified.
   accessUrl: http://localhost:19999
   tags:
     - Metrics

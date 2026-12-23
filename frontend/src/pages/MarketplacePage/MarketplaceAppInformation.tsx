@@ -1,4 +1,4 @@
-import { BookOpen, ChevronDown, ExternalLink, PackageOpen } from 'lucide-react';
+import { BookOpen, ChevronDown, ExternalLink, PackageOpen, TriangleAlert } from 'lucide-react';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
   DropdownMenu,
@@ -9,7 +9,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
-import type { MarketplaceApp } from '@/types/marketplace';
+import type { CatalogCheck, MarketplaceApp } from '@/types/marketplace';
 
 export function MarketplaceAppDetailsCard({ app, className, compact = false }: { app: MarketplaceApp; className?: string; compact?: boolean }) {
   return (
@@ -24,17 +24,21 @@ export function MarketplaceAppDetailsCard({ app, className, compact = false }: {
       <dl className={cn('grid gap-x-5 gap-y-2 text-xs', compact ? 'mt-3' : 'mt-3 sm:grid-cols-2')}>
         <DetailLine label="Access" value={accessLabel(app.access.defaultMode)} />
         <DetailLine label="Backups" value="Enabled by default" />
+        <DetailLine label="Source" value={app.source || 'Unavailable'} />
+        <DetailLine label="Maintainer" value={app.maintainer || 'Unavailable'} />
+        <DetailLine label="Startup tested" value={checkLabel(app.review?.startupCheck)} />
+        <DetailLine label="Last qualification" value={checkLabel(app.review?.lastQualification)} />
         {!compact && <>
           <DetailLine label="Type" value={serviceKindLabel(app.usage.kind)} />
           <DetailLine label="Data" value="Managed app storage" />
           <DetailLine label="Version" value={app.version || 'Unavailable'} />
           <DetailLine label="Size" value={app.size || 'Unavailable'} />
           <DetailLine label="Last updated" value={app.lastUpdated || 'Unavailable'} />
-          <DetailLine label="Source" value={app.source || 'Unavailable'} />
-          <DetailLine label="Maintainer" value={app.maintainer || 'Unavailable'} />
           <DetailLine label="Downloads" value={app.downloads || 'Unavailable'} />
         </>}
       </dl>
+
+      <p className="mt-3 text-xs leading-5 text-muted-foreground">{app.supportSummary}</p>
 
       <Collapsible className="mt-3 border-t border-sky-300/10 pt-3">
         <CollapsibleTrigger className="flex w-full cursor-pointer items-center justify-between gap-3 text-left text-xs font-semibold text-slate-300 hover:text-white">
@@ -50,6 +54,25 @@ export function MarketplaceAppDetailsCard({ app, className, compact = false }: {
           </div>
         </CollapsibleContent>
       </Collapsible>
+    </section>
+  );
+}
+
+function checkLabel(check?: CatalogCheck | null) {
+  return check ? `${check.architecture} · ${check.checkedOn}` : 'None recorded';
+}
+
+export function InstallCaution({ app }: { app: MarketplaceApp }) {
+  return (
+    <section className="rounded-lg border border-orange-400/40 bg-orange-500/10 p-4">
+      <div className="flex items-start gap-3">
+        <TriangleAlert className="mt-0.5 size-5 shrink-0 text-orange-200" />
+        <div>
+          <h4 className="font-bold text-slate-50">Review before installing</h4>
+          <p className="mt-1 text-sm leading-6 text-slate-300">{app.supportSummary}</p>
+          <p className="mt-2 text-xs leading-5 text-slate-400">Startup test · {checkLabel(app.review?.startupCheck)}. Last qualification · {checkLabel(app.review?.lastQualification)}.</p>
+        </div>
+      </div>
     </section>
   );
 }
@@ -97,7 +120,7 @@ function DetailLine({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex min-w-0 items-center justify-between gap-3 gap-y-1">
       <dt className="shrink-0 text-slate-400">{label}</dt>
-      <dd className="truncate text-right font-medium text-slate-100" title={value}>{value}</dd>
+      <dd className="min-w-0 break-words text-right font-medium text-slate-100" title={value}>{value}</dd>
     </div>
   );
 }

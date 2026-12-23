@@ -166,7 +166,7 @@ class PortAllocatorTests {
                 "https://example.com/autark-os/test-app/docs",
                 "1 minute",
                 "Easy",
-                "Ready",
+                "Needs testing",
                 "Test manifest is ready for automated validation.",
                 accessUrl,
                 List.of(),
@@ -181,6 +181,7 @@ class PortAllocatorTests {
                 UsageManifest.defaults(),
                 SetupManifest.defaults(),
                 HealthManifest.defaults(AccessManifest.defaults(), UsageManifest.defaults()),
+                null,
                 List.of(new CatalogSmokeTest("Install plan", "Passed", "Validation test manifest has a generated install plan.")),
                 new RuntimeManifest(
                         "test-app",
