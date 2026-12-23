@@ -40,6 +40,7 @@ public final class StorageModels {
     }
 
     public record StorageReport(
+            String appDriveLabel, boolean appDriveConnected, boolean externalAppDrive, long appDriveFree,
             String status,
             String headline,
             String summary,

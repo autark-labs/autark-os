@@ -35,7 +35,7 @@ function StoragePage() {
   const [cleanupJobId, setCleanupJobId] = useState<string | null>(null);
   const cleanupOpener = useRef<HTMLElement | null>(null);
   const jobs = useAutarkOsJobsQuery();
-  const activeOperations = activeJobs(jobs.data, [...JOB_FAMILIES.backup, ...JOB_FAMILIES.appLifecycle, 'storage_cleanup']);
+  const activeOperations = activeJobs(jobs.data, [...JOB_FAMILIES.backup, ...JOB_FAMILIES.appLifecycle, 'app_drive', 'storage_cleanup']);
   const recoveredJob = activeOperations.find(job => job.type === 'storage_cleanup' && job.subjectId === cleanupTarget?.name);
   const cleanupJobQuery = useAutarkOsJobQuery(cleanupJobId ?? recoveredJob?.jobId ?? null, jobs.data);
   const cleanupJob = cleanupJobQuery.data && cleanupJobQuery.data.subjectId === cleanupTarget?.name ? cleanupJobQuery.data : null;

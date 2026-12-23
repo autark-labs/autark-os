@@ -7,6 +7,7 @@ import java.util.Set;
 
 import com.autarkos.activity.ActivityLogService;
 import com.autarkos.api.AutarkOsStates;
+import com.autarkos.backups.RecoveryOperationCoordinator;
 import com.autarkos.host.DockerInventorySnapshot;
 import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
 import com.autarkos.marketplace.install.models.AccessModels;
@@ -24,6 +25,7 @@ class AppHealthService {
     private final AppAccessChecker accessChecker;
     private final ActivityLogService activityLogService;
     private final PrivateAccessStateResolver privateAccessStateResolver;
+    private final RecoveryOperationCoordinator operations;
 
     AppHealthService(
             InstalledAppRepository repository,
@@ -32,7 +34,9 @@ class AppHealthService {
             AppSettingsPolicy settingsPolicy,
             AppAccessChecker accessChecker,
             ActivityLogService activityLogService,
-            PrivateAccessStateResolver privateAccessStateResolver) {
+            PrivateAccessStateResolver privateAccessStateResolver,
+            RecoveryOperationCoordinator operations) {
+        this.operations = operations;
         this.repository = repository;
         this.catalogService = catalogService;
         this.runtimeStatusResolver = runtimeStatusResolver;
@@ -58,6 +62,10 @@ class AppHealthService {
                 ? accessChecker.localHealthCheck(app.appId(), manifest, accessUrl)
                 : AccessModels.AppAccessCheck.notConfigured(app.appId());
         AccessModels.AppAccessCheck privateCheck = privateAccessCheck(app.appId(), privateAccess);
+        // Planned downtime is visible live, but must not trigger repair or persist a failure.
+        if (operations.appDriveChanging()) {
+            return buildHealthSnapshot(app, runtime, manifest, settings, localCheck, privateCheck);
+        }
         settings = updateAccessCheckTimestamps(app, settings, localCheck);
         AppHealthSnapshot snapshot = buildHealthSnapshot(app, runtime, manifest, settings, localCheck, privateCheck);
         repository.healthFor(app.appId())

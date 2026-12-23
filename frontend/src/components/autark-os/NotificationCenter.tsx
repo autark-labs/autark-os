@@ -75,7 +75,7 @@ function useNotificationState() {
           void invalidateNetworkQueries(queryClient);
           void queryClient.invalidateQueries({ queryKey: systemQueryKeys.all });
         }
-        if (job.type === 'storage_cleanup') void invalidateStorageCleanupQueries(queryClient);
+        if (job.type === 'storage_cleanup' || job.type === 'app_drive') void invalidateStorageCleanupQueries(queryClient);
         showJobNotification(job);
       }
     }

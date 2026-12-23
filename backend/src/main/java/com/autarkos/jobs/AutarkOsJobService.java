@@ -566,6 +566,7 @@ public class AutarkOsJobService {
                     : "This operation was interrupted and app availability could not be restored. Open My Apps to review the app and retry starting it.";
         }
         return switch (job.type()) {
+            case "app_drive" -> "The app drive change was interrupted. Check the active drive and app status in Storage before retrying.";
             case AutarkOsStates.JobType.STORAGE_CLEANUP -> "Storage cleanup was interrupted. Review the folder in Storage and any manual recovery archive in the backup destination's storage-cleanup folder before retrying. Cleanup was not automatically resumed.";
             case AutarkOsStates.JobType.INSTALL_APP -> "This app install was interrupted when Autark-OS stopped. Review My Apps, then retry the install if needed.";
             case AutarkOsStates.JobType.RECOVER_APP -> "This app recovery was interrupted when Autark-OS stopped. Autark-OS kept the safety checkpoint; review the app before starting recovery again.";

@@ -24,6 +24,7 @@ public class DiscoverInstallPreviewService {
     }
 
     public DiscoverInstallModels.DiscoverInstallPreview preview(ApplicationManifest manifest, DiscoverSetupModels.DiscoverSetupAnswersRequest request) {
+        installPlanService.requireAppDrive();
         DiscoverSetupModels.DiscoverSetupAnswers answers = setupService.mergedAnswers(manifest, request);
         List<DiscoverInstallModels.DiscoverInstallIssue> issues = validate(manifest, answers);
         List<DiscoverInstallModels.DiscoverInstallIssue> blockingIssues = issues.stream().filter(issue -> "error".equals(issue.severity())).toList();

@@ -86,6 +86,10 @@ public class StorageService {
         Set<String> installedIds = apps.stream().map(InstalledApp::appId).collect(HashSet::new, Set::add, Set::addAll);
         var host = diskUsage("Host disk", runtimeRoot);
         var runtime = directoryUsage("Autark-OS data", runtimeRoot, host.totalBytes(), host.usableBytes());
+        if (!runtimeLayout.drives().connected()) {
+            return new Overview("critical", "Reconnect your app drive", "Check the original drive in Storage. Apps cannot use a replacement.",
+                    host, runtime, List.of(), List.of());
+        }
         var orphans = orphanPaths(runtimeRoot.resolve("apps").normalize(), installedIds);
         String status = status(host.usedPercent(), orphans.size());
         maybeLogWarning(status, host, orphans.size());
@@ -110,10 +114,15 @@ public class StorageService {
                 .toList();
         recordStorageSamples(apps);
         List<StorageModels.OrphanedStorage> orphaned = orphanedStorage(overview.orphanPaths());
-        InstallStorageSafety installSafety = installSafety(hostDisk.usableBytes());
+        var drives = runtimeLayout.drives();
+        var drive = drives.state();
+        boolean connected = drives.connected() && drive.resume().isEmpty();
+        long appFree = !connected ? -1 : drive.active().system() ? hostDisk.usableBytes() : drives.apps().toFile().getUsableSpace();
+        InstallStorageSafety installSafety = installSafety(connected ? Math.min(hostDisk.usableBytes(), appFree) : 0);
         List<StorageModels.StorageRecommendation> recommendations = recommendations(overview.status(), hostDisk, backupStorage, orphaned, apps, backupDestination);
 
         return new StorageModels.StorageReport(
+                drive.active().label(), connected, !drive.active().system(), appFree,
                 overview.status(),
                 overview.headline(),
                 overview.summary(),
@@ -271,7 +280,10 @@ public class StorageService {
     }
 
     private StorageModels.StorageUsage directoryUsage(String label, Path path, long totalBytes, long usableBytes) {
-        long used = fileOperations.directorySize(path);
+        // The bind and its retained system copy must never both count toward system usage.
+        var drives = runtimeLayout.drives();
+        long used = drives.state().active().generation() == null
+                ? fileOperations.directorySize(path) : fileOperations.directorySize(path, drives.apps());
         return new StorageModels.StorageUsage(label, path.toAbsolutePath().normalize().toString(), totalBytes, usableBytes, used, ratioPercent(used, totalBytes));
     }
 
@@ -307,7 +319,10 @@ public class StorageService {
             List<StorageModels.AppStorageUsage> apps,
             BackupModels.BackupDestination backupDestination) {
         java.util.ArrayList<StorageModels.StorageRecommendation> recommendations = new java.util.ArrayList<>();
-        if (hostDisk.usedPercent() < 0) {
+        if (!runtimeLayout.drives().connected()) {
+            recommendations.add(new StorageModels.StorageRecommendation("app-drive-unavailable", "danger", "App drive unavailable",
+                    "Reconnect the original drive and check it before using apps.", null));
+        } else if (hostDisk.usedPercent() < 0) {
             recommendations.add(new StorageModels.StorageRecommendation("disk-unavailable", "warning", "Disk usage is unavailable", "Autark-OS could not measure the host disk. Check runtime storage access, then refresh.", null));
         } else if ("critical".equals(status)) {
             recommendations.add(new StorageModels.StorageRecommendation("disk-critical", "danger", "Free up space soon", "The host disk is critically full. Installs, backups, and app updates may fail.", "Review largest apps"));

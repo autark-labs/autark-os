@@ -67,6 +67,9 @@ public class ManagedAppAttestationService {
         if (app == null) {
             return Result.failed("registration_missing", "The managed app registration is missing.", null);
         }
+        if (!runtimeLayout.drives().connected()) {
+            return failed("app_drive_missing", "Reconnect your original app drive in Storage.", app);
+        }
         RuntimeModels.InstalledAppOwnershipMetadata ownership = repository.ownershipFor(app.appId()).orElse(null);
         if (ownership == null) {
             return failed("ownership_missing", "The app ownership record is missing.", app);
