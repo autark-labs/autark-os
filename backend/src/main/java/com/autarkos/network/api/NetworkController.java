@@ -2,6 +2,10 @@ package com.autarkos.network.api;
 
 import java.util.List;
 
+import com.autarkos.jobs.AutarkOsJob;
+import com.autarkos.network.tailscale.TailscaleSetupService;
+import org.springframework.web.bind.annotation.PostMapping;
+
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -27,11 +31,13 @@ import com.autarkos.network.tailscale.TailscaleStatus;
 public class NetworkController {
 
     private final TailscaleService tailscaleService;
+    private final TailscaleSetupService setup;
     private final NetworkDiagnosticsService diagnosticsService;
     private final PrivateAccessReconciliationService privateAccessReconciliationService;
     private final DeviceTrustService deviceTrustService;
 
-    public NetworkController(TailscaleService tailscaleService, NetworkDiagnosticsService diagnosticsService, PrivateAccessReconciliationService privateAccessReconciliationService, DeviceTrustService deviceTrustService) {
+    public NetworkController(TailscaleService tailscaleService, NetworkDiagnosticsService diagnosticsService, PrivateAccessReconciliationService privateAccessReconciliationService, DeviceTrustService deviceTrustService, TailscaleSetupService setup) {
+        this.setup = setup;
         this.tailscaleService = tailscaleService;
         this.diagnosticsService = diagnosticsService;
         this.privateAccessReconciliationService = privateAccessReconciliationService;
@@ -66,6 +72,11 @@ public class NetworkController {
     @GetMapping("/private-access/reconciliation")
     public AccessModels.PrivateAccessReconciliationReport privateAccessReconciliation() {
         return privateAccessReconciliationService.report();
+    }
+
+    @PostMapping(value = "/tailscale/enable", consumes = "application/json")
+    public AutarkOsJob enablePrivateAccess() {
+        return setup.enable();
     }
 
     @GetMapping("/tailscale/connect-guide")

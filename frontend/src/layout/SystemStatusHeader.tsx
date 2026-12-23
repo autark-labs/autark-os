@@ -44,7 +44,6 @@ function SystemStatusHeader() {
 
   const checksById = useMemo(() => new Map((doctor?.checks ?? []).map((check) => [check.id, check])), [doctor?.checks]);
   const dockerCheck = checksById.get('docker') ?? null;
-  const tailscaleCheck = checksById.get('tailscale') ?? null;
   const checkedAt = doctor?.checkedAt ? formatCheckedAt(doctor.checkedAt) : loading ? 'Checking now' : 'Status unavailable';
 
   const dockerService: HeaderService = {
@@ -72,7 +71,7 @@ function SystemStatusHeader() {
           <NotificationCenterPopover />
           <ThemeSelectorPopover />
           <StatusPopover loading={loading} service={dockerService} />
-          <TailscaleControlPopover check={tailscaleCheck} />
+          <TailscaleControlPopover />
           <AdminSessionControl compact />
           <span className="hidden min-w-0 rounded-lg px-2 py-1 text-sm font-medium text-slate-400 sm:inline-flex">
             {error ? 'Status unavailable' : checkedAt}

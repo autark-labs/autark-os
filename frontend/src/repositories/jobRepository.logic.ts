@@ -91,6 +91,8 @@ export function jobProgressPercent(job?: AutarkOsJob | null) {
 
 export function jobTypeLabel(type?: string | null) {
   switch (type) {
+    case 'prepare_private_access':
+      return 'Tailscale preparation';
     case 'install_app':
       return 'Install';
     case 'repair_app':

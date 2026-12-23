@@ -53,7 +53,6 @@ function MobileAppBar() {
   const doctorQuery = useSystemDoctorQuery();
   const navGroups = navigationGroups() as NavGroup[];
   const checks = doctorQuery.data?.checks ?? [];
-  const tailscaleCheck = checks.find((check) => check.id === 'tailscale') ?? null;
   const issueCount = checks.filter((check) => check.status !== 'ok').length;
   const statusLabel = doctorQuery.isError ? 'Status unavailable' : doctorQuery.isLoading ? 'Checking' : issueCount ? 'Needs attention' : 'Ready';
   const statusTone = doctorQuery.isError || issueCount ? 'warning' : 'success';
@@ -99,7 +98,7 @@ function MobileAppBar() {
                     <p className="m-0 text-xs font-black uppercase tracking-normal text-slate-400">Private access</p>
                     <p className="m-0 mt-1 text-sm text-slate-300">Check or manage secure Tailscale access without leaving mobile navigation.</p>
                   </div>
-                  <TailscaleControlPopover align="start" check={tailscaleCheck} className="shrink-0" triggerLabel="compact" />
+                  <TailscaleControlPopover align="start" className="shrink-0" triggerLabel="compact" />
                 </div>
               </div>
 

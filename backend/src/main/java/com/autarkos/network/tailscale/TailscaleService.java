@@ -41,6 +41,9 @@ public class TailscaleService {
         if (result.missingCommand()) {
             return TailscaleStatus.notInstalled();
         }
+        if (daemonStopped(result)) {
+            return TailscaleStatus.notConnected("Tailscale is stopped on this server.");
+        }
         JsonNode root = readStatus(result);
         JsonNode self = root.path("Self");
         String backendState = jsonText(root, "BackendState");
@@ -51,7 +54,8 @@ public class TailscaleService {
                 case "Stopped" -> "Tailscale is stopped on this host.";
                 default -> "Tailscale is not connected on this host yet.";
             };
-            return TailscaleStatus.notConnected(message);
+            return new TailscaleStatus(true, false, "NeedsMachineAuth".equals(backendState) ? "needs_approval" : "not_connected",
+                    message, null, null, List.of(), null, null, false, false, false);
         }
         String dnsName = jsonText(self, "DNSName");
         JsonNode tailnet = root.path("CurrentTailnet");
@@ -68,10 +72,14 @@ public class TailscaleService {
                 jsonText(root.path("User").path(userId), "LoginName"), dnsReady, httpsReady, serveReady);
     }
 
+    private boolean daemonStopped(CommandResult result) {
+        return !result.successful() && result.output().stream().anyMatch(line -> line.contains("failed to connect to local tailscaled"));
+    }
+
     public TailscaleConnectGuide connectGuide() {
         TailscaleConnectGuide guide = TailscaleConnectGuide.defaults();
         CommandResult result = commandRunner.run("tailscale", "status", "--json");
-        if (result.missingCommand()) return guide;
+        if (result.missingCommand() || daemonStopped(result)) return guide;
         JsonNode root = readStatus(result);
         String enrollmentUrl = null;
         if ("NeedsLogin".equals(jsonText(root, "BackendState"))) {
@@ -79,22 +87,22 @@ public class TailscaleService {
             try {
                 java.net.URI uri = java.net.URI.create(candidate);
                 if ("https".equalsIgnoreCase(uri.getScheme()) && "login.tailscale.com".equalsIgnoreCase(uri.getHost())
-                        && uri.getUserInfo() == null && uri.getPort() == -1 && uri.getPath().startsWith("/a/")) {
+                        && uri.getUserInfo() == null && uri.getPort() == -1 && uri.getRawPath().matches("/a/[A-Za-z0-9_-]+")
+                        && uri.getRawQuery() == null && uri.getRawFragment() == null) {
                     enrollmentUrl = candidate;
                 }
             } catch (IllegalArgumentException ignored) {
                 // An unrecognized enrollment URL is never returned to the browser.
             }
         }
-        return new TailscaleConnectGuide(guide.headline(), guide.summary(), guide.steps(), guide.installUrl(),
-                guide.connectCommand(), guide.advancedNote(), enrollmentUrl);
+        return new TailscaleConnectGuide(guide.headline(), guide.summary(), guide.steps(), enrollmentUrl);
     }
 
     private JsonNode readStatus(CommandResult result) {
         try {
             JsonNode root = objectMapper.readTree(String.join("\n", result.output()));
             if (root != null && root.isObject() && !jsonText(root, "BackendState").isBlank()
-                    && (result.successful() || "NeedsLogin".equals(jsonText(root, "BackendState")))) return root;
+                    && (result.successful() || List.of("NeedsLogin", "NeedsMachineAuth", "Stopped").contains(jsonText(root, "BackendState")))) return root;
         } catch (IOException ignored) {
             // Keep raw command output and enrollment tokens out of the API error.
         }
@@ -478,7 +486,7 @@ public class TailscaleService {
 
     public List<TailscaleDevice> devices() {
         CommandResult result = commandRunner.run("tailscale", "status", "--json");
-        if (result.missingCommand()) return List.of();
+        if (result.missingCommand() || daemonStopped(result)) return List.of();
         JsonNode root = readStatus(result);
         if (!"Running".equalsIgnoreCase(jsonText(root, "BackendState"))) return List.of();
         List<TailscaleDevice> devices = new ArrayList<>();

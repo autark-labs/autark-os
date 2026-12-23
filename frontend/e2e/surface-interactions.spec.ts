@@ -305,9 +305,7 @@ test('Tailscale header follows Access refresh and shares status requests', async
   await expect(page.getByRole('button', { name: 'Tailscale: Not signed in', exact: true })).toBeVisible();
   expect(initialRequests).toEqual([1, 1]);
   await page.getByRole('button', { name: 'Tailscale: Not signed in', exact: true }).click();
-  await expect(page.getByRole('link', { name: 'Connect this host', exact: true })).toHaveAttribute('href', '/access?tab=advanced');
-  await page.getByRole('button', { name: 'sudo tailscale up', exact: true }).click();
-  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('sudo tailscale up');
+  await expect(page.getByRole('link', { name: 'Enable private access', exact: true })).toHaveAttribute('href', '/access?tab=advanced');
   connected = true;
   await page.getByRole('button', { name: 'Check again', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Tailscale: Signed in', exact: true })).toBeVisible();

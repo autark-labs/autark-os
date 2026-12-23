@@ -289,7 +289,7 @@ function AccessStep({ draft, onChange, state }: { draft: OnboardingDraft; onChan
   return (
     <div className="grid gap-4">
       <div className="grid gap-3 md:grid-cols-3">
-        <ChoiceCard active={draft.privateAccessChoice === 'setup-now'} detail="Use Tailscale for private app links from your own devices." label="Set up private access now" onClick={() => onChange({ privateAccessChoice: 'setup-now' })} />
+        <ChoiceCard active={draft.privateAccessChoice === 'setup-now'} detail="After setup, Access will help you install Tailscale and sign in on this server." label="Set up private access now" onClick={() => onChange({ privateAccessChoice: 'setup-now' })} />
         <ChoiceCard active={draft.privateAccessChoice === 'local-only'} detail="Keep apps on this home network and revisit private access later." label="Use local-only for now" onClick={() => onChange({ privateAccessChoice: 'local-only' })} />
         <ChoiceCard active={draft.privateAccessChoice === 'already-connected'} detail="Use this when Tailscale is already managed outside Autark-OS." label="I already use Tailscale" onClick={() => onChange({ privateAccessChoice: 'already-connected' })} />
       </div>

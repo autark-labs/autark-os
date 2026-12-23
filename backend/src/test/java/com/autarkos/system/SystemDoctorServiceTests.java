@@ -44,6 +44,16 @@ class SystemDoctorServiceTests {
     }
 
     @Test
+    void optionalPrivateSetupDoesNotRequireAdvancedFinishOrHideOtherWarnings() {
+        var missing = warn("tailscale", "Tailscale", "Not installed", null);
+        var ready = service(List.of(ok("runtime-root"), ok("docker"), missing)).status().readiness();
+        assertThat(ready.status()).isEqualTo("private_access_needs_tailscale");
+        assertThat(ready.finishAnywayRequiresAdvanced()).isFalse();
+        var offline = service(List.of(missing, warn("internet", "Internet", "Unavailable", null))).status().readiness();
+        assertThat(offline.finishAnywayRequiresAdvanced()).isTrue();
+    }
+
+    @Test
     void readinessBlocksCompletionWhenRuntimeStorageIsNotUsable() {
         SystemDoctorService service = service(List.of(
                 ok("service-user"),

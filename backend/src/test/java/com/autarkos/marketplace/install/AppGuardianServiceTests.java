@@ -26,6 +26,48 @@ import com.autarkos.marketplace.install.models.RuntimeModels;
 class AppGuardianServiceTests {
 
     @Test
+    void healthyLocalAppGetsItsRequestedLinkAfterSignInWithoutContainerAutomation() {
+        var repository = mock(InstalledAppRepository.class);
+        var lifecycle = mock(AppLifecycleService.class);
+        var states = mock(ApplicationStateService.class);
+        var guardian = new AppGuardianService(repository, lifecycle, true, mock(ActivityLogService.class),
+                mock(AutomationService.class), states);
+        when(repository.findAllApps()).thenReturn(List.of(new InstalledApp("vaultwarden", "Vaultwarden", "Ready",
+                "/runtime/apps/vaultwarden", "autark-os-vaultwarden", "http://localhost:8090", Instant.now())));
+        when(lifecycle.reconcilePrivateLink("vaultwarden")).thenReturn(true);
+        for (String status : List.of("waiting", "unknown", "missing", "verified", "mismatched")) {
+            var health = new AppHealthSnapshot("vaultwarden", "Ready", "", "", "Ready", "reachable",
+                    status, false, Instant.now());
+            when(states.snapshot()).thenReturn(applicationStateWith(runtimeView("vaultwarden", health)));
+            guardian.inspectAndRepair();
+        }
+        verify(lifecycle).reconcilePrivateLink("vaultwarden");
+        verify(states).refreshInBackground();
+        verify(lifecycle, never()).repair("vaultwarden", true);
+    }
+
+    @Test
+    void privateLinkFailuresBackOffAndReconnectAllowsAnotherAttempt() {
+        var repository = mock(InstalledAppRepository.class);
+        var lifecycle = mock(AppLifecycleService.class);
+        var states = mock(ApplicationStateService.class);
+        var guardian = guardian(repository, lifecycle, states);
+        when(repository.findAllApps()).thenReturn(List.of(new InstalledApp("vaultwarden", "Vaultwarden", "Ready",
+                "/runtime/apps/vaultwarden", "autark-os-vaultwarden", "http://localhost:8090", Instant.now())));
+        when(repository.settingsFor("vaultwarden")).thenReturn(Optional.of(settings()));
+        when(lifecycle.reconcilePrivateLink("vaultwarden")).thenThrow(new IllegalStateException()).thenReturn(true);
+        for (String status : List.of("missing", "missing", "waiting", "mismatched", "unknown", "missing")) {
+            var health = new AppHealthSnapshot("vaultwarden", "Needs attention", "", "", "Ready", "reachable",
+                    status, false, Instant.now());
+            when(states.snapshot()).thenReturn(applicationStateWith(runtimeView("vaultwarden", health)));
+            guardian.inspectAndRepair();
+        }
+        verify(lifecycle, org.mockito.Mockito.times(2)).reconcilePrivateLink("vaultwarden");
+        verify(states).refreshInBackground();
+        verify(lifecycle, never()).repair("vaultwarden", true);
+    }
+
+    @Test
     void scheduledGuardianReadsCachedHealthWithoutLiveProbe() {
         InstalledAppRepository repository = mock(InstalledAppRepository.class);
         AppLifecycleService lifecycleService = mock(AppLifecycleService.class);

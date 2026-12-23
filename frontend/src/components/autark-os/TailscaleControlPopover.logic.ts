@@ -62,16 +62,17 @@ export function tailscaleControlView(
     };
   }
 
+  const pending = status?.state === 'needs_approval';
   return {
     connected: false,
     httpsReady: false,
-    label: !status ? 'Unavailable' : installed ? 'Not signed in' : 'Missing',
+    label: !status ? 'Unavailable' : pending ? 'Approval needed' : installed ? 'Not signed in' : 'Missing',
     magicDnsReady: false,
     mock,
     privateLinksReady,
     serveReady: false,
-    summary: !status ? 'Tailscale status is unavailable. Check again to retry.' : 'Your apps still work on your home network. Sign in to use private links from trusted devices.',
-    title: !status ? 'Tailscale status unavailable' : installed ? 'Tailscale not signed in' : 'Tailscale missing',
+    summary: pending ? 'Approve this server in your Tailscale account, then check again.' : !status ? 'Tailscale status is unavailable. Check again to retry.' : 'Your apps still work on your home network. Sign in to use private links from trusted devices.',
+    title: !status ? 'Tailscale status unavailable' : pending ? 'Approve this server in Tailscale' : installed ? 'Tailscale not signed in' : 'Tailscale missing',
     tone: reconciliation?.apps?.length === 0 ? 'neutral' : installed ? 'amber' : 'red',
   };
 }
@@ -91,7 +92,7 @@ export function tailscaleControlActions(status: TailscaleStatus | null | undefin
   }
 
   return [
-    { id: 'signin', label: 'Connect this host', href: '/access?tab=advanced', external: false, enabled: true },
+    { id: 'signin', label: status.state === 'needs_approval' ? 'Review approval' : 'Enable private access', href: '/access?tab=advanced', external: false, enabled: true },
     { id: 'refresh', label: 'Check again', enabled: true },
   ];
 }
