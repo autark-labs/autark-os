@@ -38,7 +38,7 @@ test('applications page splits settings and links management tabs into focused c
   assert.match(settings, /title="Backups"/);
   assert.doesNotMatch(settings, /onAutoRepairChange\(item\.id, checked\)/);
   assert.doesNotMatch(settings, /onPrivateAccessChange\(item\.id, checked\)/);
-  assert.match(links, /primaryUrl/);
+  assert.match(links, /value=\{item\.href\} launch/);
   assert.match(links, /privateUrl/);
   assert.match(links, /backendTargetUrl/);
   assert.match(guide, /usageGuide/);

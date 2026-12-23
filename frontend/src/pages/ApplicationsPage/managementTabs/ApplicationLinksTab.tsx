@@ -14,7 +14,7 @@ export function ApplicationLinksTab({ item }: { item: ApplicationSurfaceItem }) 
   return (
     <div className="grid gap-4">
       <section className="grid gap-2 rounded-xl border border-sky-400/20 bg-slate-800 p-3">
-        <LiveLinkRow icon={ExternalLink} label="Preferred" value={item.links.primaryUrl} />
+        <LiveLinkRow icon={ExternalLink} label="Preferred" value={item.href} launch />
         <details className="space-y-3">
           <summary className="cursor-pointer text-sm text-muted-foreground">Other addresses</summary>
           <LiveLinkRow icon={KeyRound} label="Private" value={item.links.privateUrl} />
@@ -44,8 +44,8 @@ function accessRouteForApplicationItem(item: ApplicationSurfaceItem) {
   return itemId ? accessDeepLinkForManagedApp(itemId) : '/access';
 }
 
-function LiveLinkRow({ icon: Icon, label, value }: { icon: typeof ExternalLink; label: string; value?: string }) {
-  const canOpen = Boolean(value && /^https?:\/\//i.test(value));
+function LiveLinkRow({ icon: Icon, label, value, launch = false }: { launch?: boolean; icon: typeof ExternalLink; label: string; value?: string }) {
+  const canOpen = launch && Boolean(value && /^https?:\/\//i.test(value));
 
   return (
     <CopyField
@@ -58,7 +58,7 @@ function LiveLinkRow({ icon: Icon, label, value }: { icon: typeof ExternalLink; 
         </Button>
       ) : undefined}
       icon={Icon}
-      model={{ emptyLabel: 'Not configured', label: `${label} link`, value }}
+      model={{ emptyLabel: launch ? 'Open unavailable' : 'Not configured', label: `${label} link`, value }}
     />
   );
 }

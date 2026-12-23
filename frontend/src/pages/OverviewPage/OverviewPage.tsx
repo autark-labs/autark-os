@@ -1,3 +1,4 @@
+import { isManagedApplication } from '@/repositories/applicationStateRepository.logic';
 import { usePreloadAppPages } from '@/routePreload';
 import { useMemo } from 'react';
 import { apiErrorMessage } from '@/api/httpClient';
@@ -17,7 +18,7 @@ function OverviewPage() {
   const summary = summaryQuery.data ?? null;
   const summaryError = summaryQuery.error ? apiErrorMessage(summaryQuery.error, 'Home status could not be loaded.') : null;
 
-  const apps = useMemo(() => appState.applications.filter((application) => application.relationship === 'managed'), [appState.applications]);
+  const apps = useMemo(() => appState.applications.filter(isManagedApplication), [appState.applications]);
   const deviceName = summary?.deviceName || 'Autark-OS';
   const summaryAvailability = homeSummaryAvailability(summary, summaryError);
   const systemMetrics = homeSystemMetrics(summary, summaryAvailability);

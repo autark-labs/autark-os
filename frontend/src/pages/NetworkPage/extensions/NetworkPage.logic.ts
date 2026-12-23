@@ -1,3 +1,5 @@
+import { applicationOpenUrl, isManagedApplication } from '@/repositories/applicationStateRepository.logic';
+import type { ApplicationView } from '@/types/applicationState';
 import { MonitorSmartphone, ShieldCheck } from 'lucide-react';
 import { catalogAppImageUrl, preferredAppImageUrl } from '@/lib/appImage';
 import type { AppRuntimeView } from '@/types/app';
@@ -44,16 +46,17 @@ export function buildNetworkIssues(diagnostics: NetworkDiagnosticsReport | null,
 }
 
 export function buildReachabilityServices({
-  apps,
+  applications,
   reconciliation,
   tailscale,
 }: {
-  apps: AppRuntimeView[];
+  applications: ApplicationView[];
   reconciliation: PrivateAccessReconciliationReport | null;
   tailscale: TailscaleStatus | null;
 }): ReachabilityService[] {
   const reconciliationByAppId = new Map((reconciliation?.apps || []).map((item) => [item.appId, item]));
-  const managed = apps.map((app) => {
+  const managed = applications.filter(isManagedApplication).map((application) => {
+    const app = application.runtime;
     const reconciliationItem = reconciliationByAppId.get(app.appId) || null;
     const privateUrl = privateAccessUrlForApp(app, reconciliationItem);
     const localUrl = app.observedAccess?.localUrl || app.accessRoute?.localUrl || app.accessUrl || app.settings?.accessUrl || null;
@@ -69,7 +72,7 @@ export function buildReachabilityServices({
       issue,
       label: app.appName,
       localUrl,
-      openUrl: privateUrl || localUrl,
+      openUrl: applicationOpenUrl(application) ?? null,
       privateUrl,
       status,
       statusLabel: issue ? 'Needs attention' : reachabilityStatusLabel(zone),

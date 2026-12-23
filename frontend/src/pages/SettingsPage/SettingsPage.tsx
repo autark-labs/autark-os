@@ -1,3 +1,4 @@
+import { isManagedApplication } from '@/repositories/applicationStateRepository.logic';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   AppWindow,
@@ -148,7 +149,7 @@ function SettingsPage({
       {sectionsForGroup(activeGroupId).map((sectionId) => (
         <SettingsPanelBySection
           advancedChecks={advancedChecks}
-          apps={appState.freshness.hasUsableData ? appState.applications.flatMap((application) => application.relationship === 'managed' && application.runtime ? [application.runtime] : []) : null}
+          apps={appState.freshness.hasUsableData ? appState.applications.filter(isManagedApplication).map(application => application.runtime) : null}
           copied={copied}
           doctor={doctor}
           draft={draft}

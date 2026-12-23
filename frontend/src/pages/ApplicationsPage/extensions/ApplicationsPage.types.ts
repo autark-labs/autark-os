@@ -108,7 +108,6 @@ export type ApplicationSettingsView = {
 export type ApplicationLinksView = {
   backendTargetUrl?: string;
   localUrl?: string;
-  primaryUrl?: string;
   privateUrl?: string;
 };
 

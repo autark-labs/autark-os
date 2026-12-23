@@ -1,4 +1,5 @@
 import { expect, test } from 'playwright/test';
+import type { ApplicationState } from '../src/types/applicationState';
 import { expectNoHorizontalOverflow, installMockApi } from './support/mockApi';
 
 const appStateConsumerRoutes = [
@@ -160,4 +161,45 @@ test('Access keeps network troubleshooting usable without app inventory', async 
   await expect(page.getByText('Tailscale setup', { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Matrix', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Current app information is unavailable');
+});
+
+test('one inventory keeps foreign evidence separate from managed controls, protection and telemetry', async ({ page }) => {
+  test.setTimeout(60_000);
+  await installMockApi(page, 'idle');
+  await page.goto('/home');
+  const snapshot: ApplicationState = await page.evaluate(async () => (await fetch('/api/application-state')).json());
+  const managed = snapshot.applications.find(app => app.relationship === 'managed')!;
+  const found = snapshot.applications.find(app => app.relationship === 'recovery_required')!;
+  managed.runtime!.backupProtection = 'protected_by_restore_point';
+  await page.route('**/api/application-state*', route => route.fulfill({ json: snapshot }));
+
+  await page.goto('/home');
+  const launcher = page.getByRole('region', { name: 'Your Apps' });
+  await expect(launcher).toContainText(managed.name);
+  await expect(launcher).not.toContainText(found.name);
+  await page.goto('/apps');
+  await expect(page.getByText(managed.name, { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: found.name + ' actions' })).toHaveCount(0);
+  await page.goto('/discover?detail=immich');
+  await expect(page.getByRole('link', { name: 'Recover app', exact: true }).first()).toHaveAttribute('href', found.primaryAction.href!);
+  await page.goto('/access');
+  await expect(page.getByRole('button', { name: /^Review Vaultwarden/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Review Immich/ })).toHaveCount(0);
+
+  await page.goto('/settings');
+  const dialog = page.getByRole('dialog', { name: 'Autark-OS settings' });
+  await dialog.getByRole('button', { name: /Backups.*Backup schedule/i }).click();
+  await expect(dialog.getByText('1/1', { exact: true })).toBeVisible();
+  await page.goto('/backups');
+  await expect(page.getByText('1/1', { exact: true }).first()).toBeVisible();
+  await page.goto('/storage?tab=apps&app=vaultwarden');
+  await expect(page.getByText('Verified restore point', { exact: true })).toBeVisible();
+  await page.goto('/activity');
+  await page.getByRole('tab', { name: 'System metrics' }).click();
+  await expect(page.getByText('Latest confirmed samples')).toBeVisible();
+  await page.goto('/diagnostics');
+  await page.getByRole('button', { name: 'System details' }).click();
+  await page.getByRole('button', { name: 'App ownership details' }).click();
+  await expect(page.getByText(found.relationshipDescription, { exact: true })).toBeVisible();
+  await expect(page.getByText(managed.relationshipDescription, { exact: true })).toHaveCount(0);
 });

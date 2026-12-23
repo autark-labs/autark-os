@@ -1,3 +1,4 @@
+import { isManagedApplication } from '@/repositories/applicationStateRepository.logic';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { diagnosticsOptions, useSystemDoctorQuery } from '@/repositories/systemRepository';
@@ -104,9 +105,7 @@ function SupportPage() {
   }
 
   const evidencedApplications = useMemo(() => appState.applications.filter((application) => Boolean(application.evidence)), [appState.applications]);
-  const managedApps = useMemo(() => appState.applications.flatMap((application) => (
-    application.relationship === 'managed' && application.runtime ? [application.runtime] : []
-  )), [appState.applications]);
+  const managedApps = useMemo(() => appState.applications.filter(isManagedApplication).map(application => application.runtime), [appState.applications]);
   const findings = summary?.findings || [];
   const redactionRules = bundle?.redactionRules || summary?.redactionRules || [];
   const healthChecks = notebookHealthChecks(doctorQuery.data ?? null, setup);

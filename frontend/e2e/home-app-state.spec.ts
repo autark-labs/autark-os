@@ -108,7 +108,7 @@ test('Home and My Apps keep the same managed app visible across runtime states',
   await expect(page.getByRole('region', { name: 'Your Apps' }).getByText(application.name, { exact: true })).toBeVisible();
 });
 
-test('canonical Open agrees across Home, app grid/list/management/guide, and Discover', async ({ page }) => {
+test('canonical Open agrees across Home, app grid/list/management/guide/links, Access and Discover', async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: 1440, height: 960 });
   await installMockApi(page, 'idle');
@@ -130,7 +130,8 @@ test('canonical Open agrees across Home, app grid/list/management/guide, and Dis
     const assertOpen = async (surface: Locator) => {
       const links = surface.getByRole('link', { name: /^Open(?: app| Vaultwarden| password manager)?$/ });
       if (condition === 'ready') {
-        await expect(links.first()).toHaveAttribute('href', open.href);
+        await expect(links.first()).toBeVisible();
+        for (const link of await links.all()) await expect(link).toHaveAttribute('href', open.href);
       } else {
         await expect(links).toHaveCount(0);
       }
@@ -148,6 +149,12 @@ test('canonical Open agrees across Home, app grid/list/management/guide, and Dis
     await assertOpen(page.getByRole('dialog'));
     await page.getByRole('tab', { name: 'Guide', exact: true }).click();
     await assertOpen(page.getByRole('dialog'));
+    await page.getByRole('tab', { name: 'Links', exact: true }).click();
+    await page.getByText('Other addresses', { exact: true }).click();
+    await assertOpen(page.getByRole('dialog'));
+    await page.goto('/access');
+    await expect(page.getByRole('button', { name: /^Review Vaultwarden\./ })).toBeVisible();
+    await assertOpen(page.getByRole('main').last());
     await page.goto('/discover');
     await page.getByRole('combobox', { name: 'Catalog', exact: true }).click();
     await page.getByRole('option', { name: 'All apps', exact: true }).click();

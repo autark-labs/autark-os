@@ -74,9 +74,6 @@ function NetworkPage() {
   const appliedDeepLinkKeyRef = useRef('');
   const deepLinkTarget = useMemo(() => parseAccessDeepLink(location.search), [location.search]);
 
-  const apps = useMemo(() => appState.applications.flatMap((application) => (
-    application.relationship === 'managed' && application.runtime ? [application.runtime] : []
-  )), [appState.applications]);
   const pageRefreshing = network.isFetching || appState.isFetching;
   const pageError = (network.error ? apiErrorMessage(network.error, 'Unable to load network status.') : null);
 
@@ -96,10 +93,10 @@ function NetworkPage() {
   const devices = useMemo(() => buildDeviceViews(network.tailscale, network.tailnetDevices), [network.tailnetDevices, network.tailscale]);
   const issues = useMemo(() => buildNetworkIssues(network.diagnostics, network.reconciliation), [network.diagnostics, network.reconciliation]);
   const reachabilityServices = useMemo(() => buildReachabilityServices({
-    apps,
+    applications: appState.applications,
     reconciliation: network.reconciliation,
     tailscale: network.tailscale,
-  }).map(service => ({ ...service, reviewHref: reviewRoutes.get(service.id) })), [apps, network.reconciliation, network.tailscale, reviewRoutes]);
+  }).map(service => ({ ...service, reviewHref: reviewRoutes.get(service.id) })), [appState.applications, network.reconciliation, network.tailscale, reviewRoutes]);
   const filteredReachabilityServices = useMemo(
     () => filterReachabilityServices(reachabilityServices, query, typeFilters),
     [reachabilityServices, query, typeFilters],

@@ -1,6 +1,6 @@
 import type { AppHealthSnapshot, AppRuntimeView, AppTelemetry } from '@/types/app';
 import type { ApplicationView } from '@/types/applicationState';
-import { applicationOpenUrl } from '@/repositories/applicationStateRepository.logic';
+import { applicationOpenUrl, isManagedApplication } from '@/repositories/applicationStateRepository.logic';
 import { catalogAppImageUrl, preferredAppImageUrl } from '@/lib/appImage';
 import type {
   AppOperationState,
@@ -14,9 +14,8 @@ export function buildApplicationSurfaceItems({
   applications,
 }: ApplicationSurfaceInput): ApplicationSurfaceItem[] {
   return applications
-    .filter((application): application is ApplicationView & { runtime: AppRuntimeView } => application.relationship === 'managed' && Boolean(application.runtime))
+    .filter(isManagedApplication)
     .map(managedAppSurfaceItem)
-    .slice()
     .sort(compareSurfaceItems);
 }
 
@@ -153,7 +152,7 @@ function backupLabel(application: ApplicationView): ApplicationSurfaceItem['back
   return 'Needs backup';
 }
 
-function primaryOpenUrl(app: AppRuntimeView): string | undefined {
+function settingsFallbackUrl(app: AppRuntimeView): string | undefined {
   const routePrivateUrl = app.accessRoute?.privateLinkStatus === 'verified'
     ? app.accessRoute.privateUrl || app.accessRoute.primaryOpenUrl
     : undefined;
@@ -173,7 +172,6 @@ function appLinks(app: AppRuntimeView): ApplicationSurfaceItem['links'] {
   return {
     backendTargetUrl: app.accessRoute?.backendTargetUrl || undefined,
     localUrl: app.accessRoute?.localUrl || app.observedAccess?.localUrl || app.accessUrl || app.settings?.accessUrl || undefined,
-    primaryUrl: primaryOpenUrl(app),
     privateUrl: app.accessRoute?.privateLinkStatus === 'verified'
       ? app.accessRoute.privateUrl || undefined
       : app.observedAccess?.privateLinkStatus === 'verified' ? app.observedAccess.privateUrl || undefined : undefined,
@@ -189,8 +187,8 @@ function appSettings(app: AppRuntimeView): ApplicationSurfaceItem['settings'] {
     containerDetail: app.healthSnapshot?.detail || app.healthSnapshot?.message || 'No container detail reported.',
     containerStatus: app.healthSnapshot?.dockerStatus || app.state,
     desiredAccessMode: app.settings?.desiredAccessMode || app.desiredAccess?.mode || 'local',
-    expectedLocalPort: app.settings?.expectedLocalPort ?? app.desiredAccess?.expectedLocalPort ?? app.observedAccess?.localPort ?? portFromUrl(primaryOpenUrl(app)),
-    expectedProtocol: app.settings?.expectedProtocol ?? app.desiredAccess?.expectedProtocol ?? app.observedAccess?.protocol ?? protocolFromUrl(primaryOpenUrl(app)),
+    expectedLocalPort: app.settings?.expectedLocalPort ?? app.desiredAccess?.expectedLocalPort ?? app.observedAccess?.localPort ?? portFromUrl(settingsFallbackUrl(app)),
+    expectedProtocol: app.settings?.expectedProtocol ?? app.desiredAccess?.expectedProtocol ?? app.observedAccess?.protocol ?? protocolFromUrl(settingsFallbackUrl(app)),
     privateAccessRequired: Boolean(app.desiredAccess?.privateAccessRequired || app.settings?.privateAccessRequirement === 'required'),
     privateAccessUrl: appLinks(app).privateUrl,
     privateLinkStatus: app.accessRoute?.privateLinkStatus || app.observedAccess?.privateLinkStatus || 'not_enabled',

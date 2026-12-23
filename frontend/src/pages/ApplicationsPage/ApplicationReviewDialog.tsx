@@ -15,7 +15,6 @@ import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { AppRecoveryAPIClient } from '@/api/AppRecoveryAPIClient';
 import { apiErrorMessage } from '@/api/httpClient';
-import { AppBrowserLink } from '@/components/autark-os/AppBrowserLink';
 import { StatusBadge } from '@/components/autark-os/StatusBadge';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -365,16 +364,11 @@ function RecoveryVerified({ application, onFinish }: { application: ApplicationV
         <span className="grid size-12 place-items-center rounded-full bg-success/10 text-success">
           <CheckCircle2 className="size-7" />
         </span>
-        <DialogTitle className="text-lg">{application.name} is fully managed</DialogTitle>
-        <DialogDescription>Ownership, health, access, settings, backup, and lifecycle controls are ready.</DialogDescription>
+        <DialogTitle className="text-lg">Recovery completed for {application.name}</DialogTitle>
+        <DialogDescription>Return to My Apps to refresh the app’s status and available controls.</DialogDescription>
       </DialogHeader>
       <DialogFooter>
-        <Button onClick={onFinish} variant="outline">Close</Button>
-        {application.evidence?.url && (
-          <Button asChild>
-            <AppBrowserLink href={application.evidence.url} onClick={onFinish} rel="noreferrer" target="_blank">Open {application.name}</AppBrowserLink>
-          </Button>
-        )}
+        <Button onClick={onFinish}>Return to My Apps</Button>
       </DialogFooter>
     </div>
   );
