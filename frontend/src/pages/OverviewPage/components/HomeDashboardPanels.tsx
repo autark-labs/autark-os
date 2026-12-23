@@ -27,6 +27,9 @@ import { AppCardName } from '@/components/autark-os/AppCardName';
 
 
 export function InstalledAppsLauncher({ apps }: { apps: ApplicationView[] }) {
+  const shortcuts = apps.flatMap(app => app.launchers?.length
+    ? app.launchers.map(launcher => ({ app, key: launcher.id, name: launcher.name }))
+    : [{ app, key: app.appInstanceId || app.id, name: app.name }]);
   return (
     <section className="relative z-10" aria-labelledby="home-apps-heading">
       <div className="mb-3 flex items-end justify-between gap-3 px-1">
@@ -38,7 +41,7 @@ export function InstalledAppsLauncher({ apps }: { apps: ApplicationView[] }) {
       </div>
       {apps.length > 0 ? (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6" role="list">
-          {apps.slice(0, 6).map((app, index) => <InstalledAppCard app={app} index={index} key={app.id} />)}
+          {shortcuts.slice(0, 6).map(({ app, key, name }, index) => <InstalledAppCard app={app} index={index} key={`${app.id}:${key}`} name={name} />)}
         </div>
       ) : (
         <EmptyAppCard />
@@ -47,9 +50,9 @@ export function InstalledAppsLauncher({ apps }: { apps: ApplicationView[] }) {
   );
 }
 
-function InstalledAppCard({ app, index }: { app: ApplicationView; index: number }) {
+function InstalledAppCard({ app, index, name }: { app: ApplicationView; index: number; name: string }) {
   const openUrl = applicationOpenUrl(app);
-  const launchLabel = `${openUrl ? 'Open' : 'Manage'} ${app.name}`;
+  const launchLabel = `${openUrl ? 'Open' : 'Manage'} ${name}`;
   const detailRoute = applicationDeepLinkForManagedApp(app.id, { panel: 'manage' });
   const iconUrl = managedAppIconUrl(app.runtime) || app.image;
   const status = appStatus(app.runtime?.state || 'unknown');
@@ -67,10 +70,10 @@ function InstalledAppCard({ app, index }: { app: ApplicationView; index: number 
           className="h-36 shrink-0 border-b border-sky-200/20"
           iconUrl={iconUrl}
           index={index}
-          name={app.name}
+          name={name}
           overlay={(
             <>
-              <span className={launcherBadgeClass}>Managed app</span>
+              <span className={launcherBadgeClass}>{app.launchers?.length ? 'Shortcut' : 'Managed app'}</span>
               <div className="pointer-events-auto absolute right-1.5 top-1.5 z-20 flex items-center gap-0.5">
                 <AppBrowserLink
                   aria-label={launchLabel}
@@ -81,7 +84,7 @@ function InstalledAppCard({ app, index }: { app: ApplicationView; index: number 
                 >
                   {openUrl ? <ExternalLink aria-hidden="true" className="size-3.5" /> : <Settings aria-hidden="true" className="size-3.5" />}
                 </AppBrowserLink>
-                <Link aria-label={`${app.name} management actions`} className="inline-flex size-5.5 items-center justify-center rounded-md text-slate-300 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200/80" to={detailRoute}>
+                <Link aria-label={`${name} management actions`} className="inline-flex size-5.5 items-center justify-center rounded-md text-slate-300 transition hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200/80" to={detailRoute}>
                   <MoreVertical className="size-3.5" />
                 </Link>
               </div>
@@ -89,8 +92,8 @@ function InstalledAppCard({ app, index }: { app: ApplicationView; index: number 
           )}
         />
         <div className="flex min-h-0 flex-1 flex-col px-3 pb-2 pt-2">
-          <AppCardName className="text-sm font-semibold text-white" name={app.name} />
-          <p className="m-0 truncate text-xs text-slate-200/70">{app.category}</p>
+          <AppCardName className="text-sm font-semibold text-white" name={name} />
+          <p className="m-0 truncate text-xs text-slate-200/70">{app.launchers?.length ? app.name : app.category}</p>
           <div className="mt-auto flex items-center gap-1.5 border-t border-sky-200/10 pt-2 text-[0.7rem] font-medium text-slate-300">
             <span className={cn('size-1.5 rounded-full', status.tone === 'success' ? 'bg-emerald-400' : status.tone === 'warning' ? 'bg-amber-400' : 'bg-slate-500')} />
             <span>{status.label}</span>

@@ -85,6 +85,11 @@ public final class JpaTestRepositories {
         return context(layout).getBean(ProEntitlementRepository.class);
     }
 
+    public static synchronized void close(RuntimeLayout layout) {
+        var context = CONTEXTS.remove(layout.runtimeRoot().toString());
+        if (context != null) context.close();
+    }
+
     private static synchronized ConfigurableApplicationContext context(RuntimeLayout layout) {
         String runtimeRoot = layout.runtimeRoot().toString();
         ConfigurableApplicationContext existing = CONTEXTS.get(runtimeRoot);

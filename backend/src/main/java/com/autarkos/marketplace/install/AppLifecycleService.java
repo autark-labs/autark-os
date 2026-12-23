@@ -900,8 +900,49 @@ public class AppLifecycleService {
                 current.autoRepairEnabled()));
     }
 
+    // Trusted install flows supply stable keys, never a URL or a second runtime.
+    public void attachLauncher(String appId, String instanceId, String launcherId, String name) {
+        recoveryOperations.runExclusive(RecoveryOperationCoordinator.Operation.APP_LIFECYCLE, () -> {
+            var app = requireManagedApp(appId, "add a shortcut to");
+            requireFreshMutationInventory(app);
+            assertNoPendingSettingsRecovery(app);
+            if (launcherId == null || !launcherId.matches("[a-z0-9][a-z0-9._-]{0,79}")
+                    || name == null || name.isBlank() || name.length() > 80) {
+                throw new InstallationException("Choose a valid shortcut name and identifier.");
+            }
+            if (repository.insertLauncher(appId, instanceId, launcherId, name.strip()) == 0) {
+                boolean same = repository.activeLaunchers().stream().anyMatch(row -> appId.equals(row.getAppId())
+                        && row.getAppInstanceId().equals(instanceId) && launcherId.equals(row.getLauncherId())
+                        && row.getName().equals(name.strip()));
+                if (!same) throw new InstallationException("The installation or shortcut changed. Review the app before adding a shortcut.");
+            } else {
+                activitySuccess("launcher_added", "Shortcut added for " + app.appName(), "The shortcut uses the existing installation.", appId);
+            }
+            return null;
+        });
+    }
+
+    public void detachLauncher(String appId, String instanceId, String launcherId) {
+        recoveryOperations.runExclusive(RecoveryOperationCoordinator.Operation.APP_LIFECYCLE, () -> {
+            var app = requireManagedApp(appId, "remove a shortcut from");
+            var owner = repository.ownershipFor(appId).orElseThrow();
+            if (!owner.appInstanceId().equals(instanceId)) throw new InstallationException("The installation changed. Review the app again.");
+            if (repository.deleteLauncher(appId, instanceId, owner.autarkOsInstanceId(), launcherId) > 0) {
+                activitySuccess("launcher_removed", "Shortcut removed for " + app.appName(), "The app and its data were kept.", appId);
+            }
+            return null;
+        });
+    }
+
+    public static final String SHARED_SERVICE_REASON = "Uninstall is unavailable while Home shortcuts depend on this app.";
+
+    private void requireNoLaunchers(String appId) {
+        if (repository.launcherCount(appId) > 0) throw new InstallationException(SHARED_SERVICE_REASON);
+    }
+
     public InstallModels.UninstallPlan uninstallPlan(String appId) {
         InstalledApp app = requireManagedApp(appId, "plan removal for");
+        requireNoLaunchers(appId);
         managedApps.durableStorage(app, true);
         return uninstallService.uninstallPlan(app);
     }
@@ -909,6 +950,7 @@ public class AppLifecycleService {
     public AppActionResult uninstall(String appId) {
         return recoveryOperations.runExclusive(RecoveryOperationCoordinator.Operation.UNINSTALL_CHECKPOINT, () -> {
             InstalledApp app = requireManagedApp(appId, "uninstall");
+            requireNoLaunchers(appId);
             ManagedStorageContractService.Contract storage = managedApps.durableStorage(app, true);
             requireFreshMutationInventory(app);
             assertNoPendingSettingsRecovery(app);

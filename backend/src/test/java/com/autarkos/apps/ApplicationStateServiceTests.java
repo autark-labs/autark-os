@@ -663,7 +663,7 @@ class ApplicationStateServiceTests {
                             ApplicationRelationship.BLOCKED, "unavailable", "", com.autarkos.api.AppOperationView.idle(), List.of(),
                             "Found on server", "Detected host resource", "neutral", "observed",
                             new ApplicationAction("review_existing", "Review existing service", "route", "/apps", null, false, ""),
-                            List.of(), null, evidence(service)));
+                            List.of(), null, evidence(service), List.of()));
                 }
                 return List.copyOf(applications);
             }
@@ -676,7 +676,7 @@ class ApplicationStateServiceTests {
                 id, name, "Apps", "", "", "", ApplicationRelationship.MANAGED, "installable",
                 appInstanceId, operation, List.of(), "Installed", "Managed by Autark-OS", "success", "success",
                 new ApplicationAction("manage", "Manage", "route", "/apps", null, false, ""),
-                testActions(runtime, operation), runtime, evidence);
+                testActions(runtime, operation), runtime, evidence, List.of());
     }
 
     private List<ApplicationAction> testActions(AppRuntimeView runtime, com.autarkos.api.AppOperationView operation) {

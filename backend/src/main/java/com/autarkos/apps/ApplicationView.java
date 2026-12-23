@@ -25,7 +25,10 @@ public record ApplicationView(
         ApplicationAction primaryAction,
         List<ApplicationAction> availableActions,
         AppRuntimeView runtime,
-        ApplicationEvidence evidence) {
+        ApplicationEvidence evidence,
+        List<Launcher> launchers) {
+
+    public record Launcher(String id, String name) { }
 
     public boolean managed() {
         return relationship == ApplicationRelationship.MANAGED;
