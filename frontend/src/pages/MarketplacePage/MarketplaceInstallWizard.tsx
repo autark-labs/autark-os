@@ -36,8 +36,8 @@ const sectionIcons: Record<string, LucideIcon> = { create: PackageOpen, connect:
 
 export function InstallWizard({ app, hasAppSettings, installLocked, installPreview, previewError, onRequestPlan, installStatusMessage, installing, onInstall, onOpenChange: setOpen, onOpenSettings, open, setupAnswers, setupSchema }: InstallWizardProps) {
   const [confirmed, setConfirmed] = useState(false);
-  const planReady = installPreview?.valid === true;
-  const planMessage = previewError ? 'Could not check installation.' : !installPreview ? 'Checking installation…' : installPreview.blockingIssues.map(issue => issue.message).join(' ');
+  const planReady = installPreview?.valid === true && Boolean(installPreview.planId);
+  const planMessage = previewError ? 'Could not check installation.' : !installPreview ? 'Checking installation…' : installPreview.blockingIssues.map(issue => issue.message).join(' ') || 'Review the installation again.';
   const installDisabled = installing || installLocked || !planReady || !confirmed;
   const installDisabledReason = installing
     ? `${app.name} is already installing.`

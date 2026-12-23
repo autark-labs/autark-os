@@ -62,7 +62,8 @@ public class AppRuntimeMetadataWriter {
                 ManagedStorageContractService.readComposeMounts(appRoot.resolve("compose.yaml")));
         try {
             Files.createDirectories(appRoot);
-            objectMapper.writerWithDefaultPrettyPrinter().writeValue(appRoot.resolve(METADATA_FILE).toFile(), StoredMetadata.from(metadata));
+            InstallFile.publish(appRoot.resolve(METADATA_FILE), true,
+                    temp -> objectMapper.writerWithDefaultPrettyPrinter().writeValue(temp.toFile(), StoredMetadata.from(metadata)));
             return metadata;
         } catch (IOException exception) {
             throw new InstallationException("Unable to write Autark-OS runtime metadata for " + manifest.name(), exception);

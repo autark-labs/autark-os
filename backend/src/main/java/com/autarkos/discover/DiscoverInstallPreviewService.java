@@ -39,7 +39,8 @@ public class DiscoverInstallPreviewService {
                 warnings,
                 sections(manifest, answers),
                 technicalPlan,
-                options);
+                options,
+                blockingIssues.isEmpty() ? InstallRevision.issue(manifest, answers, technicalPlan) : null);
     }
 
     public InstallOptionsRequest installOptions(ApplicationManifest manifest, DiscoverSetupModels.DiscoverSetupAnswers answers) {

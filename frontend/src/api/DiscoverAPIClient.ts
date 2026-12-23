@@ -24,7 +24,7 @@ export const DiscoverAPIClient = {
     return response.data;
   },
 
-  async install(appId: string, answers: Record<string, unknown>, options: DiscoverInstallRequestOptions = {}) {
+  async install(appId: string, answers: Record<string, unknown>, options: DiscoverInstallRequestOptions) {
     const response = await httpClient.post<AutarkOsJob>(`/api/discover/apps/${appId}/install`, buildDiscoverInstallRequest(answers, options));
     return response.data;
   },

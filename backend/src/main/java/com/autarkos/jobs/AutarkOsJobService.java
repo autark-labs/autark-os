@@ -77,7 +77,12 @@ public class AutarkOsJobService {
 
     /** Replay a reviewed request without repeating an already accepted destructive operation. */
     public AutarkOsJob startReviewedOnce(String key, String type, String subjectId, List<AutarkOsJobStep> steps, Supplier<AutarkOsJobOutcome> operation) {
-        return startWithId(onceJobId("review:" + key), type, subjectId, steps, key, ignored -> operation.get());
+        return startReviewedWithJob(key, type, subjectId, steps, ignored -> operation.get());
+    }
+
+    public AutarkOsJob startReviewedWithJob(String key, String type, String subjectId, List<AutarkOsJobStep> steps,
+            Function<AutarkOsJob, AutarkOsJobOutcome> operation) {
+        return startWithId(onceJobId("review:" + key), type, subjectId, steps, key, operation);
     }
 
     private AutarkOsJob startWithId(String jobId, String type, String subjectId, List<AutarkOsJobStep> steps, Object parameters, Function<AutarkOsJob, AutarkOsJobOutcome> operation) {
@@ -187,6 +192,17 @@ public class AutarkOsJobService {
 
     public String executingJobId() {
         return executingJob.get();
+    }
+
+    /** Called inside the installation transaction, after the final progress step. */
+    public void completeExecutingInstall(String appId) {
+        String id = executingJobId();
+        if (id == null) return;
+        var job = findById(id).orElseThrow();
+        if (!AutarkOsStates.JobType.INSTALL_APP.equals(job.type()) || !appId.equals(job.subjectId())) {
+            throw new IllegalStateException("The active job does not match this installation.");
+        }
+        succeed(id, "Installation completed.", job.steps());
     }
 
     public List<AutarkOsJob> activeJobs() {

@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import com.autarkos.activity.ActivityLogService;
 import com.autarkos.api.AutarkOsStates;
 import com.autarkos.backups.RecoveryOperationCoordinator;
+import com.autarkos.jobs.AutarkOsJobService;
 import com.autarkos.host.DockerInventoryService;
 import com.autarkos.host.ObservedService;
 import com.autarkos.host.ObservedServiceService;
@@ -29,6 +30,7 @@ import com.autarkos.network.tailscale.TailscaleService;
 @Service
 public class MarketplaceInstallService {
 
+    private final AutarkOsJobService jobs;
     private final InstallPlanService installPlanService;
     private final ProjectSettingsService projectSettings;
     private final RuntimeDirectoryManager directoryManager;
@@ -67,7 +69,8 @@ public class MarketplaceInstallService {
             ManagedAppAttestationService managedApps,
             DockerInventoryService dockerInventory,
             RecoveryOperationCoordinator recoveryOperations,
-            AppAccessChecker accessChecker, ProjectSettingsService projectSettings) {
+            AppAccessChecker accessChecker, ProjectSettingsService projectSettings, AutarkOsJobService jobs) {
+        this.jobs = jobs;
         this.installPlanService = installPlanService;
         this.projectSettings = projectSettings;
         this.directoryManager = directoryManager;
@@ -99,17 +102,25 @@ public class MarketplaceInstallService {
     }
 
     public InstallModels.InstallResult install(ApplicationManifest manifest, InstallOptionsRequest options, Consumer<InstallModels.InstallStep> progressSink) {
-        return recoveryOperations.runExclusive(
-                RecoveryOperationCoordinator.Operation.APP_INSTALL,
-                () -> installUnlocked(manifest, options, progressSink));
+        return installReviewed(manifest, options, progressSink, null);
     }
 
-    private InstallModels.InstallResult installUnlocked(ApplicationManifest manifest, InstallOptionsRequest options, Consumer<InstallModels.InstallStep> progressSink) {
+    public record Review(java.util.function.Supplier<InstallPlan> recheck, Runnable saveSetup) {}
+
+    public InstallModels.InstallResult installReviewed(ApplicationManifest manifest, InstallOptionsRequest options,
+            Consumer<InstallModels.InstallStep> progressSink, Review review) {
+        return recoveryOperations.runExclusive(
+                RecoveryOperationCoordinator.Operation.APP_INSTALL,
+                () -> installUnlocked(manifest, options, progressSink, review));
+    }
+
+    private InstallModels.InstallResult installUnlocked(ApplicationManifest manifest, InstallOptionsRequest options,
+            Consumer<InstallModels.InstallStep> progressSink, Review review) {
         List<InstallModels.InstallStep> steps = new ArrayList<>();
         List<String> logs = new ArrayList<>();
         Consumer<InstallModels.InstallStep> sink = progressSink == null ? ignored -> { } : progressSink;
-        InstallPlan plan = installPlanService.generatePlan(manifest, options);
         RuntimeModels.ResolvedRuntimeConfiguration runtimeConfiguration = customizationResolver.resolve(manifest, options);
+        InstallPlan plan = installPlanService.planForRuntime(manifest, runtimeConfiguration);
         InstalledApp existingApp = installedAppRepository.findAppById(manifest.id()).orElse(null);
         if (existingApp != null && !managedApps.attest(existingApp).managed()) {
             String message = manifest.name() + " has an incomplete managed registration. Review recovery in My Apps before installing or replacing it.";
@@ -117,6 +128,9 @@ public class MarketplaceInstallService {
             return new InstallModels.InstallResult(manifest.id(), manifest.name(), AutarkOsStates.JobStatus.FAILED, message,
                     runtimeConfiguration.accessUrl(), plan, steps, logs, null,
                     setupGuide(manifest, existingApp.accessUrl(), null, GuideModels.PostInstallProvisioningResult.empty()));
+        }
+        if (existingApp != null && review != null) {
+            throw new InstallationException("This app is already installed. Review it in My Apps.");
         }
         if (existingApp != null && (options == null || !options.reinstallRequested())) {
             recordStep(steps, sink, InstallModels.InstallStep.completed("Already installed", manifest.name() + " is already managed by Autark-OS."));
@@ -151,10 +165,14 @@ public class MarketplaceInstallService {
             recordStep(steps, sink, InstallModels.InstallStep.failed("Checking existing services", message));
             return new InstallModels.InstallResult(manifest.id(), manifest.name(), AutarkOsStates.JobStatus.FAILED, message, runtimeConfiguration.accessUrl(), plan, steps, logs, null, setupGuide(manifest, runtimeConfiguration.accessUrl(), null, GuideModels.PostInstallProvisioningResult.empty()));
         }
+        if (review != null && !plan.equals(review.recheck().get())) {
+            throw new InstallationException("The app configuration changed. Review the installation again.");
+        }
+        String priorInstance = review == null ? null : reviewedInstance(manifest, plan);
         Path appRoot = null;
         String composeProject = "";
         try {
-            String appInstanceId = newAppInstanceId();
+            String appInstanceId = priorInstance == null ? newAppInstanceId() : priorInstance;
             composeProject = composeProject(manifest);
             activityInfo("install_started", "Installing " + manifest.name(), "Autark-OS is preparing storage, networking, and containers for " + manifest.name() + ".", manifest.id());
             recordStep(steps, sink, InstallModels.InstallStep.completed("Preparing app", "Validated manifest and generated install plan."));
@@ -208,26 +226,20 @@ public class MarketplaceInstallService {
             GuideModels.PostInstallGuide postInstallGuide = postInstallGuideBuilder.build(manifest, runtimeConfiguration.accessUrl(), verifiedPrivateUrl, provisioningResult);
 
             recordStep(steps, sink, InstallModels.InstallStep.completed(manifest.health().successLabel(), readyDetail(manifest)));
-            installedAppRepository.save(new InstalledApp(
-                    manifest.id(),
-                    manifest.name(),
-                    AutarkOsStates.AppStatus.READY,
-                    appRoot.toString(),
-                    composeProject,
-                    runtimeConfiguration.accessUrl(),
-                    Instant.now()));
-            saveOwnershipMetadata(manifest, appRoot, runtimeMetadata, "ready");
-            ManagedAppAttestationService.Result attestation = managedApps.attest(manifest.id());
-            if (!attestation.managed()) {
-                installedAppRepository.deleteApp(manifest.id());
-                String message = "Autark-OS could not confirm that this app is managed by this installation. " + attestation.message();
-                recordStep(steps, sink, InstallModels.InstallStep.failed("Confirming ownership", message));
-                recordFailedPartialInstall(manifest, runtimeConfiguration, appRoot, composeProject, message, logs);
-                activityWarning("install_failed", "Install ownership check failed for " + manifest.name(), message, manifest.id());
-                return new InstallModels.InstallResult(manifest.id(), manifest.name(), AutarkOsStates.JobStatus.FAILED, message, runtimeConfiguration.accessUrl(), plan, steps, logs, null, setupGuide(manifest, runtimeConfiguration.accessUrl(), verifiedPrivateUrl, provisioningResult));
-            }
-            installedAppRepository.saveSettings(manifest.id(), installSettings(manifest, runtimeConfiguration, privateAccess));
-            installedAppRepository.recordEvent(manifest.id(), "installed", manifest.name() + " installed successfully.");
+            var installed = new InstalledApp(manifest.id(), manifest.name(), AutarkOsStates.AppStatus.READY,
+                    appRoot.toString(), composeProject, runtimeConfiguration.accessUrl(), Instant.now());
+            var ownership = new RuntimeModels.InstalledAppOwnershipMetadata(manifest.id(), runtimeMetadata.appInstanceId(),
+                    runtimeMetadata.catalogAppId(), runtimeMetadata.instanceId(), appRoot.toString(), "ready", "owned",
+                    runtimeMetadata.createdAt(), Instant.now());
+            installedAppRepository.commitInstallation(installed, installSettings(manifest, runtimeConfiguration, privateAccess),
+                    ownership, () -> {
+                        var attestation = managedApps.attest(manifest.id());
+                        if (!attestation.managed()) {
+                            throw new InstallationException("Autark-OS could not confirm that this app is managed by this installation. " + attestation.message());
+                        }
+                        if (review != null) review.saveSetup().run();
+                        jobs.completeExecutingInstall(manifest.id());
+                    });
             clearFailedPartialInstall(manifest.id());
             activitySuccess("install_completed", "Installed " + manifest.name(), manifest.name() + " is installed and managed by Autark-OS.", manifest.id());
 
@@ -320,17 +332,19 @@ public class MarketplaceInstallService {
         return appRuntimeMetadataWriter.write(manifest, appRoot, appInstanceId, composeProject);
     }
 
-    private void saveOwnershipMetadata(ApplicationManifest manifest, Path appRoot, RuntimeModels.AppRuntimeMetadata metadata, String installState) {
-        installedAppRepository.saveOwnershipMetadata(new RuntimeModels.InstalledAppOwnershipMetadata(
-                manifest.id(),
-                metadata.appInstanceId(),
-                metadata.catalogAppId(),
-                metadata.instanceId(),
-                appRoot.toString(),
-                installState,
-                "owned",
-                metadata.createdAt(),
-                Instant.now()));
+    private String reviewedInstance(ApplicationManifest manifest, InstallPlan plan) {
+        Path root = Path.of(plan.technical().runtimeRoot());
+        Path marker = root.resolve(AppRuntimeMetadataWriter.METADATA_FILE);
+        if (java.nio.file.Files.notExists(marker, java.nio.file.LinkOption.NOFOLLOW_LINKS)) return null;
+        return new AppRuntimeMetadataReader().read(root)
+                .filter(saved -> !java.nio.file.Files.isSymbolicLink(marker)
+                        && manifest.id().equals(saved.catalogAppId())
+                        && manifest.version().equals(saved.manifestVersion())
+                        && composeProject(manifest).equals(saved.composeProject())
+                        && dockerOwnershipService.currentIdentity().instanceId().equals(saved.instanceId()))
+                .map(RuntimeModels.AppRuntimeMetadata::appInstanceId)
+                .filter(id -> !id.isBlank())
+                .orElseThrow(() -> new InstallationException("The saved installation changed. Review recovery in My Apps."));
     }
 
     private String newAppInstanceId() {

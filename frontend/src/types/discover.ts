@@ -55,6 +55,7 @@ export type DiscoverInstallPreviewSection = {
 };
 
 export type DiscoverInstallPreview = {
+  planId: string | null;
   valid: boolean;
   blockingIssues: DiscoverInstallIssue[];
   warnings: DiscoverInstallIssue[];
@@ -64,6 +65,6 @@ export type DiscoverInstallPreview = {
 };
 
 export type DiscoverInstallRequestOptions = {
-  reinstall?: boolean;
+  planId: string;
   duplicateAcknowledged?: boolean;
 };

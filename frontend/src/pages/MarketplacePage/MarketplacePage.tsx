@@ -214,7 +214,7 @@ function MarketplacePage() {
       return false;
     }
     const app = apps.find((candidate) => candidate.application.id === appId);
-    if (appId !== selectedApp?.id || !installPreview?.valid) {
+    if (appId !== selectedApp?.id || !installPreview?.valid || !installPreview.planId) {
       showActionNotification({ ok: false, severity: 'warning', title: 'Review installation', message: installPreview?.blockingIssues[0]?.message || 'Wait for a successful installation check before confirming.' });
       return false;
     }
@@ -227,6 +227,7 @@ function MarketplacePage() {
         appId,
         answers: setupAnswers,
         options: {
+          planId: installPreview.planId,
           duplicateAcknowledged: installReview?.secondCopy === true,
         },
       });
@@ -235,6 +236,7 @@ function MarketplacePage() {
       return true;
     } catch (error) {
       showActionErrorNotification(error, 'Install could not start');
+      void installPreviewQuery.refetch();
       return false;
     }
   }

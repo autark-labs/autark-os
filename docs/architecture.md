@@ -161,9 +161,20 @@ Only a successful, valid preview for those choices enables confirmation; loading
 failed rechecks (including cached previews), and invalid choices cannot authorize
 an install. The wizard renders the backend's plain-language plan sections, offers
 retry on preview failures, and clears confirmation when the choices or plan change.
-The backend independently revalidates before creating an install job. Discover's
-obsolete URL-only reinstall controls are removed; managed apps still lead to My
-Apps and its canonical recovery actions.
+Discover sends the preview’s `planId` with the confirmed answers. The revision
+covers the manifest, resolved plan, setup answers, storage location and saved
+ownership marker. The host checks it at submission and under the installation
+lock alongside fresh inventory. Managed apps use My Apps for changes.
+
+An identical submission returns its original durable job, even after restart.
+A new review creates a new attempt. The host never automatically replays a
+partially applied install. Check My Apps for recovery before retrying.
+A matching saved runtime can retain its installation ID. A foreign or
+unreadable marker blocks replacement. Generated files are published individually
+using same-directory staging. Registration, ownership, settings, setup answers
+and job completion share one SQLite transaction. Docker and the filesystem
+remain outside that transaction, so interrupted resources are preserved for
+inspection and recovery.
 
 ## Boundaries
 

@@ -1,15 +1,12 @@
-type DiscoverInstallOptions = {
-  duplicateAcknowledged?: boolean;
-  reinstall?: boolean;
-};
+import type { DiscoverInstallRequestOptions } from '@/types/discover';
 
 export function buildDiscoverInstallRequest(
   answers: Record<string, unknown> = {},
-  options: DiscoverInstallOptions = {},
+  options: DiscoverInstallRequestOptions,
 ) {
   return {
     answers,
-    ...(options.reinstall ? { reinstall: true } : {}),
+    planId: options.planId,
     ...(options.duplicateAcknowledged ? { duplicateAcknowledged: true } : {}),
   };
 }

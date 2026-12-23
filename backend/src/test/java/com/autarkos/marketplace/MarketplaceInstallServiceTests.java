@@ -58,6 +58,7 @@ import com.autarkos.testsupport.ManagedAppTestContract;
 class MarketplaceInstallServiceTests {
 
     private final com.autarkos.system.ProjectSettingsService projectSettings = JpaTestRepositories.defaultProjectSettings();
+    private com.autarkos.jobs.AutarkOsJobService jobs = mock(com.autarkos.jobs.AutarkOsJobService.class);
     private boolean appLinkReachable = true;
     private final AppAccessChecker accessChecker = new AppAccessChecker() {
         @Override
@@ -128,7 +129,7 @@ class MarketplaceInstallServiceTests {
                 com.autarkos.testsupport.DockerInventoryTestData.service(com.autarkos.testsupport.DockerInventoryTestData.empty()),
                 new RecoveryOperationCoordinator(),
                 accessChecker,
-                projectSettings);
+                projectSettings, jobs);
     }
 
     @Test
@@ -352,6 +353,11 @@ class MarketplaceInstallServiceTests {
                 .findById("syncthing").orElseThrow();
 
         assertThat(service.install(manifest).status()).isEqualTo("already_installed");
+        var stale = new MarketplaceInstallService.Review(
+                () -> { throw new AssertionError("Do not re-plan a managed installation"); },
+                () -> { throw new AssertionError("Do not overwrite setup"); });
+        assertThatThrownBy(() -> service.installReviewed(manifest, InstallOptionsRequest.defaults(), step -> {}, stale))
+                .hasMessageContaining("already installed");
         assertThat(repository.findAppById("syncthing").orElseThrow().installedAt()).isEqualTo(existing.installedAt());
     }
 
@@ -417,6 +423,69 @@ class MarketplaceInstallServiceTests {
         assertThat(result.status()).isEqualTo("failed");
         assertThat(result.message()).contains("could not start");
         assertThat(repository.findAllApps()).isEmpty();
+    }
+
+    @Test
+    void completedRegistrationAndJobSurviveInterruptionBeforeWorkerReturns() {
+        var layout = runtimeLayout();
+        jobs = new com.autarkos.jobs.AutarkOsJobService(JpaTestRepositories.jobRepository(layout), Runnable::run, false);
+        var manifest = new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator())
+                .findById("vaultwarden").orElseThrow();
+        var repository = JpaTestRepositories.installedAppRepository(layout);
+        var installer = installService(layout, repository, observedRepository(layout), null);
+        var queued = jobs.startReviewedWithJob("once", "install_app", manifest.id(),
+                com.autarkos.marketplace.install.InstallJob.installJobSteps(manifest.name()), active -> {
+                    var result = installer.install(manifest, InstallOptionsRequest.defaults(), step ->
+                            jobs.recordProgress(active.jobId(), List.of(com.autarkos.marketplace.install.InstallJob.installStep(step))));
+                    assertThat(result.status()).isEqualTo("installed");
+                    throw new AssertionError("simulated process exit");
+                });
+        assertThatThrownBy(jobs::runQueuedJobsNow).hasMessage("simulated process exit");
+        JpaTestRepositories.close(layout);
+        var restarted = new com.autarkos.jobs.AutarkOsJobService(JpaTestRepositories.jobRepository(layout), Runnable::run, false);
+        restarted.reconcileInterruptedJobs();
+        assertThat(restarted.findById(queued.jobId()).orElseThrow().status()).isEqualTo("succeeded");
+        assertThat(JpaTestRepositories.installedAppRepository(layout).findAppById(manifest.id())).isPresent();
+    }
+
+    @Test
+    void interruptedRegistrationRollsBackSetupAndResumesOnlyTheSameOwnedRuntime() throws Exception {
+        var layout = runtimeLayout();
+        var manifest = new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator())
+                .findById("vaultwarden").orElseThrow();
+        var repository = JpaTestRepositories.installedAppRepository(layout);
+        var observed = observedRepository(layout);
+        var options = InstallOptionsRequest.defaults();
+        var plans = new InstallPlanService(layout, new InstallCustomizationResolver(new FixedPortAllocator(), projectSettings));
+        var setup = JpaTestRepositories.discoverSetupRepository(layout);
+        var data = Files.createDirectories(layout.appRoot(manifest.id()).resolve("data")).resolve("original.txt");
+        Files.writeString(data, "family");
+        var failed = installService(layout, repository, observed, null).installReviewed(manifest, options, step -> {},
+                new MarketplaceInstallService.Review(() -> plans.generatePlan(manifest, options), () -> {
+                    setup.save(manifest.id(), manifest.id(), new com.autarkos.discover.DiscoverSetupModels.DiscoverSetupAnswers(
+                            java.util.Map.of("displayName", "Family")));
+                    throw new com.autarkos.marketplace.install.InstallationException("Database full");
+                }));
+        assertThat(failed.status()).isEqualTo("failed");
+        assertThat(failed.message()).contains("Database full");
+        assertThat(repository.findAppById(manifest.id())).isEmpty();
+        assertThat(repository.settingsFor(manifest.id())).isEmpty();
+        assertThat(setup.recordByAppId(manifest.id())).isEmpty();
+        var root = layout.appRoot(manifest.id());
+        var saved = new com.autarkos.marketplace.install.AppRuntimeMetadataReader().read(root).orElseThrow();
+        var retry = new MarketplaceInstallService.Review(() -> plans.generatePlan(manifest, options), () -> {});
+        var installer = installService(layout, repository, observed, null);
+        var marker = root.resolve(AppRuntimeMetadataWriter.METADATA_FILE);
+        String original = Files.readString(marker);
+        Files.writeString(marker, original.replace(saved.instanceId(), "other-instance"));
+        assertThatThrownBy(() -> installer.installReviewed(manifest, options, step -> {}, retry))
+                .hasMessageContaining("Review recovery");
+        assertThat(Files.readString(marker)).contains("other-instance");
+        Files.writeString(marker, original);
+        var result = installer.installReviewed(manifest, options, step -> {}, retry);
+        assertThat(result.status()).isEqualTo("installed");
+        assertThat(repository.ownershipFor(manifest.id()).orElseThrow().appInstanceId()).isEqualTo(saved.appInstanceId());
+        assertThat(Files.readString(data)).isEqualTo("family");
     }
 
     @Test
@@ -791,7 +860,7 @@ class MarketplaceInstallServiceTests {
                 com.autarkos.testsupport.DockerInventoryTestData.service(() -> observedInventory(observedRepository)),
                 new RecoveryOperationCoordinator(),
                 accessChecker,
-                projectSettings);
+                projectSettings, jobs);
     }
 
     private com.autarkos.host.DockerInventorySnapshot observedInventory(ObservedServiceRepository repository) {

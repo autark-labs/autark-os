@@ -14,7 +14,7 @@ import { useSystemDoctorQuery } from './systemRepository';
 export type DiscoverInstallMutationInput = {
   answers: Record<string, unknown>;
   appId: string;
-  options?: DiscoverInstallRequestOptions;
+  options: DiscoverInstallRequestOptions;
 };
 
 export const discoverQueryKeys = {
@@ -79,7 +79,7 @@ export function useDiscoverInstallPreviewQuery(appId: string | null, answers: Re
 export function useDiscoverInstallMutation() {
   const queryClient = useQueryClient();
   return useMutation<AutarkOsJob, unknown, DiscoverInstallMutationInput>({
-    mutationFn: ({ appId, answers, options = {} }) => DiscoverAPIClient.install(appId, answers, options),
+    mutationFn: ({ appId, answers, options }) => DiscoverAPIClient.install(appId, answers, options),
     onSuccess: (job) => {
       syncCanonicalAppMutationResult(queryClient, job);
       void invalidateDiscoverQueries(queryClient);
