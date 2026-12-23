@@ -11,7 +11,7 @@ SCOPE = "beta-scope.json"
 # Ordinary catalog manifests, icons and prose about third-party apps are public.
 PRIVATE_PATH = re.compile(
     r"(?:^|/)(?:household(?:[./_-]|$)|nextcloud/guided\.ya?ml$|"
-    r"(?:design|wireframes)/option-c/|core-integration\.patch$|build-private-pi\.sh$|pi-profile/|"
+    r"design/option-c/|wireframes/|^frontend/development/|core-integration\.patch$|build-private-pi\.sh$|pi-profile/|"
     r"activation-code\.txt$|privateScopeTests\.|autark-pro-agent/)", re.I)
 PRIVATE_CONTENT = re.compile(
     rb"wireframes[/]option-c/|nextcloud(?:install|invitation|owner|profile)|household(?:setup|view|plan|store)|"
@@ -27,6 +27,8 @@ def check(origin, name, data):
             name.lower().endswith((".jar", ".zip", ".tar", ".tar.gz", ".tgz", ".tar.zst"))
             or data.startswith(b"PK\x03\x04")):
         raise SystemExit(f"Unexpected archive in {origin} at {name!r}")
+    if name.lower().endswith(".html") and b"wireframes/" in data.lower():
+        raise SystemExit(f"Local wireframe launcher in {origin} at {name!r}")
     if PRIVATE_PATH.search(name) or PRIVATE_CONTENT.search(os.fsencode(name)) or PRIVATE_CONTENT.search(data):
         raise SystemExit(f"Private feature material in {origin} at {name!r}")
     if name in ("BOOT-INF/classes/" + SCOPE, "backend/src/main/resources/" + SCOPE):

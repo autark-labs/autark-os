@@ -151,7 +151,7 @@ Use the local wireframe workflow whenever a visual change has meaningful layout,
 
 Required behavior:
 
-- Create or extend an isolated locally hosted wireframe in `frontend/src/wireframes/` with its companion HTML entry point in `frontend/`.
+- Keep each local prototype entirely in the Git-ignored `frontend/wireframes/<story>/` folder, including `index.html`, source, styles and assets. Open it at `/wireframes/<story>/` on the development server. Never stage wireframes or import them into production code.
 - Use the wireframe to present concrete options before production implementation when the design direction is not already explicit.
 - Keep wireframes out of production routes and application state; they are decision tools, not temporary application code.
 - After the user chooses an option, implement that option faithfully in a lean slice instead of continuing to explore alternatives in production code.
