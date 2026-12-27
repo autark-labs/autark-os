@@ -175,6 +175,10 @@ class UpdateInventoryServiceTests {
         UpdateInventoryService service = service();
         var before = service.capture();
 
+        var root = runtimeLayout.appRoot("vaultwarden");
+        var payload = Files.writeString(root.resolve("payload"), "unchanged");
+        var manifest = Files.readAllBytes(root.resolve("manifest.yaml"));
+        var compose = Files.readAllBytes(root.resolve("compose.yaml"));
         Files.writeString(runtimeLayout.appRoot("vaultwarden").resolve("manifest.yaml"), "id: vaultwarden\n# changed\n");
         Files.writeString(runtimeLayout.appRoot("vaultwarden").resolve("compose.yaml"), "services:\n  changed: {}\n");
         var verification = service.verify(before);
@@ -182,6 +186,11 @@ class UpdateInventoryServiceTests {
         assertThat(verification.safe()).isFalse();
         assertThat(verification.violations()).extracting(UpdateInventoryModels.Violation::code)
                 .containsExactly("saved_manifest_changed", "compose_configuration_changed");
+        Files.write(root.resolve("manifest.yaml"), manifest);
+        assertThat(service.verify(before).safe()).isFalse();
+        Files.write(root.resolve("compose.yaml"), compose);
+        assertThat(service.verify(before).safe()).isTrue();
+        assertThat(payload).hasContent("unchanged");
     }
 
     @Test

@@ -154,6 +154,22 @@ class BackupDestinationServiceTests {
                 .hasMessageContaining("absolute path");
     }
 
+    @Test
+    void lowSpaceBlocksNewWritesUntilTheReserveIsAvailable() throws Exception {
+        var properties = new AutarkOsRuntimeProperties();
+        properties.setRuntimeRoot(tempDir.toString());
+        var layout = new RuntimeLayout(properties);
+        var settings = mock(ProjectSettingsRepository.class);
+        var inspector = mock(BackupDestinationService.DestinationInspector.class);
+        long reserve = 512L * 1024 * 1024;
+        when(inspector.inspect(org.mockito.ArgumentMatchers.any())).thenReturn(
+                new BackupDestinationService.Inspection("/", "disk", "ext4", true, reserve - 1),
+                new BackupDestinationService.Inspection("/", "disk", "ext4", true, reserve));
+        var service = new BackupDestinationService(layout, settings, inspector);
+        assertThatThrownBy(service::activeRoot).hasMessageContaining("512 MB");
+        assertThat(service.activeRoot().startsWith(tempDir)).isTrue();
+    }
+
     private BackupDestinationService service(Map<String, String> settings, Path externalRoot) {
         ProjectSettingsRepository repository = mock(ProjectSettingsRepository.class);
         when(repository.readAll()).thenAnswer(invocation -> new HashMap<>(settings));

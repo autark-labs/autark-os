@@ -487,6 +487,24 @@ class AppLifecycleServiceTests {
     }
 
     @Test
+    void failedRestartLeavesDataAndOwnershipForExplicitRetry() throws Exception {
+        var root = runtimeLayout.appRoot("vaultwarden");
+        var data = Files.writeString(root.resolve("sample"), "unchanged");
+        var owner = repository.ownershipFor("vaultwarden");
+        composeExecutor.failRestart = true;
+        assertThatThrownBy(() -> service.restart("vaultwarden")).hasMessageContaining("Could not restart");
+        assertThat(repository.eventsFor("vaultwarden", 5)).extracting(event -> event.type())
+                .contains("restart_failed").doesNotContain("restart");
+        assertThat(composeExecutor.containers.getFirst().state()).isEqualTo("running");
+        assertThat(data).hasContent("unchanged");
+        assertThat(repository.ownershipFor("vaultwarden")).isEqualTo(owner);
+        composeExecutor.failRestart = false;
+        assertThat(service.restart("vaultwarden").app().state()).isEqualTo(ApplicationRuntimeState.READY);
+        assertThat(repository.ownershipFor("vaultwarden")).isEqualTo(owner);
+        assertThat(data).hasContent("unchanged");
+    }
+
+    @Test
     void restartRecordsLifecycleEvent() {
         AppActionResult result = service.restart("vaultwarden");
 
@@ -1969,6 +1987,7 @@ class AppLifecycleServiceTests {
                 "Up 2 minutes (healthy)",
                 "0.0.0.0:8090->80/tcp"));
         boolean restartCalled;
+        boolean failRestart;
         boolean upCalled;
         int upCalls;
         java.util.function.BiFunction<Path, Integer, RuntimeModels.DockerComposeResult> upBehavior;
@@ -2023,6 +2042,7 @@ class AppLifecycleServiceTests {
         @Override
         public RuntimeModels.DockerComposeResult restart(Path composeFile, String projectName) {
             restartCalled = true;
+            if (failRestart) return new RuntimeModels.DockerComposeResult(1, List.of("restart unavailable"));
             if (transitionToStarting) {
                 containers = startingContainer();
             }

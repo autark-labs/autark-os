@@ -124,6 +124,38 @@ class BackupServiceCanonicalAppTests {
         assertThat(service.restorePlan(full.id(), "vaultwarden").executable()).isFalse();
     }
 
+    @Test
+    void missingLibraryAndInsufficientSpaceBlockCheckpointBeforeWritingAnArchive() throws Exception {
+        var layout = runtimeLayout();
+        var installed = JpaTestRepositories.installedAppRepository(layout);
+        var points = JpaTestRepositories.backupRepository(layout);
+        var app = installed("kavita", "Kavita", layout);
+        installed.save(app);
+        saveOwned(installed, app);
+        var owner = installed.ownershipFor(app.appId());
+        var root = layout.appRoot(app.appId());
+        var config = Files.createDirectories(root.resolve("config"));
+        var data = Files.writeString(config.resolve("users"), "reader");
+        var books = root.resolve("books");
+        var paths = java.util.Map.of("config", config, "books", books);
+        var files = new AutarkOsFileOpsService(layout, new LocalAutarkOsFileOperations());
+        var sizes = spy(new RuntimeFileOperations());
+        var archives = new BackupArchiveService(sizes, files, backupDestination(layout, files), points, installed,
+                new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator()),
+                new ActivityLogService(mock(ActivityLogRepository.class)));
+        assertThatThrownBy(() -> archives.createCheckpoint(app, paths, "pre_restore"))
+                .hasMessageContaining("folder is missing: books");
+        assertThat(books).doesNotExist();
+        Files.createDirectory(books);
+        doReturn(Files.getFileStore(books).getTotalSpace()).doCallRealMethod().when(sizes).directorySize(books);
+        assertThatThrownBy(() -> archives.createCheckpoint(app, paths, "pre_restore"))
+                .hasMessageContaining("Not enough free space");
+        assertThat(points.forApp(app.appId(), 10)).isEmpty();
+        assertThat(data).hasContent("reader");
+        assertThat(installed.ownershipFor(app.appId())).isEqualTo(owner);
+        assertThat(archives.createCheckpoint(app, paths, "pre_restore").verificationStatus()).isEqualTo("verified");
+    }
+
     static java.util.stream.Stream<String> candidates() {
         return com.autarkos.system.BetaScope.CURRENT.apps().stream().map(app -> app.id());
     }
