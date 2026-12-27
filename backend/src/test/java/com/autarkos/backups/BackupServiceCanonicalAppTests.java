@@ -220,6 +220,52 @@ class BackupServiceCanonicalAppTests {
         assertThat(installed.ownershipFor("homepage")).isEqualTo(owner);
     }
 
+    @Test
+    void lostHealthHistoryCannotDiscardANewWriteAfterSuccessfulRestore() throws Exception {
+        var layout = runtimeLayout();
+        var installed = JpaTestRepositories.installedAppRepository(layout);
+        var points = JpaTestRepositories.backupRepository(layout);
+        var app = installed("homepage", "Homepage", layout);
+        installed.save(app);
+        saveOwned(installed, app);
+        var owner = installed.ownershipFor("homepage");
+        var data = Files.writeString(Files.createDirectories(layout.appRoot("homepage").resolve("config"))
+                .resolve("bookmarks.yaml"), "archive");
+        var docker = new ObservedWriterDockerComposeExecutor();
+        var jobs = spy(new com.autarkos.jobs.AutarkOsJobService(JpaTestRepositories.jobRepository(layout), Runnable::run, false));
+        var service = backupService(layout, installed, points,
+                new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator()),
+                new AutarkOsFileOpsService(layout, new LocalAutarkOsFileOperations()), docker, "homepage", jobs);
+        var point = service.run("homepage").restorePoint();
+        Files.writeString(data, "before restore");
+        var plan = service.restorePlan(point.id(), "homepage");
+        org.mockito.Mockito.doAnswer(call -> {
+            List<com.autarkos.jobs.AutarkOsJobStep> steps = call.getArgument(1);
+            if (steps.stream().anyMatch(step -> step.id().equals("start_apps:homepage")
+                    && step.status().equals("succeeded"))) {
+                assertThat(docker.running).isTrue();
+                assertThat(data).hasContent("archive");
+                Files.writeString(data, "new bookmark");
+                throw new IllegalStateException("Could not record health");
+            }
+            return call.callRealMethod();
+        }).when(jobs).recordProgress(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyList());
+        var job = jobs.start("backup_restore", point.id() + ":homepage", BackupJobs.steps(), () -> {
+            var result = service.restore(point.id(), "homepage", plan.planId());
+            return BackupJobs.outcome(result.status(), result.message(), jobs);
+        });
+        jobs.runQueuedJobsNow();
+        var failed = jobs.findById(job.jobId()).orElseThrow();
+        assertThat(failed.status()).isEqualTo("failed");
+        assertThat(data).hasContent("new bookmark");
+        assertThat(installed.ownershipFor("homepage")).isEqualTo(owner);
+        assertThat(docker.running).isTrue();
+        assertThat(docker.stopCalls).isEqualTo(2);
+        assertThat(failed.error().message()).contains("data").doesNotContain("rolled back");
+        assertThat(service.run("homepage").restorePoint().verificationStatus()).isEqualTo("verified");
+        assertThat(data).hasContent("new bookmark");
+    }
+
     static java.util.stream.Stream<String> candidates() {
         return com.autarkos.system.BetaScope.CURRENT.apps().stream().map(app -> app.id());
     }

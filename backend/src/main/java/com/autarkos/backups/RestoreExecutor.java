@@ -120,7 +120,6 @@ class RestoreExecutor {
             progress.complete("restore_data:" + app.appId(), "App data restored.");
             progress.start("start_apps:" + app.appId(), "Starting and checking " + app.appName());
             logs.add(startAndCheck(app, logs).message());
-            progress.complete("start_apps:" + app.appId(), "App is running and its health was checked.");
         } catch (RuntimeException | IOException failure) {
             recordRecoveryProgress(failure, () -> progress.fail(userMessage(failure)));
             String message = "Restore failed for " + app.appName() + ": " + userMessage(failure);
@@ -157,8 +156,14 @@ class RestoreExecutor {
             throw new InstallationException(message, failure);
         }
         // Bookkeeping failures must never roll back healthy restored data or discard new writes.
-        progress.start("record_result:" + app.appId(), "Recording restore result for " + app.appName());
-        appLifecycleService.completeCheckpoint(checkpoint, "Restored data is ready and the app is running.");
+        try {
+            appLifecycleService.completeCheckpoint(checkpoint, "Restored data is ready and the app is running.");
+            progress.complete("start_apps:" + app.appId(), "App is running and its health was checked.");
+            progress.start("record_result:" + app.appId(), "Recording restore result for " + app.appName());
+        } catch (RuntimeException recordingFailure) {
+            throw new InstallationException("The restored data is in place, but Autark-OS could not save progress. "
+                    + "Check the app and its files before retrying.", recordingFailure);
+        }
         installedAppRepository.recordEvent(app.appId(), "restore_completed", "Restored data from restore point #" + point.id() + ".");
         progress.complete("record_result:" + app.appId(), "Restore result saved.");
         logs.add("Restored " + app.appName() + ".");
