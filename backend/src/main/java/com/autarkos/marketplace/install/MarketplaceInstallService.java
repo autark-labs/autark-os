@@ -212,6 +212,15 @@ public class MarketplaceInstallService {
             RuntimeModels.AppRuntimeMetadata runtimeMetadata = writeRuntimeMetadata(manifest, appRoot, appInstanceId, composeProject);
             recordStep(steps, sink, InstallModels.InstallStep.completed("Configuring private access", "Prepared the app's local connection and ownership labels."));
 
+            sink.accept(InstallModels.InstallStep.running("Preparing app images"));
+            var images = dockerComposeExecutor.pull(composeFile, composeProject);
+            logs.addAll(images.output());
+            if (!images.successful()) {
+                throw new InstallationException("Could not prepare the app images. Check your connection and available storage, then retry.");
+            }
+            recordStep(steps, sink, InstallModels.InstallStep.completed("Preparing app images", "The required images are available locally."));
+
+            sink.accept(InstallModels.InstallStep.running("Starting services"));
             RuntimeModels.DockerComposeResult composeResult = dockerComposeExecutor.up(composeFile, composeProject);
             logs.addAll(composeResult.output());
             if (!composeResult.successful()) {
@@ -222,6 +231,7 @@ public class MarketplaceInstallService {
                 return new InstallModels.InstallResult(manifest.id(), manifest.name(), AutarkOsStates.JobStatus.FAILED, "Docker Compose failed to start the app.", runtimeConfiguration.accessUrl(), plan, steps, logs, null, setupGuide(manifest, runtimeConfiguration.accessUrl(), null, GuideModels.PostInstallProvisioningResult.empty()));
             }
             recordStep(steps, sink, InstallModels.InstallStep.completed("Starting services", "Docker Compose started the managed services."));
+            sink.accept(InstallModels.InstallStep.running("Checking app health"));
             InstallStartupChecker.StartupCheck startupCheck = startupChecker.waitForStartup(
                     composeFile,
                     composeProject,

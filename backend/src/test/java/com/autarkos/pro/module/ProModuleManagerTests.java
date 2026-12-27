@@ -121,6 +121,31 @@ class ProModuleManagerTests {
     }
 
     @Test
+    void removingAndReinstallingLeavesAnOpenCommunityJobAlone() {
+        var repository = new InMemoryRepository(ProModuleSnapshot.notInstalled(NOW));
+        var runtime = new FakeRuntime(repository, true);
+        Fixture fixture = fixture(repository, runtime, false);
+        fixture.manager.installOrUpdate(authorization());
+        fixture.jobs.runQueuedJobsNow();
+        var digest = repository.load().activeDigest();
+        var backup = fixture.jobs.start("backup", "shared-app", List.of(), () -> {
+            var removal = fixture.manager.remove();
+            fixture.jobs.runQueuedJobsNow();
+            assertThat(fixture.jobs.findById(removal.jobId()).orElseThrow().status()).isEqualTo("succeeded");
+            assertThat(repository.load().state()).isEqualTo(ProModuleState.NOT_INSTALLED);
+            return com.autarkos.jobs.AutarkOsJobOutcome.succeeded("Backup complete", List.of());
+        });
+        fixture.jobs.runQueuedJobsNow();
+        assertThat(fixture.jobs.findById(backup.jobId()).orElseThrow().status()).isEqualTo("succeeded");
+        assertThat(repository.load().activeDigest()).isNull();
+        fixture.manager.installOrUpdate(authorization());
+        fixture.jobs.runQueuedJobsNow();
+        assertThat(repository.load().state()).isEqualTo(ProModuleState.ACTIVE);
+        assertThat(repository.load().activeDigest()).isEqualTo(digest);
+        assertThat(runtime.calls).containsOnlyOnce("remove");
+    }
+
+    @Test
     void persistedCandidateRetainsReleaseCheckTrustedTimeForInstall() {
         Instant staleEntitlementTime = NOW.minus(Duration.ofHours(8));
         InMemoryRepository repository =

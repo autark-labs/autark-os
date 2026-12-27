@@ -21,10 +21,19 @@ export function restorePointDetails(point: RestorePoint, apps: AppBackupStatus[]
   return {
     title: point.scope === 'full' ? 'Full restore point details' : `${point.appName} restore point details`,
     includedApps,
+    folders: point.snapshot
+      ? Object.entries(point.snapshot.includedFolders).map(([id, folders]) =>
+        `${apps.find(app => app.appId === id)?.appName ?? id} — ${folders.join(', ')}`)
+      : ['The original folders and drive were not recorded.'],
+    exclusions: point.snapshot?.exclusions ?? ['Later changes are not included.'],
     verification,
     checksum: point.integrityBaselineSha256 || point.checksumSha256 || 'No immutable checksum recorded',
     location: point.path,
-    warnings: defaultWarnings(point),
+    warnings: [
+      ...apps.filter(app => app.protection?.restorePointId === point.id && app.protection.state === 'backup_unknown')
+        .map(app => `${app.appName} — ${app.message}`),
+      ...defaultWarnings(point),
+    ],
   };
 }
 

@@ -1,8 +1,10 @@
 # Backups and recovery
 
-Use **Backups** before making a major app change. An app is protected only when it has a completed restore point whose archive still matches the checksum recorded when it was created and has passed verification.
+Use **Backups** before making a major app change. **Verified copy** refers to a saved version. Files added or changed later need another backup. Open **Details** to check the saved folders, exclusions and verification time.
 
-Autark-OS does not encrypt backup archives in this release. Store external backup drives somewhere you trust. A future encrypted-backup feature will be documented with its key recovery process before it is presented as available.
+Autark checks the selected drive, archive and manifest before counting a verified copy. A disconnected or different drive, changed file or unknown original scope can prevent confirmation. Older restore points remain in history. Reconnect the original drive or create a new backup to establish coverage. Only verification and restore perform the full integrity check. Dashboard refreshes do not scan your current files or compare every byte.
+
+Dashboard backups are unencrypted. The separate portable copy workflow below does not change the dashboard status or confirm that a drive is stored offsite.
 
 ## Choose where backups are stored
 
@@ -46,3 +48,121 @@ Restore points created by older Autark-OS versions are marked **Legacy · verify
 ## If a backup or restore fails
 
 Open **Diagnostics**, choose **Generate support report**, and keep the redacted report for support. Do not delete the restore point or app data while investigating.
+
+## Portable encrypted copies (operator preview)
+
+The repository helper requires Python 3.11+, `age` and a local Linux filesystem
+with hard links. It runs separately from the dashboard. **Keep the original ZIP
+on trusted storage.** Stage the encrypted copy locally before transferring it. Putting the plaintext ZIP
+beside the encrypted copy defeats the protection.
+
+1. On a trusted recovery computer, run `age-keygen -o recovery.key` once.
+   Use `age-keygen -y recovery.key` to display the public recipient. Copy only
+   that public value to the server. Keep the private key separately from both
+   server and drive, with a second secure offline copy. Losing all copies of
+   the key makes recovery impossible. Anyone with the key can read the backup.
+2. On the server, select a completed, verified restore point by its database ID.
+   Use a new filename on trusted local storage. For example, with point 1
+   and the public recipient in `$RECIPIENT`, run from the checkout
+
+   ```sh
+   python3 scripts/portable-snapshot.py export /var/lib/autark-os/autark-os.db 1 "$RECIPIENT" ./001.tar.age
+   ```
+
+3. Transfer that file using the USB steps below. Before relying on it,
+   test the USB copy on the recovery computer with networking off.
+   Keep the helper and tools available offline. Choose a new directory on
+   trusted storage with enough space for the unencrypted archive. Set
+   `USB_COPY` to the full path of the encrypted file on the reconnected drive.
+
+   ```sh
+   python3 scripts/portable-snapshot.py recover recovery.key "$USB_COPY" ./recovered
+   ```
+
+   Compare the ZIP and manifest against the originals and check a familiar
+   file. The helper waits for full decryption and checks the ZIP checksum
+   before publishing the directory. A wrong key or damaged copy fails.
+   Keep the original until recovery has been tested.
+
+The format is a standard age-encrypted tar containing the original schema 2
+manifest followed by its ZIP. No separate repository or online service is
+required. Export checks the recorded checksum and backup metadata read-only.
+It never converts legacy backups. Each export is a full copy of that point.
+It inherits the original capture boundary, including service shutdown for
+stopped-app backups. It does not read live app directories or capture later
+changes, the host OS, dashboard database, unlisted volumes or a recovery key.
+
+Recovery returns files for review. It does not register a restore point,
+replace live data or prove the sender's identity. Use trusted copies and keep
+the normal ownership, release compatibility and safety checks for app restore.
+Replacement-server setup remains separate.
+
+### Transfer an encrypted copy to USB (operator preview)
+
+Use a dedicated USB disk with a single ext4 filesystem, mounted read-write
+under `/mnt/`, `/media/` or `/run/media/`. Use a root-owned filesystem root
+without group or public write access. Start with an empty drive. The helper
+allows `lost+found` and its own copies. It never formats or prepares a disk.
+Leave at least 512 MiB free after copying. Install `rsync` and `udisks2` and
+run on a Linux host with UDisks available.
+
+On first use, check the drive's size and serial with
+`lsblk -o NAME,SIZE,TRAN,SERIAL,UUID,MOUNTPOINTS`. Save its **filesystem UUID**
+away from the drive. Reuse that recorded value even if its mount path changes.
+Do not substitute the UUID of whichever drive happens to be plugged in.
+Cloned filesystems can share a UUID. Use only trusted drives with distinct IDs.
+
+From outside the USB mount, set `BACKUP_UUID` to that recorded UUID and run
+
+```sh
+sudo python3 scripts/portable-snapshot.py drive ./001.tar.age "$BACKUP_UUID"
+```
+
+This copies the staged ciphertext, verifies the USB bytes against its SHA-256
+digest, syncs, unmounts and powers off the selected drive. The final filename
+is `autark-<digest>.tar.age`. Wait for **Safe to unplug**. This verifies the
+transfer only. Use the recovery test above to confirm the key and contents.
+
+If interrupted, reconnect and mount the same drive and repeat the command
+with the **same staged file**. A fresh export produces different encrypted
+bytes. A retry reuses matching blocks of the hidden partial file or checks
+the completed copy without replacing it. If the drive is busy, close files
+and terminals using it. If power-off fails after unmount, use the operating
+system's safe removal action. Keep the source on any failure.
+
+### Recover a file without the server (operator preview)
+
+**Prepare ahead of time.** On a trusted Debian 12 machine with `age` installed,
+run `bash scripts/build-recovery-kit.sh ./autark-recovery` from the checkout.
+Keep this kit somewhere you can reach if the server fails. Match the kit to
+the recovery computer's architecture, which may differ from the server's.
+Keep the recovery key separately. Rehearse with a test file while you can
+still compare the result to the original.
+
+On a fresh matching Linux computer with Python 3.11 or newer, copy the trusted
+kit to a private writable folder. Attach the backup drive and key, preferably
+read-only. Leave enough local space for a decrypted ZIP and the selected file.
+Temporary plaintext is staged locally, so use trusted storage. No Autark
+installation, account, database or internet connection is required.
+
+From the kit folder, replace the example paths below with the real ones.
+
+```sh
+# List one snapshot and its backup date. Repeat for another snapshot to compare.
+sh recover /key/recovery.key /backup/autark-EXAMPLE.tar.age
+
+# Copy the full name from the listing. Choose a new folder each time.
+sh recover /key/recovery.key /backup/autark-EXAMPLE.tar.age 'data/Trip notes.txt' current
+sh recover /key/recovery.key /backup/autark-OLDER.tar.age 'data/Trip notes.txt' earlier
+```
+
+The tool checks the encrypted copy and archive checksum before listing or
+saving files. Each new folder contains only the requested file under its
+original name. It skips links. For new backups, the ZIP entry comment
+`mtime-ns=` records the original modification time in Unix nanoseconds.
+The listing shows UTC to the second. When an older backup lacks this marker,
+the tool reports that the original date is unavailable and saves the bytes
+with a new date. An earlier version requires a snapshot containing that version.
+
+This recovers ordinary files as stored. It does not interpret database records,
+decrypt an app's own encrypted content, recover permissions or rebuild a server.

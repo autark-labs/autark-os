@@ -96,7 +96,7 @@ public class DiscoverService {
             List<AutarkOsJobStep> liveSteps = new ArrayList<>();
             try {
                 var result = marketplaceInstallService.installReviewed(manifest, installOptions(preview.installOptions(), request), step -> {
-                    liveSteps.add(InstallJob.installStep(step));
+                    InstallJob.recordStep(liveSteps, step);
                     jobService.recordProgress(activeJob.jobId(), List.copyOf(liveSteps));
                 }, review);
                 return InstallJob.installOutcome(result);

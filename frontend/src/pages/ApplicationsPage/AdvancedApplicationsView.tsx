@@ -17,7 +17,7 @@ import {
 } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 import { CompactOperationStatus } from './components/AppOperationStatus';
-import { IssueIndicator, RelationshipBadge, RuntimeBadge } from './components/AppStateBadges';
+import { RelationshipBadge, RuntimeBadge } from './components/AppStateBadges';
 import { ProjectDarkControlButton, ProjectOpenButton } from '@/components/primitives/ProjectButtons';
 import { ApplicationIcon } from './extensions/ApplicationVisuals';
 import { runtimeActionDisabled, runtimeActionDisabledReason } from './extensions/ApplicationsPage.operations';
@@ -123,7 +123,7 @@ function AdvancedApplicationRow({ actions, item, loadingAction, onSelect, select
       <TableCell className="h-16 px-3 py-0">
         {item.operation.kind !== 'idle' ? (
           <CompactOperationStatus item={item} />
-        ) : item.issues.length > 0 ? <IssueIndicator item={item} /> : <RuntimeBadge item={item} />}
+        ) : <RuntimeBadge item={item} />}
       </TableCell>
       <TableCell className="h-16 px-3 py-0"><TableMetadata icon={<Network aria-hidden="true" className="size-3.5" />} value={item.access} /></TableCell>
       <TableCell className="h-16 px-3 py-0"><BackupMetadata item={item} /></TableCell>
@@ -194,7 +194,7 @@ function TableMetadata({ icon, value }: { icon: React.ReactNode; value: string }
 }
 
 function BackupMetadata({ item }: { item: ApplicationSurfaceItem }) {
-  const protectedBackup = item.backup === 'Protected';
+  const protectedBackup = item.backup === 'Verified copy';
   return (
     <div className={cn('flex h-16 min-w-0 items-center gap-1.5 text-xs font-medium', protectedBackup ? 'text-emerald-100' : 'text-amber-100')}>
       {protectedBackup ? <ShieldCheck aria-hidden="true" className="size-3.5 shrink-0" /> : <ShieldAlert aria-hidden="true" className="size-3.5 shrink-0" />}

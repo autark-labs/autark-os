@@ -87,7 +87,32 @@ class BackupServiceCanonicalAppTests {
         assertThat(report.apps().getFirst().restorePoints()).extracting(RestorePoint::id).contains(full.id());
         assertThat(appLifecycleService(layout, installed, catalog, backups, new NoopDockerComposeExecutor())
                 .getApp(appId).backupProtection()).isEqualTo("protected_by_restore_point");
+        var facts = report.apps().getFirst().protection();
+        assertThat(facts.restorePointId()).isEqualTo(full.id());
+        assertThat(facts.destinationId()).isEqualTo(report.destination().deviceIdentity());
+        assertThat(facts.includedFolders()).containsExactly(appId.equals("syncthing") ? "data" : "config");
+        assertThat(facts.verifiedAt()).isEqualTo(full.verifiedAt());
+        assertThat(facts.capturedAt()).isEqualTo(full.createdAt());
+        var changedDrive = spy(report.destination());
+        doReturn("uuid:replacement").when(changedDrive).deviceIdentity();
+        var manifest = catalog.findById(appId).orElseThrow();
+        assertThat(BackupProtectionPolicy.facts(app, true, manifest, List.of(full), changedDrive).state())
+                .isEqualTo("backup_unknown");
+        var marker = Path.of(full.path() + ".manifest.json");
+        var originalDate = Files.getLastModifiedTime(marker);
+        Files.setLastModifiedTime(marker, java.nio.file.attribute.FileTime.from(full.verifiedAt().plusSeconds(10)));
+        assertThat(service.report().apps().getFirst().protectedByBackups()).isFalse();
+        Files.setLastModifiedTime(marker, originalDate);
+        assertThat(service.report().apps().getFirst().protectedByBackups()).isTrue();
         Files.writeString(data, "title: changed\n");
+        assertThat(service.report().apps().getFirst().protection().currentFileCoverage()).isEqualTo("unknown");
+        var archive = Path.of(full.path()).getParent();
+        var hidden = Files.move(archive, archive.resolveSibling("detached"));
+        assertThat(service.report().apps().getFirst().protection().state()).isEqualTo("backup_unknown");
+        assertThat(service.protectionSummary().protectedApps()).isZero();
+        assertThat(appLifecycleService(layout, installed, catalog, backups, new NoopDockerComposeExecutor())
+                .getApp(appId).backupProtection()).isEqualTo("backup_unknown");
+        Files.move(hidden, archive);
         Files.writeString(syncedData, "changed document");
         assertThat(service.restorePlan(full.id(), appId).executable()).isTrue();
         if (appId.equals("syncthing")) {
@@ -165,7 +190,7 @@ class BackupServiceCanonicalAppTests {
 
         assertThat(report.protectedApps()).isZero();
         assertThat(report.status()).isEqualTo("attention");
-        assertThat(report.summary()).isEqualTo("0 of 1 apps are protected by a verified restore point.");
+        assertThat(report.summary()).isEqualTo("0 of 1 apps have a verified copy. Later changes need another backup.");
         assertThat(report.apps()).singleElement().satisfies(app -> {
             assertThat(app.status()).isEqualTo("not_backed_up");
             assertThat(app.protectedByBackups()).isFalse();
@@ -239,7 +264,7 @@ class BackupServiceCanonicalAppTests {
 
         assertThat(report.protectedApps()).isZero();
         assertThat(report.status()).isEqualTo("attention");
-        assertThat(report.summary()).isEqualTo("0 of 1 apps are protected by a verified restore point.");
+        assertThat(report.summary()).isEqualTo("0 of 1 apps have a verified copy. Later changes need another backup.");
         assertThat(report.apps()).singleElement().satisfies(app -> {
             assertThat(app.status()).isEqualTo("not_backed_up");
             assertThat(app.protectedByBackups()).isFalse();
@@ -859,8 +884,7 @@ class BackupServiceCanonicalAppTests {
     }
 
     private AppLifecycleService appLifecycleService(RuntimeLayout runtimeLayout, InstalledAppRepository repository, MarketplaceCatalogService catalogService, BackupRepository backupRepository, DockerComposeExecutor composeExecutor) {
-        BackupDestinationService backupDestination = mock(BackupDestinationService.class);
-        when(backupDestination.activeRoot()).thenReturn(runtimeLayout.runtimeRoot().resolve("backups"));
+        var backupDestination = backupDestination(runtimeLayout, new AutarkOsFileOpsService(runtimeLayout, new LocalAutarkOsFileOperations()));
         var tailscale = mock(TailscaleService.class);
         when(tailscale.status()).thenReturn(TailscaleStatus.notInstalled());
         return new AppLifecycleService(

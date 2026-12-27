@@ -10,8 +10,7 @@ public interface DockerComposeExecutor {
     RuntimeModels.DockerComposeResult up(Path composeFile, String projectName);
 
     /**
-     * Pulls the exact images referenced by a staged Compose file before that
-     * file becomes the live runtime configuration.
+     * Fetch missing images without refreshing cached releases or requiring a network on retry.
      */
     default RuntimeModels.DockerComposeResult pull(Path composeFile, String projectName) {
         return new RuntimeModels.DockerComposeResult(1, List.of("This Docker executor cannot pull a staged app release."));

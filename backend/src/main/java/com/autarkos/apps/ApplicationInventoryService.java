@@ -290,7 +290,9 @@ public class ApplicationInventoryService {
             issues.add(AutarkOsIssueFactory.accessIssue(
                     "private-access-" + runtime.appId(), runtime.appId(), "waiting".equals(status) ? "info" : "warning",
                     "private_access_" + status, runtime.appName() + " private link needs setup",
-                    healthDetail(runtime),
+                    "waiting".equals(status)
+                            ? "Finish setting up Tailscale and HTTPS before using the private link."
+                            : "Autark-OS could not verify the private link. Review private access before using it.",
                     "waiting".equals(status)
                             ? AutarkOsAction.route("connect-private-" + runtime.appId(), "Connect this server", "/access?tab=advanced")
                             : "mismatched".equals(status) || "unknown".equals(status)

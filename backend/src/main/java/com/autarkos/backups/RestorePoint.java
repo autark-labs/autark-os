@@ -22,5 +22,6 @@ public record RestorePoint(
         @com.fasterxml.jackson.annotation.JsonIgnore String serviceReleases,
         String restoreConfidence,
         Instant verifiedAt,
-        Instant createdAt) {
+        Instant createdAt,
+        BackupModels.SnapshotScope snapshot) {
 }

@@ -7,6 +7,17 @@ export function applications(state?: ApplicationState | null): ApplicationView[]
   return state?.applications ?? [];
 }
 
+// Preserve the cached inventory after a failed refresh without claiming its drive is still present.
+export function visibleInventory(state: ApplicationState | undefined, phase: ApplicationStateFreshness['phase']) {
+  if (!state || phase !== 'stale') return state;
+  return {
+    ...state,
+    applications: state.applications.map(app => app.runtime?.backupProtection === 'protected_by_restore_point'
+      ? { ...app, runtime: { ...app.runtime, backupProtection: 'backup_unknown' } }
+      : app),
+  };
+}
+
 export function isManagedApplication(application: ApplicationView): application is ApplicationView & { runtime: AppRuntimeView } {
   return application.relationship === 'managed' && Boolean(application.runtime);
 }

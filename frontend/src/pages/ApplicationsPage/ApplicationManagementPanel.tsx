@@ -89,7 +89,7 @@ export function ApplicationManagementPanel({ actions, item, loadingAction = null
               const disabled = runtimeActionDisabled(item, id, loadingAction);
               return <DropdownMenuItem key={id} disabled={disabled} onSelect={() => run(item.id)} className="flex-col items-start">
                 <span>{label}</span>
-                {id === 'repair' && item.backup !== 'Protected' && <span className="text-xs text-muted-foreground">No verified backup. Create one first when the app can safely run one.</span>}
+                {id === 'repair' && item.backup !== 'Verified copy' && <span className="text-xs text-muted-foreground">No backup confirmed. Create one first when the app can safely run one.</span>}
                 {disabled && <span className="text-xs text-muted-foreground">{runtimeActionDisabledReason(item, id, loadingAction)}</span>}
               </DropdownMenuItem>;
             })}

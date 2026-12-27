@@ -39,7 +39,7 @@ export function ApplicationRecoveryTab({ item, onEditSettings, onReviewManagemen
       <h3 className="font-semibold">{recovery.title}</h3>
       <p className="text-sm">{item.operation.message}</p>
       <p className="text-sm text-muted-foreground">{recovery.description}</p>
-      {!operationRecovery && item.backup !== 'Protected' && <p className="text-sm text-muted-foreground">Repair preserves data when possible. Create a backup first if the app can safely run one.</p>}
+      {!operationRecovery && item.backup !== 'Verified copy' && <p className="text-sm text-muted-foreground">Repair preserves data when possible. Create a backup first if the app can safely run one.</p>}
       {recoveryPending && resumeAllowed ? <DisabledAction disabled={runtimeActionDisabled(item, 'start', null)} reason={runtimeActionDisabledReason(item, 'start', null)}><Button disabled={runtimeActionDisabled(item, 'start', null)} size="sm" variant="outline" onClick={onStart}>Start app</Button></DisabledAction> : recoveryPending || operationRecovery?.destination === 'backups'
         ? <Button asChild size="sm" variant="outline"><Link to={`/backups?app=${encodeURIComponent(item.sourceId || item.id)}`}>Review backups and restore plan</Link></Button>
         : <DisabledAction disabled={restriction.disabled} reason={restriction.reason}>

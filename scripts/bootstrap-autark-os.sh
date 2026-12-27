@@ -3,6 +3,7 @@ set -Eeuo pipefail
 
 SKIP_TESTS=0
 NO_START=0
+RESUME_STARTUP=0
 INSTALL_ONLY=0
 DRY_RUN=0
 AUTO_INSTALL_DEPS=0
@@ -42,6 +43,7 @@ Build and install Autark-OS from this checkout, or install a packaged release.
 Options:
   --skip-tests       Skip backend tests before packaging.
   --no-start         Install service files but do not enable/start autark-os.service.
+  --resume-startup   Check an already installed release without reinstalling it.
   --install-only     Skip builds and install the existing backend jar.
   --dry-run          Show install actions without changing the host.
   --plan             Print the install plan without changing the host.
@@ -207,7 +209,11 @@ request_administrator_privileges() {
   [[ "$(id -u)" -ne 0 ]] || return 0
   [[ "${AUTARK_OS_ADMIN_PHASE:-0}" != "1" ]] || die "Administrator privileges were requested, but the elevated installer is still not running as root."
   has_command sudo || die "Administrator privileges are required. Install sudo, or rerun this installer as root."
-  log "Requesting administrator approval once for dependency, service, and system-directory changes."
+  if [[ "$RESUME_STARTUP" -eq 1 ]]; then
+    log "Requesting administrator approval to check the installed service."
+  else
+    log "Requesting administrator approval once for dependency, service, and system-directory changes."
+  fi
   local admin_env=(
     "AUTARK_OS_ADMIN_PHASE=1"
     "AUTARK_OS_RELEASE_VERIFIED=1"
@@ -282,6 +288,9 @@ parse_args() {
         ;;
       --no-start)
         NO_START=1
+        ;;
+      --resume-startup)
+        RESUME_STARTUP=1
         ;;
       --install-only)
         INSTALL_ONLY=1
@@ -1816,22 +1825,54 @@ print_service_startup_diagnostics() {
   fi
 }
 
+# The portable launcher extracts to a new directory on every run. Compare
+# installed files and settings, never the temporary extraction path.
+same_service_install() {
+  local target config unit
+  target="$(install_dir)"
+  config="$(config_dir)/autark-os.env"
+  unit="${AUTARK_OS_SERVICE_NAME:-autark-os}.service"
+  [[ -n "$RELEASE_BUNDLE_DIR" && -f "$config" && -x "$target/runtime/bin/java" ]] || return 1
+  cmp -s "$RELEASE_BUNDLE_DIR/autark-os-release.json" "$target/release-metadata/autark-os-release.json" || return 1
+  cmp -s "$RELEASE_JAR" "$target/backend/autark-os-backend.jar" || return 1
+  grep -Fxq "AUTARK_OS_RUNTIME_ROOT=$(runtime_dir)" "$config" &&
+    grep -Fxq "AUTARK_OS_INSTALL_DIR=$target" "$config" &&
+    grep -Fxq "AUTARK_OS_CONFIG_DIR=$(config_dir)" "$config" &&
+    grep -Fxq "AUTARK_OS_LOG_DIR=$(log_dir)" "$config" &&
+    grep -Fxq "SERVER_PORT=$(server_port)" "$config" &&
+    systemctl is-enabled --quiet "$unit"
+}
+
 verify_service_health() {
-  [[ "${DRY_RUN}" -eq 0 ]] || return 0
-  if [[ "${NO_START}" -eq 1 ]]; then
+  [[ "$DRY_RUN" -eq 0 ]] || return 0
+  if [[ "$NO_START" -eq 1 ]]; then
     log "Service start was skipped, so readiness will be checked after 'autark-os start'."
     return 0
   fi
-  local url attempt
-  url="$(service_url)/api/health"
-  for attempt in $(seq 1 60); do
-    if curl --fail --silent --show-error --max-time 2 "${url}" >/dev/null 2>&1; then
-      return 0
+  local unit="${AUTARK_OS_SERVICE_NAME:-autark-os}.service" state response
+  local deadline=$((SECONDS + 300)) notice=$((SECONDS + 30))
+  while (( SECONDS < deadline )); do
+    state="$(systemctl show "$unit" --property=SubState --value)" || state=unknown
+    case "$state" in
+      running)
+        if response="$(curl -fsS --max-time 2 "$(service_url)/api/health" 2>/dev/null)" &&
+          python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("status") != "ok")' <<<"$response" 2>/dev/null; then
+          return 0
+        fi
+        ;;
+      failed|dead|auto-restart*|unknown)
+        print_service_startup_diagnostics
+        die "Autark-OS stopped during startup. Check 'autark-os logs' before trying again."
+        ;;
+    esac
+    if (( SECONDS >= notice )); then
+      log "Waiting for the dashboard to open. Leave this installer running."
+      notice=$((SECONDS + 30))
     fi
-    sleep 1
+    sleep 2
   done
   print_service_startup_diagnostics
-  die "Autark-OS did not become ready. Check 'autark-os logs', then rerun this installer to resume. Create a support report with 'autark-os support-bundle --output ./autark-os-support.tar.gz'."
+  die "The dashboard has not responded yet. Check 'autark-os status' and 'autark-os logs'. For help, run 'autark-os support-bundle --output ./autark-os-support.tar.gz'."
 }
 
 open_browser_when_available() {
@@ -1858,15 +1899,27 @@ main() {
   enforce_supported_host
   verify_release_checksum
 
+  local resume=0
+  if [[ "$RESUME_STARTUP" -eq 1 && -z "$RELEASE_BUNDLE_DIR" ]]; then
+    die "Resuming startup requires the original release bundle."
+  fi
   if [[ -n "${RELEASE_JAR}" ]]; then
     request_administrator_privileges "$@"
+    if [[ "$DRY_RUN" -eq 0 && "$NO_START" -eq 0 ]] && same_service_install; then
+      resume=1
+      LAST_COMPLETED_STAGE=service-install
+    elif [[ "$RESUME_STARTUP" -eq 1 ]]; then
+      die "The installed release or settings differ. Use the original installer and storage and port choices."
+    fi
     initialize_install_session
-    begin_install_stage "preflight"
-    preflight
-    complete_install_stage "preflight"
-    begin_install_stage "prepare-release"
-    build_project
-    complete_install_stage "prepare-release"
+    if [[ "$resume" -eq 0 ]]; then
+      begin_install_stage "preflight"
+      preflight
+      complete_install_stage "preflight"
+      begin_install_stage "prepare-release"
+      build_project
+      complete_install_stage "prepare-release"
+    fi
   elif [[ "${AUTARK_OS_SOURCE_PREPARED:-0}" != "1" ]]; then
     preflight
     build_project
@@ -1885,10 +1938,17 @@ main() {
   if [[ ! -e "$(runtime_dir)/autark-os.db" && ! -e "$(runtime_dir)/config/admin-setup-code" ]]; then
     fresh_owner=1
   fi
-  begin_install_stage "service-install"
-  install_service
-  complete_install_stage "service-install"
+  if [[ "$resume" -eq 0 ]]; then
+    begin_install_stage "service-install"
+    install_service
+    complete_install_stage "service-install"
+  fi
   begin_install_stage "service-health"
+  if [[ "$resume" -eq 1 ]]; then
+    log "This release is already installed. Checking the existing dashboard."
+    # start is idempotent for a running service, including a JVM still warming up.
+    systemctl start "${AUTARK_OS_SERVICE_NAME:-autark-os}.service" || die "Autark-OS could not start. Check 'autark-os logs'."
+  fi
   verify_service_health
   complete_install_stage "service-health"
   CURRENT_INSTALL_STAGE="completed"

@@ -17,7 +17,7 @@ test('the shared repository requests a real canonical refresh and exposes backen
 
   assert.match(repository, /refresh: !queryClient\.getQueryData<ApplicationState>\(applicationStateQueryKey\)/);
   assert.match(repository, /freshness:\s*ApplicationStateFreshness/);
-  assert.match(repository, /applicationStateFreshness\(state, \{ transportError: error \}\)/);
+  assert.match(repository, /applicationStateFreshness\(query\.data, \{ transportError: query\.error \}\)/);
   assert.doesNotMatch(repository, /useMutation|refreshMutation/);
 });
 

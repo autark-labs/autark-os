@@ -130,7 +130,7 @@ export function StorageCapacityRibbonWorkspace({
               copiedPathId={copiedPathId}
               onCopyPath={onCopyPath}
               onSelectApp={selectApp}
-              selectedApp={selectedApp}
+              selectedApp={refreshError && selectedApp ? { ...selectedApp, backupState: 'backup_unknown' } : selectedApp}
               selectedAppId={route.appId ?? selectedApp?.appId ?? null}
             />
           </TabsContent>
@@ -402,7 +402,7 @@ function AppDataWorkspace({
             </div>
             <StorageTrendChart emphasizeChanges trend={selectedApp.trend} />
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
-              <DetailFact label="Restore protection" value={selectedApp.backupState === 'protected_by_restore_point' ? 'Verified restore point' : selectedApp.backupState === 'backup_disabled' ? 'Excluded from routines — review retained points in Backups' : 'No compatible verified restore point'} />
+              <DetailFact label="Restore protection" value={selectedApp.backupState === 'backup_unknown' ? 'Copy not confirmed' : selectedApp.backupState === 'protected_by_restore_point' ? 'Verified copy of earlier data' : selectedApp.backupState === 'backup_disabled' ? 'Excluded from routines — review retained points in Backups' : 'No compatible verified restore point'} />
               <DetailFact label="Storage status" value={selectedApp.status} />
             </div>
             <details className="mt-3"><summary className="cursor-pointer text-sm text-muted-foreground">Technical details</summary><div className="mt-3 flex items-center gap-2"><p className="min-w-0 flex-1 select-text truncate font-mono text-xs text-slate-300" title={selectedApp.path}>{selectedApp.path}</p><ProjectDarkControlButton className="shrink-0" onClick={() => onCopyPath(selectedApp.path, selectedApp.appId)} size="sm" type="button">{copiedPathId === selectedApp.appId ? <CheckCircle2 aria-hidden="true" className="size-3.5" /> : <Copy aria-hidden="true" className="size-3.5" />}{copiedPathId === selectedApp.appId ? 'Copied' : 'Copy path'}</ProjectDarkControlButton></div></details>

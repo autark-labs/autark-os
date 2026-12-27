@@ -93,32 +93,31 @@ class BackupReportService {
     }
 
     private record Protection(InstalledApp app, ApplicationManifest manifest, InstallModels.BackupPolicy policy,
-            List<RestorePoint> points, boolean protectedByBackups) { }
+            List<RestorePoint> points, BackupModels.ProtectionFacts facts) { }
 
-    private Protection protection(InstalledApp app) {
+    private Protection protection(InstalledApp app, BackupModels.BackupDestination destination) {
         var manifest = backupContractService.profile(app);
         var policy = installedAppRepository.settingsFor(app.appId())
                 .map(InstallModels.InstallSettings::backup).orElse(InstallModels.BackupPolicy.defaults());
         var points = backupRepository.containingApp(app.appId()).stream().map(RestorePoints::toDomain).toList();
-        boolean protectedByBackups = AutarkOsStates.BackupState.PROTECTED_BY_RESTORE_POINT.equals(
-                BackupProtectionPolicy.state(policy.enabled(), manifest, points));
-        return new Protection(app, manifest, policy, points, protectedByBackups);
+        var facts = BackupProtectionPolicy.facts(app, policy.enabled(), manifest, points, destination);
+        return new Protection(app, manifest, policy, points, facts);
     }
 
     BackupModels.ProtectionSummary protectionSummary(List<InstalledApp> installedApps) {
-        return summarize(installedApps.stream().map(this::protection).toList());
+        var destination = destinationService.current();
+        return summarize(installedApps.stream().map(app -> protection(app, destination)).toList(), destination);
     }
 
-    private BackupModels.ProtectionSummary summarize(List<Protection> apps) {
+    private BackupModels.ProtectionSummary summarize(List<Protection> apps, BackupModels.BackupDestination destination) {
         List<RestorePoint> recent = backupRepository.recent(20).stream()
                 .map(RestorePoints::toDomain)
                 .toList();
-        int protectedApps = (int) apps.stream().filter(Protection::protectedByBackups).count();
+        int protectedApps = (int) apps.stream().filter(app -> app.facts().hasVerifiedCopy()).count();
         int failedBackups = (int) recent.stream()
                 .filter(point -> AutarkOsStates.RestorePointStatus.FAILED.equals(point.status())
                         || AutarkOsStates.RestorePointStatus.FAILED.equals(point.verificationStatus()))
                 .count();
-        var destination = destinationService.current();
         String status = !destination.ready() || failedBackups > 0 ? "warning"
                 : protectedApps < apps.size() ? "attention" : "protected";
         return new BackupModels.ProtectionSummary(status, headline(status, destination), apps.size(),
@@ -126,9 +125,9 @@ class BackupReportService {
     }
 
     BackupModels.BackupReport report(List<InstalledApp> installedApps) {
-        var protection = installedApps.stream().map(this::protection).toList();
-        var summary = summarize(protection);
-        var destination = summary.destination();
+        var destination = destinationService.current();
+        var protection = installedApps.stream().map(app -> protection(app, destination)).toList();
+        var summary = summarize(protection, destination);
         var settings = projectSettingsService.current();
         var checkStorage = managedApps.storageCheckForReport();
         List<BackupModels.AppBackupStatus> apps = protection.stream()
@@ -232,13 +231,15 @@ class BackupReportService {
         var contract = backupContractService.backupContract(app, protection.manifest());
         String backupUnavailableReason = backupUnavailableReason(app, () -> contract, () -> destination, () -> checkStorage.accept(app));
         boolean backupAvailable = backupUnavailableReason.isBlank();
-        boolean protectedByBackups = protection.protectedByBackups();
-        String status = protectedByBackups ? "protected" : appBackupStatus(policy, latest, contract, backupAvailable);
+        boolean protectedByBackups = protection.facts().hasVerifiedCopy();
+        boolean unknown = AutarkOsStates.BackupState.UNKNOWN.equals(protection.facts().state());
+        String status = unknown ? "unknown" : protectedByBackups ? "protected" : appBackupStatus(policy, latest, contract, backupAvailable);
         return new BackupModels.AppBackupStatus(
                 app.appId(),
                 app.appName(),
                 status,
-                "protected".equals(status),
+                protectedByBackups,
+                protection.facts(),
                 settings.backupFrequency(),
                 policy.retention(),
                 Math.toIntExact(Math.min(
@@ -249,7 +250,8 @@ class BackupReportService {
                 dataSize,
                 latest,
                 restorePoints,
-                protectedByBackups ? "Protected by a compatible verified restore point. The latest attempt is shown separately."
+                unknown ? "A previous backup was verified, but its coverage or availability cannot be confirmed."
+                        : protectedByBackups ? "A verified copy is available. Later changes need another backup."
                         : statusMessage(policy, latest, contract, backupAvailable, backupUnavailableReason),
                 backupAvailable,
                 backupUnavailableReason,
@@ -373,6 +375,6 @@ class BackupReportService {
         if (failedBackups > 0) {
             return failedBackups + " recent backup failure" + (failedBackups == 1 ? "" : "s") + " recorded.";
         }
-        return protectedApps + " of " + totalApps + " apps are protected by a verified restore point.";
+        return protectedApps + " of " + totalApps + " apps have a verified copy. Later changes need another backup.";
     }
 }

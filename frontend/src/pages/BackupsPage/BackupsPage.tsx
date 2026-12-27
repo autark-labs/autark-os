@@ -300,6 +300,7 @@ function BackupsPage() {
           onRunRoutineBackup={() => void runRoutineBackup()}
           onVerifyRestorePoint={verifyRestorePoint}
           refreshing={backupReport.isFetching || activeJobQuery.isFetching}
+          stale={Boolean(pageError)}
           report={report}
           restoreAvailability={restoreAvailability}
           routineBackupAvailability={routineBackupAvailability}

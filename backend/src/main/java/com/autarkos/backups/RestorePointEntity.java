@@ -66,6 +66,24 @@ public class RestorePointEntity {
 
     void recordServiceReleases(String releases) { serviceReleases = releases; }
 
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    @Column(name = "snapshot_scope")
+    private String snapshotScope;
+
+    void recordSnapshot(BackupModels.SnapshotScope scope) throws java.io.IOException {
+        snapshotScope = JSON.writeValueAsString(scope);
+    }
+
+    BackupModels.SnapshotScope snapshot() {
+        if (snapshotScope == null) return null;
+        try {
+            return JSON.readValue(snapshotScope, BackupModels.SnapshotScope.class);
+        } catch (java.io.IOException invalid) {
+            return null;
+        }
+    }
+
     @Column(name = "restore_confidence", nullable = false)
     private String restoreConfidence;
 

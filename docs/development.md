@@ -115,6 +115,40 @@ needs its broader coverage. Finish every change with:
 git diff --check
 ```
 
+## Rehearse a Community release
+
+Record the exact bundle hashes, guest OS, architecture and any test overrides.
+Keep [installer eligibility](technical-installation.md#supported-hosts) separate
+from [release qualification](beta-scope.md). For each candidate, report which
+checks ran on each host and leave untested combinations unqualified.
+
+1. Run the full backend and browser suites, `bash scripts/tests/release-contract-suite.sh`
+   on a disposable runner with sudo, and `bash scripts/check-pro-public-boundary.sh`.
+   Check each extracted bundle with `sha256sum -c SHA256SUMS` and run
+   `python3 scripts/verify-release-contents.py` against its backend JAR.
+2. Test a clean install and restart. On a second guest with a managed app and
+   verified backup, record identity, settings and file hashes. Reject a damaged
+   bundle before service shutdown. Force a startup failure on a disposable copy,
+   verify automatic rollback, then retry with the intact bundle. Compare the
+   original data after each transition and explain any schema changes.
+3. Interrupt a backup copy, swap drives, resume on the original drive and
+   recover a known file offline. Compare its bytes with the original. Test
+   whole-app restore separately. A matching archive alone cannot prove it.
+4. Seed a synthetic credential alongside a unique harmless marker. Confirm
+   the downloaded support report keeps the marker and removes the credential.
+   Stop distribution on a leak, identity mismatch or failed recovery. Retain
+   the source and last verified backup. Check `autark-os update status` before
+   any [manual rollback](maintenance.md). Review [diagnostics](troubleshooting.md)
+   locally before sharing.
+
+For navigation, time five fresh Firefox contexts and five in-dashboard returns
+per page for Home, Discover and Backups, idle and during a 1 MiB/s upload.
+Stop timing when usable content appears. Report cold and warm medians separately,
+the slowest return and any errors. Use 200 ms for warm returns and 500 ms for
+Backups as initial investigation thresholds. Repeat a miss without concurrent
+builds and compare with the same host and workload. Record guest CPU, memory
+and disk writes over 30 seconds. Emulation timings cannot qualify Pi hardware.
+
 ## Change Safely
 
 - Start from the [controlled beta scope](./beta-scope.md). Do not add a cloud,

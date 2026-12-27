@@ -23,7 +23,7 @@ function summary(overrides: Partial<SystemSummary> = {}): SystemSummary {
 test('uses neutral loading and warning unavailable states until Home has a summary', () => {
   assert.equal(homeSummaryAvailability(null, null), 'loading');
   assert.equal(homeSummaryAvailability(null, 'Request failed'), 'unavailable');
-  assert.equal(homeSummaryAvailability(summary(), 'Background refresh failed'), 'available');
+  assert.equal(homeSummaryAvailability(summary(), 'Background refresh failed'), 'unavailable');
 
   const loading = homeSystemMetrics(null, 'loading');
   assert.equal(loading.backups.value, 'Checking');
@@ -36,7 +36,7 @@ test('uses neutral loading and warning unavailable states until Home has a summa
 
 test('only calls backup protection confirmed when the summary reports a restore point', () => {
   const protectedMetrics = homeSystemMetrics(summary(), 'available');
-  assert.equal(protectedMetrics.backups.value, 'Protected by restore point');
+  assert.equal(protectedMetrics.backups.value, 'Verified copy');
   assert.equal(protectedMetrics.backups.tone, 'success');
 
   const notConfiguredMetrics = homeSystemMetrics(summary({ backups: { state: 'not_configured', summary: 'No restore point is required yet.' } }), 'available');
@@ -48,4 +48,11 @@ test('does not map unknown access modes to local-ready access', () => {
   const metrics = homeSystemMetrics(summary({ access: { mode: 'unknown', summary: '' } }), 'available');
   assert.equal(metrics.access.value, 'Status unavailable');
   assert.equal(metrics.access.tone, 'warning');
+});
+
+test('backup status cannot show success when storage is unavailable or status is stale', () => {
+  for (const state of ['backup_unknown', 'destination_unavailable', 'stale']) {
+    assert.equal(homeSystemMetrics(summary({ backups: { state, summary: '' } }), 'available').backups.tone, 'warning');
+  }
+  assert.equal(homeSystemMetrics(summary(), 'unavailable').backups.tone, 'warning');
 });

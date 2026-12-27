@@ -376,3 +376,24 @@ test('UF06 a full-archive folder does not claim empty while older pages remain',
   await page.getByRole('button', { name: 'Load older archives', exact: true }).click();
   await expect(page.getByRole('button', { name: /checkpoint-.*autark-backup/i })).toBeVisible();
 });
+
+for (const width of [390, 1440]) {
+  test(`CE17 snapshot scope stays separate from later changes at ${width}px`, async ({ page }) => {
+    const { point, state } = await fixture(page);
+    point.snapshot = {
+      destinationId: 'uuid:test',
+      includedFolders: { vaultwarden: ['data'] },
+      exclusions: ['Files outside the listed folders', 'Files added or changed after this snapshot'],
+    };
+    await page.setViewportSize({ width, height: 860 });
+    await page.reload();
+    await page.getByRole('button', { name: 'Details', exact: true }).first().click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('listitem').filter({ hasText: ' — data' })).toHaveText(`${point.appName} — data`);
+    await expect(dialog).toContainText('Files added or changed after this snapshot');
+    await expectNoHorizontalOverflow(page);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    expect(state.mutationCount).toBe(0);
+  });
+}

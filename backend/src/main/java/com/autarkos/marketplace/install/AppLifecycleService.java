@@ -50,6 +50,7 @@ public class AppLifecycleService {
     private final AppAccessChecker accessChecker;
     private final ActivityLogService activityLogService;
     private final BackupRepository backupRepository;
+    private final BackupDestinationService backupDestination;
     private final AppTelemetryService appTelemetryService;
     private final AppRuntimeStatusResolver runtimeStatusResolver = new AppRuntimeStatusResolver();
     private final AppSettingsPolicy settingsPolicy;
@@ -104,6 +105,7 @@ public class AppLifecycleService {
         this.reliabilityService = new AppReliabilityService(repository, tailscaleService);
         this.activityLogService = activityLogService;
         this.backupRepository = backupRepository;
+        this.backupDestination = backupDestinationService;
         this.appTelemetryService = appTelemetryService;
     }
 
@@ -115,9 +117,10 @@ public class AppLifecycleService {
         var apps = managedInstalledApps();
         if (apps.isEmpty()) return List.of();
         var access = privateAccessStateResolver.snapshot();
+        var destination = org.springframework.util.function.SingletonSupplier.of(backupDestination::current);
         return apps.stream()
                 .filter(app -> !inventory.hasOwnershipConflict(app.appId()))
-                .map(app -> refresh(app, inventory, access))
+                .map(app -> refresh(app, inventory, access, destination))
                 .toList();
     }
 
@@ -1016,11 +1019,11 @@ public class AppLifecycleService {
     }
 
     private AppRuntimeView refresh(InstalledApp app) {
-        return refresh(app, dockerInventory.requireFresh(), privateAccessStateResolver.snapshot());
+        return refresh(app, dockerInventory.requireFresh(), privateAccessStateResolver.snapshot(), backupDestination::current);
     }
 
     private AppRuntimeView refresh(InstalledApp app, DockerInventorySnapshot inventory,
-            PrivateAccessStateResolver.Snapshot access) {
+            PrivateAccessStateResolver.Snapshot access, java.util.function.Supplier<com.autarkos.backups.BackupModels.BackupDestination> destination) {
         ApplicationManifest manifest = catalogService.findById(app.appId()).orElse(null);
         inventory.requireUsable();
         List<RuntimeModels.DockerContainerStatus> containers = inventory.ownedContainersFor(app.appId(), app.composeProject());
@@ -1071,7 +1074,7 @@ public class AppLifecycleService {
         AppHealthSnapshot healthSnapshot = healthService.healthSnapshot(app, manifest, status, accessUrl, settings, privateAccess);
         if (!recoveryOperations.plannedDowntime(app.appId())) repository.updateStatus(app.appId(), healthSnapshot.status());
         String remediationStatus = healthSnapshot.status();
-        String backupState = backupState(app, settings);
+        String backupState = backupState(app, settings, destination);
         ReliabilityModels.AppRemediationView remediation = AppRemediationPolicy.remediation(
                 app.appName(),
                 remediationStatus,
@@ -1106,10 +1109,12 @@ public class AppLifecycleService {
                 repository.eventsFor(app.appId(), EVENT_LIMIT));
     }
 
-    private String backupState(InstalledApp app, InstallModels.InstallSettings settings) {
-        return BackupProtectionPolicy.state(settings != null && settings.backup() != null && settings.backup().enabled(),
+    private String backupState(InstalledApp app, InstallModels.InstallSettings settings,
+            java.util.function.Supplier<com.autarkos.backups.BackupModels.BackupDestination> destination) {
+        var points = backupRepository.containingApp(app.appId()).stream().map(RestorePoints::toDomain).toList();
+        return BackupProtectionPolicy.facts(app, settings != null && settings.backup() != null && settings.backup().enabled(),
                 BackupProtectionPolicy.profile(app, catalogService),
-                backupRepository.containingApp(app.appId()).stream().map(RestorePoints::toDomain).toList());
+                points, points.isEmpty() ? null : destination.get()).state();
     }
 
     private boolean isRepairAvailable(String status) {

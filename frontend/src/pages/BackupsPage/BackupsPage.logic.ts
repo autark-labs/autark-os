@@ -38,12 +38,13 @@ export function formatBackupBytes(value: number) {
  * @returns {string}
  */
 export function backupStatusLabel(status: string) {
+  if (status === 'unknown') return 'Copy not confirmed';
   if (status === 'manual_only') return 'Manual run required';
   if (status === 'needs_backup_review') return 'Needs backup review';
   if (status === 'recovery_limited') return 'Recovery limited';
   if (status === 'not_backed_up') return 'No restore point yet';
   if (status === 'unprotected') return 'Excluded from routines';
-  if (status === 'protected') return 'Protected by restore point';
+  if (status === 'protected') return 'Verified copy';
   return status.replaceAll('_', ' ');
 }
 

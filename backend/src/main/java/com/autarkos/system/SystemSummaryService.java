@@ -29,6 +29,7 @@ public class SystemSummaryService implements SystemSummaryProvider {
     private final Supplier<String> lanUrl;
     private final Supplier<Instant> clock;
     private final Supplier<BackupModels.BackupDestination> backupDestination;
+    private java.util.function.BooleanSupplier inventoryStale = () -> false;
 
     @Autowired
     public SystemSummaryService(
@@ -40,6 +41,10 @@ public class SystemSummaryService implements SystemSummaryProvider {
             BackupDestinationService backupDestinationService,
             @org.springframework.beans.factory.annotation.Value("${server.port:8082}") String port) {
         this(() -> ApplicationViews.managed(applicationStateService.snapshot()), settingsService::current, identityService::current, setupService::status, setupProgressService::status, () -> "http://" + com.autarkos.network.HostAddress.lanAddress() + ":" + port, Instant::now, backupDestinationService::current);
+        inventoryStale = () -> {
+            var state = applicationStateService.snapshot();
+            return state.stale() && !"running".equals(state.refreshStatus());
+        };
     }
 
     public SystemSummaryService(
@@ -154,12 +159,15 @@ public class SystemSummaryService implements SystemSummaryProvider {
         if (destination != null && !destination.ready()) {
             return new SystemSummaryModels.BackupSummary("destination_unavailable", destination.message());
         }
+        if (inventoryStale.getAsBoolean() || apps.stream().anyMatch(app -> app.runtime() != null && AutarkOsStates.BackupState.UNKNOWN.equals(app.runtime().backupProtection()))) {
+            return new SystemSummaryModels.BackupSummary("backup_unknown", "A previous backup could not be confirmed. Review Backups.");
+        }
         boolean needsFirstRestorePoint = apps.stream().anyMatch(app -> app.runtime() != null && AutarkOsStates.BackupState.ENABLED_NO_RESTORE_POINT.equals(app.runtime().backupProtection()));
         boolean protectedByRestorePoint = apps.stream().anyMatch(app -> app.runtime() != null && AutarkOsStates.BackupState.PROTECTED_BY_RESTORE_POINT.equals(app.runtime().backupProtection()));
         return needsFirstRestorePoint
                 ? new SystemSummaryModels.BackupSummary("needs_restore_point", "At least one app has backups enabled but no restore point yet.")
                 : protectedByRestorePoint
-                    ? new SystemSummaryModels.BackupSummary("protected_by_restore_point", "Every managed app with backups enabled has a restore point.")
+                    ? new SystemSummaryModels.BackupSummary("protected_by_restore_point", "Verified copies cover the saved versions only. Back up later changes separately.")
                     : new SystemSummaryModels.BackupSummary("not_configured", "No restore point is required yet.");
     }
 

@@ -3,6 +3,7 @@ package com.autarkos.marketplace.install;
 import static com.autarkos.marketplace.install.AppPrivateAccessPorts.portFromUrl;
 
 import java.net.URI;
+import java.time.Instant;
 import java.util.List;
 
 import com.autarkos.api.AutarkOsStates;
@@ -106,13 +107,31 @@ class AppRuntimeStatusResolver {
     }
 
     AppRuntimeStatus normalize(List<RuntimeModels.DockerContainerStatus> containers, ApplicationManifest manifest) {
+        return normalize(containers, manifest, false);
+    }
+
+    AppRuntimeStatus normalize(List<RuntimeModels.DockerContainerStatus> containers, ApplicationManifest manifest,
+            boolean checkingStartup) {
         List<String> requiredServices = manifest == null || manifest.runtime() == null || manifest.runtime().services() == null
                 ? List.of()
                 : manifest.runtime().services().stream()
                         .map(com.autarkos.marketplace.model.RuntimeServiceManifest::name)
                         .filter(name -> name != null && !name.isBlank())
                         .toList();
-        return normalize(containers, requiredServices);
+        var status = normalize(containers, requiredServices);
+        // Docker can exhaust its probes while a running app is still initializing its database.
+        if (!"failing".equals(status.healthCheck()) || !containers.stream().allMatch(this::running)) {
+            return status;
+        }
+        // Install and restore enforce their own deadline. Monitoring needs actual start times.
+        Instant start = containers.stream().filter(this::unhealthy)
+                .map(container -> java.util.Objects.requireNonNullElse(container.startedAt(), Instant.EPOCH))
+                .min(Instant::compareTo).orElse(Instant.EPOCH);
+        if (checkingStartup || (manifest != null && manifest.health() != null
+                && start.plusSeconds(manifest.health().startupGraceSeconds()).isAfter(Instant.now()))) {
+            return new AppRuntimeStatus(AutarkOsStates.AppStatus.STARTING, status.technicalStatus(), "starting", start);
+        }
+        return status;
     }
 
     AppRuntimeStatus normalize(List<RuntimeModels.DockerContainerStatus> containers, List<String> requiredServices) {
@@ -123,6 +142,13 @@ class AppRuntimeStatusResolver {
                 .map(this::technicalStatus)
                 .reduce((left, right) -> left + "; " + right)
                 .orElse("No managed containers found");
+        List<String> missingServices = requiredServices.stream()
+                .filter(required -> containers.stream().noneMatch(container -> required.equals(container.service())))
+                .toList();
+        if (!missingServices.isEmpty()) {
+            return new AppRuntimeStatus(AutarkOsStates.AppStatus.NEEDS_ATTENTION, technicalStatus
+                    + "; missing required service(s): " + String.join(", ", missingServices), "incomplete");
+        }
         if (containers.stream().anyMatch(this::unhealthy)) {
             return new AppRuntimeStatus(AutarkOsStates.AppStatus.NEEDS_ATTENTION, technicalStatus, "failing");
         }
@@ -135,13 +161,6 @@ class AppRuntimeStatusResolver {
         }
         if (containers.stream().allMatch(this::stopped)) {
             return new AppRuntimeStatus(AutarkOsStates.AppStatus.STOPPED, technicalStatus, "not running");
-        }
-        List<String> missingServices = requiredServices.stream()
-                .filter(required -> containers.stream().noneMatch(container -> required.equals(container.service())))
-                .toList();
-        if (!missingServices.isEmpty()) {
-            return new AppRuntimeStatus(AutarkOsStates.AppStatus.NEEDS_ATTENTION,
-                    technicalStatus + "; missing required service(s): " + String.join(", ", missingServices), "incomplete");
         }
         List<RuntimeModels.DockerContainerStatus> requiredContainers = requiredServices.isEmpty()
                 ? containers

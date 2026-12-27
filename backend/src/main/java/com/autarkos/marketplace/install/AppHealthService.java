@@ -69,7 +69,7 @@ class AppHealthService {
         settings = updateAccessCheckTimestamps(app, settings, localCheck);
         AppHealthSnapshot snapshot = buildHealthSnapshot(app, runtime, manifest, settings, localCheck, privateCheck);
         repository.healthFor(app.appId())
-                .filter(previous -> !previous.status().equals(snapshot.status()))
+                .filter(previous -> !snapshot.startupGrace() && !previous.status().equals(snapshot.status()))
                 .ifPresent(previous -> {
                     String message = app.appName() + " changed from " + previous.status() + " to " + snapshot.status() + ".";
                     repository.recordEvent(app.appId(), "health_changed", message);

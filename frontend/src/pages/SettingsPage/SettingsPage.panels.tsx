@@ -176,7 +176,6 @@ function StoragePanel({ metrics }: { metrics: SystemMetrics | null }) {
 }
 
 function BackupsPanel({ apps, draft, runtimeRoot, onUpdate }: PanelProps & { apps: AppRuntimeView[] | null; runtimeRoot?: string }) {
-  const protectedApps = apps?.filter((app) => app.backupProtection === 'protected_by_restore_point').length;
   const backups = useBackupReportRepository();
   const backupDestination = backups.report?.destination;
   const backupSchedule = backups.report?.settings;
@@ -217,7 +216,7 @@ function BackupsPanel({ apps, draft, runtimeRoot, onUpdate }: PanelProps & { app
         <Input className="max-w-28 border-sky-400/30 bg-slate-950 text-slate-100" id="settings-backup-retention" max={90} min={1} onChange={(event) => onUpdate({ backupRetentionDays: Number(event.target.value) })} type="number" value={draft.backupRetentionDays} />
       </SettingRow>
       <ReadOnlyRow label="Next scheduled backup" note={`Shown in ${draft.timeZone}.`} value={backupSchedule ? <LocalizedDateTime model={{ empty: 'Not scheduled', timeZone: draft.timeZone, value: backupSchedule.nextRoutineRun }} /> : backups.isLoading ? 'Checking schedule…' : 'Schedule unavailable'} />
-      <ReadOnlyRow label="Apps protected" note="Installed apps with at least one completed restore point." value={apps ? `${protectedApps}/${apps.length}` : 'App information unavailable'} />
+      <ReadOnlyRow label="Apps with verified copies" note="Later changes need a new backup." value={apps && backups.report && !backups.error ? `${backups.report.protectedApps}/${backups.report.totalApps}` : 'App information unavailable'} />
       <section aria-label="Backup location" className="space-y-3 p-4">
         <div className="flex items-start justify-between gap-4">
           <div className="flex gap-3"><HardDrive className="mt-1 size-5 text-primary" /><div><h3 className="font-semibold">Backup location</h3><p className="mt-1 text-sm">{backupDestination ? external ? 'External drive' : 'This device' : 'Location unavailable'}</p></div></div>

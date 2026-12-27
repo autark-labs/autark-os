@@ -1,8 +1,10 @@
+import { useMemo } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { ApplicationStateAPIClient } from '@/api/ApplicationStateAPIClient';
 import type { ApplicationState, ApplicationStateFreshness, ApplicationView } from '@/types/applicationState';
 import {
   applications,
+  visibleInventory,
   applicationStateFreshness,
   applicationStateQueryKey,
   applicationStateUpdatedAt,
@@ -64,9 +66,8 @@ export function useApplicationStateRepository(): ApplicationStateRepositoryView 
 } {
   const query = useApplicationStateQuery();
   const queryClient = useQueryClient();
-  const state = query.data;
-  const error = query.error;
-  const freshness = applicationStateFreshness(state, { transportError: error });
+  const freshness = applicationStateFreshness(query.data, { transportError: query.error });
+  const state = useMemo(() => visibleInventory(query.data, freshness.phase), [query.data, freshness.phase]);
   return {
     applicationState: state,
     applications: applications(state),

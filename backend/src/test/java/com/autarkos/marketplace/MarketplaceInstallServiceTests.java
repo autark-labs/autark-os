@@ -24,6 +24,8 @@ import com.autarkos.marketplace.api.InstallOptionsRequest;
 import com.autarkos.marketplace.catalog.ManifestValidator;
 import com.autarkos.marketplace.catalog.ManifestYamlReader;
 import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
+import com.autarkos.jobs.AutarkOsJobStep;
+import com.autarkos.marketplace.install.InstallJob;
 import com.autarkos.marketplace.install.AppRuntimeMetadataWriter;
 import com.autarkos.marketplace.install.AppAccessChecker;
 import com.autarkos.marketplace.install.CatalogPackageCopier;
@@ -434,9 +436,12 @@ class MarketplaceInstallServiceTests {
         var repository = JpaTestRepositories.installedAppRepository(layout);
         var installer = installService(layout, repository, observedRepository(layout), null);
         var queued = jobs.startReviewedWithJob("once", "install_app", manifest.id(),
-                com.autarkos.marketplace.install.InstallJob.installJobSteps(manifest.name()), active -> {
-                    var result = installer.install(manifest, InstallOptionsRequest.defaults(), step ->
-                            jobs.recordProgress(active.jobId(), List.of(com.autarkos.marketplace.install.InstallJob.installStep(step))));
+                InstallJob.installJobSteps(manifest.name()), active -> {
+                    var live = new java.util.ArrayList<AutarkOsJobStep>();
+                    var result = installer.install(manifest, InstallOptionsRequest.defaults(), step -> {
+                        InstallJob.recordStep(live, step);
+                        jobs.recordProgress(active.jobId(), List.copyOf(live));
+                    });
                     assertThat(result.status()).isEqualTo("installed");
                     throw new AssertionError("simulated process exit");
                 });
@@ -551,6 +556,29 @@ class MarketplaceInstallServiceTests {
     }
 
     @Test
+    void failedImagePreparationDoesNotStartOrRegisterTheApp() {
+        var layout = runtimeLayout();
+        var repository = JpaTestRepositories.installedAppRepository(layout);
+        var manifest = new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator())
+                .findById("mealie").orElseThrow();
+        var docker = new FakeDockerComposeExecutor() {
+            @Override
+            public RuntimeModels.DockerComposeResult pull(Path composeFile, String projectName) {
+                return new RuntimeModels.DockerComposeResult(1, List.of("download interrupted"));
+            }
+
+            @Override
+            public RuntimeModels.DockerComposeResult up(Path composeFile, String projectName) {
+                throw new AssertionError("Starting services after a failed download");
+            }
+        };
+        var result = installService(layout, repository, observedRepository(layout), null, docker).install(manifest);
+        assertThat(result.status()).isEqualTo("failed");
+        assertThat(result.message()).contains("prepare the app images");
+        assertThat(repository.findAppById("mealie")).isEmpty();
+    }
+
+    @Test
     void waitsForContainerHealthBeforeCompletingInstall() throws Exception {
         AutarkOsRuntimeProperties properties = new AutarkOsRuntimeProperties();
         properties.setRuntimeRoot(runtimeRoot.toString());
@@ -579,8 +607,19 @@ class MarketplaceInstallServiceTests {
                 new PostInstallGuideBuilder(),
                 new FakeTailscaleService());
 
-        InstallModels.InstallResult result = installService.install(manifest);
+        var live = new java.util.ArrayList<AutarkOsJobStep>();
+        var phases = new java.util.ArrayList<String>();
+        var result = installService.install(manifest, InstallOptionsRequest.defaults(), step -> {
+            InstallJob.recordStep(live, step);
+            if ("running".equals(step.status())) {
+                phases.add(live.getLast().id());
+                assertThat(live.getLast().finishedAt()).isNull();
+            }
+        });
 
+        assertThat(phases).containsExactly("preparing_app_images", "starting_services", "checking_app_health");
+        assertThat(live).extracting(AutarkOsJobStep::id).doesNotHaveDuplicates();
+        assertThat(live).noneMatch(step -> "running".equals(step.status()));
         assertThat(result.status()).isEqualTo("installed");
         assertThat(result.steps())
                 .anySatisfy(step -> {
@@ -928,6 +967,11 @@ class MarketplaceInstallServiceTests {
 
         private FakeDockerComposeExecutor(List<RuntimeModels.DockerContainerStatus> containers) {
             this.containers = containers;
+        }
+
+        @Override
+        public RuntimeModels.DockerComposeResult pull(Path composeFile, String projectName) {
+            return new RuntimeModels.DockerComposeResult(0, List.of());
         }
 
         @Override

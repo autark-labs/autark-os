@@ -29,6 +29,7 @@ import com.autarkos.marketplace.install.InstalledApp;
 import com.autarkos.marketplace.install.InstalledAppRepository;
 import com.autarkos.marketplace.install.ManagedAppAttestationService;
 import com.autarkos.marketplace.install.AppRuntimeView;
+import com.autarkos.marketplace.install.models.AccessModels;
 import com.autarkos.marketplace.install.models.InstallModels;
 import com.autarkos.marketplace.install.models.RuntimeModels;
 import com.autarkos.apps.recovery.AppRecoveryService;
@@ -87,6 +88,19 @@ class ApplicationInventoryServiceTests {
         assertThat(view.availableActions()).contains(new ApplicationAction("open", "Open", "external", privateUrl, null, false, ""));
         assertThat(view.availableActions()).contains(new ApplicationAction("backup", "Create backup", "action", "/api/backups/apps/syncthing/run", "POST", false, ""));
         assertThat(repository.findAppById("syncthing").orElseThrow().accessUrl()).isEqualTo("http://localhost:18384");
+
+        String localUrl = "http://localhost:18384";
+        var waiting = org.mockito.Mockito.spy(runtime("syncthing", "Syncthing", localUrl));
+        when(waiting.desiredAccess()).thenReturn(new AccessModels.AccessDesiredState(
+                "private", "Private", localUrl, null, 18384, "http", "required", true, false));
+        when(waiting.observedAccess()).thenReturn(new AccessModels.AccessObservedState(
+                localUrl, null, 18384, "http", "waiting", null, null, null, null));
+        var pending = service.apps(DockerInventoryTestData.empty(), List.of(), List.of(waiting), Map.of())
+                .stream().filter(application -> application.id().equals("syncthing")).findFirst().orElseThrow();
+        assertThat(pending.issues()).anySatisfy(issue -> {
+            assertThat(issue.reasonCode()).isEqualTo("private_access_waiting");
+            assertThat(issue.summary()).contains("Tailscale", "HTTPS");
+        });
 
         var stopped = service.apps(DockerInventoryTestData.empty(), List.of(), List.of(runtime("syncthing", "Syncthing", privateUrl, ApplicationRuntimeState.STOPPED)), Map.of())
                 .stream().filter(application -> application.id().equals("syncthing")).findFirst().orElseThrow();

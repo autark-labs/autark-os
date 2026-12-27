@@ -121,7 +121,7 @@ test('Settings does not invent app counts before inventory is available', async 
   await installMockApi(page, 'app-state-unavailable');
   await page.goto('/settings');
   const dialog = page.getByRole('dialog', { name: 'Autark-OS settings' });
-  for (const [group, label] of [[/Apps.*Managed app defaults/, 'Repair coverage'], [/Backups.*Backup schedule/, 'Apps protected'], [/Network.*Local links/, 'Private apps']] as const) {
+  for (const [group, label] of [[/Apps.*Managed app defaults/, 'Repair coverage'], [/Backups.*Backup schedule/, 'Apps with verified copies'], [/Network.*Local links/, 'Private apps']] as const) {
     await dialog.getByRole('button', { name: group }).click();
     await expect(dialog.getByText(label, { exact: true }).locator('../..')).toContainText('App information unavailable');
   }
@@ -195,7 +195,7 @@ test('one inventory keeps foreign evidence separate from managed controls, prote
   await page.goto('/backups');
   await expect(page.getByText('1/1', { exact: true }).first()).toBeVisible();
   await page.goto('/storage?tab=apps&app=vaultwarden');
-  await expect(page.getByText('Verified restore point', { exact: true })).toBeVisible();
+  await expect(page.getByText('Verified copy of earlier data', { exact: true })).toBeVisible();
   await page.goto('/activity');
   await page.getByRole('tab', { name: 'System metrics' }).click();
   await expect(page.getByText('Latest confirmed samples')).toBeVisible();

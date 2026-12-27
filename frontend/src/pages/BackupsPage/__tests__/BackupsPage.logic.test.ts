@@ -6,7 +6,7 @@ test('backup status labels distinguish backups on from recoverable restore point
   assert.equal(backupStatusLabel('unprotected'), 'Excluded from routines');
   assert.equal(backupStatusLabel('not_backed_up'), 'No restore point yet');
   assert.equal(backupStatusLabel('recovery_limited'), 'Recovery limited');
-  assert.equal(backupStatusLabel('protected'), 'Protected by restore point');
+  assert.equal(backupStatusLabel('protected'), 'Verified copy');
 });
 
 test('formats scheduled backup times in the configured time zone', () => {

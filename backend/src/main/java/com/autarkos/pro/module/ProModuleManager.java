@@ -809,9 +809,9 @@ public class ProModuleManager implements ProModuleStatusProvider {
             repository.save(removed(snapshot, job.jobId()));
             progress.succeed(
                     "remove_module",
-                    "Autark Pro module runtime removed.");
+                    "Private extension removed. Local data and installed apps were kept.");
             return AutarkOsJobOutcome.succeeded(
-                    "Autark Pro module data was removed.",
+                    "Autark Pro was removed. Local data and installed apps were kept.",
                     progress.steps());
         } catch (RuntimeException exception) {
             persistFailure(

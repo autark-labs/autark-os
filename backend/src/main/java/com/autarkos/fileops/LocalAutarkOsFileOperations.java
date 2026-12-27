@@ -246,7 +246,10 @@ public class LocalAutarkOsFileOperations {
                 }
                 Path relative = source.relativize(file);
                 String entryName = prefix == null || prefix.isBlank() ? relative.toString() : prefix + "/" + relative;
-                zip.putNextEntry(new ZipEntry(entryName));
+                var entry = new ZipEntry(entryName).setLastModifiedTime(attrs.lastModifiedTime());
+                // Standard ZIP timestamps lose subsecond precision. Older backups lack this marker.
+                entry.setComment("mtime-ns=" + attrs.lastModifiedTime().to(java.util.concurrent.TimeUnit.NANOSECONDS));
+                zip.putNextEntry(entry);
                 // Link targets are validated in metadata. Never read through a link.
                 long copied = 0;
                 if (!attrs.isSymbolicLink()) {

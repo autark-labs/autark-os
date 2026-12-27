@@ -480,6 +480,9 @@ test('narrow view keeps sheets and the backup dialog within the viewport', async
   await expectNoHorizontalOverflow(page);
   await expect(dialog).toContainText('If that checkpoint fails, restoration does not proceed.');
   await expect(page).toHaveScreenshot('backup-restore-dialog-390.png', { fullPage: false });
+  const warning = dialog.getByText(/Current app data will be replaced/);
+  await warning.scrollIntoViewIfNeeded();
+  await expect(warning).toBeInViewport();
   const restoreButton = dialog.getByRole('button', { name: /^Restore$/i });
   await restoreButton.scrollIntoViewIfNeeded();
   await expect(restoreButton).toBeVisible();

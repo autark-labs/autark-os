@@ -97,6 +97,10 @@ public final class InstallModels {
     }
 
     public record InstallStep(String label, String status, String detail, Instant timestamp) {
+        public static InstallStep running(String label) {
+            return new InstallStep(label, AutarkOsStates.JobStatus.RUNNING, "", Instant.now());
+        }
+
         public static InstallStep completed(String label, String detail) {
             return new InstallStep(label, AutarkOsStates.JobStatus.COMPLETED, detail, Instant.now());
         }

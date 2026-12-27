@@ -23,27 +23,33 @@ import com.autarkos.marketplace.model.ApplicationManifest;
 class BackupProtectionPolicyTests {
     private final MarketplaceCatalogService catalog = new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator());
 
+    private String withoutStorage(boolean enabled, ApplicationManifest manifest, List<RestorePoint> points) {
+        var app = new com.autarkos.marketplace.install.InstalledApp(manifest == null ? "missing" : manifest.id(),
+                "App", "running", "/app", "app", "", java.time.Instant.EPOCH);
+        return BackupProtectionPolicy.facts(app, enabled, manifest, points, null).state();
+    }
+
     @Test
-    void onlySupportedCompatibleVerifiedPointsProvideProtection() {
+    void compatibleHistoryWithoutStorageCannotConfirmProtection() {
         var homepage = catalog.findById("homepage").orElseThrow();
         var valid = point("full", "homepage,syncthing", "a".repeat(64), "cold_file", 1, "verified");
-        assertThat(BackupProtectionPolicy.state(true, homepage, List.of(valid))).isEqualTo("protected_by_restore_point");
+        assertThat(withoutStorage(true, homepage, List.of(valid))).isEqualTo("backup_unknown");
         for (var invalid : List.of(
                 point("full", "homepage-other", "a".repeat(64), "cold_file", 1, "verified"),
                 point("full", "homepage", "", "cold_file", 1, "verified"),
                 point("full", "homepage", "a".repeat(64), "cold_file", 2, "verified"),
                 point("full", "homepage", "a".repeat(64), "sqlite_aware", 1, "verified"),
                 point("full", "homepage", "a".repeat(64), "cold_file", 1, "not_checked"))) {
-            assertThat(BackupProtectionPolicy.state(true, homepage, List.of(invalid))).isEqualTo("backup_enabled_no_restore_point");
-            assertThat(BackupProtectionPolicy.state(true, homepage, List.of(invalid, valid))).isEqualTo("protected_by_restore_point");
+            assertThat(withoutStorage(true, homepage, List.of(invalid))).isEqualTo("backup_enabled_no_restore_point");
+            assertThat(withoutStorage(true, homepage, List.of(invalid, valid))).isEqualTo("backup_unknown");
         }
         var unsupported = catalog.findById("immich").orElseThrow();
-        assertThat(BackupProtectionPolicy.state(true, unsupported,
+        assertThat(withoutStorage(true, unsupported,
                 List.of(point("full", "immich", "a".repeat(64), "cold_file", 1, "verified"))))
                 .isEqualTo("backup_enabled_no_restore_point");
-        assertThat(BackupProtectionPolicy.state(false, homepage, List.of(valid))).isEqualTo("protected_by_restore_point");
-        assertThat(BackupProtectionPolicy.state(false, homepage, List.of())).isEqualTo("backup_disabled");
-        assertThat(BackupProtectionPolicy.state(true, null, List.of(valid))).isEqualTo("backup_enabled_no_restore_point");
+        assertThat(withoutStorage(false, homepage, List.of(valid))).isEqualTo("backup_unknown");
+        assertThat(withoutStorage(false, homepage, List.of())).isEqualTo("backup_disabled");
+        assertThat(withoutStorage(true, null, List.of(valid))).isEqualTo("backup_enabled_no_restore_point");
     }
 
     @Test
@@ -53,7 +59,7 @@ class BackupProtectionPolicyTests {
         assertThat(archive.runtime().backupStrategy()).isEqualTo("database_dump_required");
         var files = point("full", archive.id(), "a".repeat(64), "cold_file", 1, "verified");
         assertThat(BackupProtectionPolicy.isCompatible(files, archive)).isFalse();
-        assertThat(BackupProtectionPolicy.state(true, archive, List.of(files))).isEqualTo("backup_enabled_no_restore_point");
+        assertThat(withoutStorage(true, archive, List.of(files))).isEqualTo("backup_enabled_no_restore_point");
     }
 
     @Test
@@ -67,8 +73,8 @@ class BackupProtectionPolicyTests {
             assertThat(BackupProtectionPolicy.isCompatible(RestorePoints.toDomain(row), profile)).isFalse();
             row.recordServiceReleases(BackupProtectionPolicy.release(profile));
             var point = RestorePoints.toDomain(row);
-            assertThat(BackupProtectionPolicy.state(true, profile, List.of(point))).isEqualTo("protected_by_restore_point");
-            assertThat(BackupProtectionPolicy.state(true, changed, List.of(point))).isEqualTo("backup_enabled_no_restore_point");
+            assertThat(withoutStorage(true, profile, List.of(point))).isEqualTo("backup_unknown");
+            assertThat(withoutStorage(true, changed, List.of(point))).isEqualTo("backup_enabled_no_restore_point");
             assertThat(BackupProtectionPolicy.isCompatible(point, catalog.findById(profile.id()).orElseThrow())).isFalse();
         }
     }
