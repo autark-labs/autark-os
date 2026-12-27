@@ -530,6 +530,20 @@ class ApplicationStateServiceTests {
         assertThat(applications(service.refreshNow()).get(1).operation().kind()).isEqualTo("idle");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"homepage,succeeded,failed", "vaultwarden,failed,idle"})
+    void laterFullRestoreClearsOnlyMembersItActuallyRestored(String member, String status, String expected) {
+        var original = lifecycleJob("original", "backup_restore", "42:vaultwarden", "failed", "restore_data");
+        var base = lifecycleJob("later", "backup_restore", "43:all", status, "finish", "2026-06-21T12:10:00Z");
+        var recorded = AutarkOsJobStep.succeeded("record_result:" + member, "Recording restore result", "Saved");
+        var later = new AutarkOsJob(base.jobId(), base.type(), base.subjectId(), base.status(), base.currentStep(),
+                List.of(recorded), base.createdAt(), base.updatedAt(), base.error());
+        var service = createService(() -> List.of(runtimeApp("vaultwarden", "Vaultwarden")),
+                new ObservedServiceService(repository(), noScan()), inventory(),
+                () -> Instant.parse("2026-06-21T12:00:00Z"), () -> List.of(later, original));
+        assertThat(applications(service.refreshNow()).getFirst().operation().kind()).isEqualTo(expected);
+    }
+
     @Test
     void snapshotKeepsFailedTargetedRestoreVisibleOnTargetApp() {
         ApplicationStateService service = createService(

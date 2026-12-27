@@ -213,11 +213,20 @@ public class ApplicationStateService {
                         .filter(candidate -> AutarkOsStates.JobStatus.FAILED.equals(candidate.status()))
                         .filter(candidate -> failedLifecycleJobStillRelevant(candidate, app))
                         .filter(candidate -> matchingJobs.stream().noneMatch(later ->
-                                AutarkOsStates.JobStatus.SUCCEEDED.equals(later.status())
-                                        && later.type().equals(candidate.type())
-                                        && later.updatedAt().isAfter(candidate.updatedAt())))
+                                later.type().equals(candidate.type())
+                                        && later.updatedAt().isAfter(candidate.updatedAt())
+                                        && succeededFor(later, app.appId())))
                         .findFirst().orElse(null));
         return operationState(job, app);
+    }
+
+    private boolean succeededFor(AutarkOsJob job, String appId) {
+        if (AutarkOsStates.JobType.BACKUP_RESTORE.equals(job.type()) && "all".equals(restoreTarget(job.subjectId()))) {
+            // The archive may contain only a subset, and a later member can fail.
+            return job.steps().stream().anyMatch(step -> ("record_result:" + appId).equals(step.id())
+                    && AutarkOsStates.JobStatus.SUCCEEDED.equals(step.status()));
+        }
+        return AutarkOsStates.JobStatus.SUCCEEDED.equals(job.status());
     }
 
     private boolean isLifecycleOperationJob(AutarkOsJob job) {
