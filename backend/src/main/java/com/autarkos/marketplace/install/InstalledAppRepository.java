@@ -100,6 +100,12 @@ public interface InstalledAppRepository extends JpaRepository<InstalledAppEntity
         return findById(appId).map(InstalledApps::app);
     }
 
+    @Transactional
+    default void completeUninstall(String appId, String message) {
+        recordEvent(appId, "uninstalled", message);
+        deleteApp(appId);
+    }
+
     default void deleteApp(String appId) {
         deleteById(appId);
     }

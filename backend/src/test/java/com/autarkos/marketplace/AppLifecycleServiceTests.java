@@ -1123,6 +1123,30 @@ class AppLifecycleServiceTests {
     }
 
     @Test
+    void failedRegistrationRemovalCannotPublishAnUninstallSuccess() throws Exception {
+        var root = runtimeLayout.appRoot("vaultwarden");
+        var data = Files.writeString(root.resolve("sample"), "kept");
+        var owner = repository.ownershipFor("vaultwarden").orElseThrow();
+        try (var db = java.sql.DriverManager.getConnection("jdbc:sqlite:" + runtimeLayout.databasePath());
+                var statement = db.createStatement()) {
+            statement.execute("create trigger reject_remove before delete on installed_apps begin select raise(abort, 'injected removal failure'); end");
+            assertThatThrownBy(() -> service.uninstall("vaultwarden")).isInstanceOf(InstallationException.class);
+            assertThat(composeExecutor.downCalled).isTrue();
+            assertThat(repository.ownershipFor("vaultwarden")).contains(owner);
+            assertThat(composeExecutor.containers.getFirst().state()).isEqualTo("running");
+            assertThat(data).hasContent("kept");
+            assertThat(repository.eventsFor("vaultwarden", 10)).extracting(event -> event.type())
+                    .contains("safety_checkpoint_created").doesNotContain("uninstalled");
+            statement.execute("drop trigger reject_remove");
+        }
+        assertThat(service.uninstall("vaultwarden").status()).isEqualTo("removed");
+        assertThat(repository.ownershipFor("vaultwarden")).isEmpty();
+        assertThat(repository.eventsFor("vaultwarden", 10)).extracting(event -> event.type())
+                .containsOnlyOnce("uninstalled");
+        assertThat(data).hasContent("kept");
+    }
+
+    @Test
     void failedUninstallLeavesAppRecordVisible() {
         composeExecutor.failDown = true;
 
