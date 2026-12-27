@@ -287,8 +287,10 @@ public class ApplicationStateService {
     }
 
     private boolean failedLifecycleJobStillRelevant(AutarkOsJob job, AppRuntimeView app) {
-        if (isFailedFullRestore(job) && !unresolvedRecoveryTargets(job, app.appId())) {
-            return false;
+        if (isFailedFullRestore(job)) {
+            // A successful rollback resolves availability, not the owner's restore request.
+            return unresolvedRecoveryTargets(job, app.appId()) || job.steps().stream().anyMatch(step ->
+                    AutarkOsStates.JobStatus.FAILED.equals(step.status()) && step.id().endsWith(":" + app.appId()));
         }
         if (job != null && !List.of(AutarkOsStates.JobType.START_APP, AutarkOsStates.JobType.STOP_APP,
                 AutarkOsStates.JobType.RESTART_APP, AutarkOsStates.JobType.REPAIR_APP).contains(job.type())) {

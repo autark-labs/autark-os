@@ -104,6 +104,7 @@ public class RecommendedActionService implements RecommendedActionProvider {
     private int priority(AutarkOsIssue issue) {
         return switch (issue.reasonCode()) {
             case "docker_unavailable" -> 10;
+            case "restore_incomplete" -> 18;
             case "app_managed_elsewhere", "app_missing_container", "app_needs_attention" -> 20;
             case AutarkOsStates.BackupState.ENABLED_NO_RESTORE_POINT -> 30;
             case "private_access_needs_setup" -> 40;
