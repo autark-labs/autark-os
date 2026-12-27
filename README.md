@@ -33,7 +33,7 @@ The primary beta path is the portable `.run` installer. Other packaging paths re
 - Installs supported catalog apps with guided install plans.
 - Shows app readiness, access links, backup status, and recovery actions.
 - Starts, pauses, restarts, repairs, backs up, restores, and uninstalls managed apps.
-- Defers new managed-app updates during beta; existing recovery records and rollback paths are retained. Core updates use `autark-os update`.
+- Defers new managed-app updates during beta; keep historical recovery records for review. Core updates use `autark-os update`.
 - Keeps local app data under an Autark-OS runtime directory.
 - Uses Tailscale for private links when the host is signed in and configured.
 - Preserves data by default around risky actions.
@@ -177,7 +177,7 @@ separate terms; purchasing Pro does not itself grant redistribution rights.
 - Checksum verification is available; authenticated release-signature verification awaits a distributed, pinned trust root.
 - Dependency automation is focused on Debian, Ubuntu, and Raspberry Pi OS.
 - App catalog coverage is still early and should be tested app by app.
-- New managed-app updates are deferred during beta. Existing rollback records remain available for recovery; Core updates use `autark-os update`.
+- New managed-app updates are deferred during beta. Keep historical rollback records for review. Core updates use `autark-os update`.
 - Core update verification is conservative during beta. A release is rolled back if the backend is unhealthy or a previously managed app becomes unavailable, blocked, disappears, or changes durable identity.
 - Public network exposure should remain an intentional advanced workflow.
 

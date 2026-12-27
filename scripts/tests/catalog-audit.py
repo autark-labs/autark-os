@@ -40,6 +40,12 @@ def audit(root, jar=None):
           and scope["automaticRepairDefault"] is False, "public defaults")
     check(review["evidence"]["lastQualification"] is None, "qualification record changed")
 
+    for guide, expected_ids in (("catalog-recovery", approved), ("catalog-trials", approved),
+                                ("catalog-exclusions", excluded)):
+        guide_text = (root / f"docs/{guide}.md").read_text()
+        linked = re.findall(r"catalog/apps/([^/]+)/manifest.yaml", guide_text)
+        check(Counter(linked) == Counter(expected_ids), f"{guide} missing, duplicate or unexpected manifest links")
+
     names = {}
     lan = set()
     for key, path in sorted(files.items()):
@@ -77,8 +83,8 @@ def audit(root, jar=None):
     if jar:
         with ZipFile(jar) as archive:
             prefix = "BOOT-INF/classes/"
-            actual = Counter(n for n in archive.namelist() if n.startswith(prefix + "catalog/")
-                             and not n.endswith("/") or n == prefix + "beta-scope.json")
+            actual = Counter(n for n in archive.namelist() if (n.startswith(prefix + "catalog/")
+                             and not n.endswith("/")) or n == prefix + "beta-scope.json")
             expected = {prefix + str(p.relative_to(resources)): p for p in
                         [resources / "beta-scope.json", *(resources / "catalog").rglob("*")] if p.is_file()}
             for name in sorted(actual.keys() | expected.keys()):

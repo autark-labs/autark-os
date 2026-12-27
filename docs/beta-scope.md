@@ -55,6 +55,8 @@ This is a curated selection of common self-hosted tools that fit the current run
 
 Twenty-two manifests are new; ten previously excluded apps are now eligible alongside the three starters. More complex integrations remain excluded: multi-container databases, host networking/device discovery, host DNS takeover, Docker-admin access and shared media-library orchestration are not added in this pass. Bazarr is excluded because its useful subtitle workflow depends on shared libraries this runtime does not configure.
 
+Compare [candidate storage](catalog-recovery.md), [owner trials](catalog-trials.md) and [excluded definitions](catalog-exclusions.md) with `python3 scripts/tests/catalog-audit.py` (requires PyYAML). Add `--jar PATH` to compare the packaged scope and catalog against this checkout. Also run the public boundary checks and the starter handoff source test.
+
 ### Setup boundaries
 
 - The installer uses managed folders, not arbitrary existing-folder imports. Media apps may need content copied into those folders and a library selected in the upstream app.
@@ -105,7 +107,7 @@ The intended backup promise is narrow: stop the supported app as required, copy 
 | Separate-copy installs for excluded apps | Canonical ownership and observed-service actions are explicitly unavailable, including failed-install retry actions. Review of existing resources remains separate from a new install. |
 | Pro activation and private-extension installation/update | Removed from primary navigation and activation controls; direct activation/check/install requests return 409. Existing `/pro` status, license checks, module rendering, confirmed removal and deactivation remain available for compatibility/support. |
 | Native mobile | No Core release dependency or beta distribution requirement. Mobile-browser core flows remain in scope. |
-| Managed-app updates | Capability and plan endpoints explain deferral; apply returns 409 without creating a job. Existing jobs and recovery records are not deleted. Reviewed rollback of an existing installation is deliberately retained as recovery, not advertised as a new beta update workflow. |
+| Managed-app updates | This checkout has no managed-image update or rollback API. Keep any historical [snapshot records](../backend/src/main/resources/db/migration/V18__managed_app_update_snapshots.sql) for review. Core update and rollback are separate. |
 | Automatic repair | Off for new settings defaults. Existing owner settings are not overwritten. Docker restart policies remain unchanged; Guardian correctness is a separate story. |
 | Public exposure, Docker-admin apps, host DNS takeover | Not added to the roster or required for Core. Existing owner networking is not reconfigured. |
 | Arbitrary storage and foreign resources | No automatic adoption, migration or deletion is introduced. Existing advanced review/confirmation paths remain; they are not a promise to support every layout. |

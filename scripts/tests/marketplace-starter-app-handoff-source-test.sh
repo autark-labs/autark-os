@@ -1,20 +1,14 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-source_file="${repo_root}/frontend/src/pages/MarketplacePage/MarketplacePage.tsx"
-app_list_file="${repo_root}/frontend/src/pages/MarketplacePage/MarketplaceAppList.tsx"
-repository_file="${repo_root}/frontend/src/repositories/discoverRepository.ts"
-logic_file="${repo_root}/frontend/src/pages/MarketplacePage/extensions/MarketplacePage.logic.ts"
-
-grep -q "Start with" "${app_list_file}"
-grep -q 'aria-label="Starter app recommendation"' "${app_list_file}"
-grep -q "starterRecommendations" "${source_file}"
-grep -q "useDiscoverReadinessQuery" "${source_file}"
-grep -q "openAppDetails" "${source_file}"
-grep -q "SystemAPIClient.onboarding" "${repository_file}"
-grep -q "useSystemDoctorQuery" "${repository_file}"
-grep -q "recommendedApps" "${logic_file}"
-grep -q "Docker setup is needed first" "${logic_file}"
-grep -q "Private access can wait" "${logic_file}"
-grep -q "lightweight" "${logic_file}"
+cd "$(dirname "${BASH_SOURCE[0]}")/../../frontend/src"
+# Pair this wiring check with StarterInstallsTests and MarketplacePage.logic.test.ts.
+grep -Fq 'starterCatalogForDiscover(apps.map(' pages/MarketplacePage/MarketplacePage.tsx
+grep -Fq 'starterIds.has(view.application.id)' pages/MarketplacePage/MarketplacePage.tsx
+grep -Fq 'openAppDetails' pages/MarketplacePage/MarketplacePage.tsx
+grep -Fq '<StarterApps />' pages/MarketplacePage/MarketplaceAppList.tsx
+grep -Fq '<StarterReview revision="initial" ids={selected.map(app => app.id)}' pages/OnboardingPage/OnboardingWizard.tsx
+grep -Fq 'DiscoverAPIClient.starterPreview(id)' components/autark-os/StarterApps.tsx
+grep -Fq 'preview?.valid && preview.planId' components/autark-os/StarterApps.tsx
+grep -Fq 'DiscoverAPIClient.approveStarters(revision, choices)' components/autark-os/StarterApps.tsx
+grep -Fq 'ids={status.pending} revision={status.revision}' components/autark-os/StarterApps.tsx
