@@ -46,7 +46,7 @@ This is a curated selection of common self-hosted tools that fit the current run
 
 | Group | Apps |
 | --- | --- |
-| Dashboards and utilities | Homepage, Heimdall, Uptime Kuma, Gotify, Changedetection.io, Stirling PDF |
+| Dashboards and utilities | Homepage, Heimdall, Uptime Kuma, Gotify, changedetection.io, Stirling PDF |
 | Reading, notes and publishing | FreshRSS, Memos, SilverBullet, Flatnotes, Trilium Notes, DokuWiki, Wiki.js, Grav |
 | Household and productivity | Actual Budget, Mealie, Grocy, Wallos, Kanboard |
 | Media libraries | Jellyfin, Audiobookshelf, Navidrome, Kavita, Komga, Tautulli |
