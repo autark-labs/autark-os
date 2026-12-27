@@ -156,6 +156,70 @@ class BackupServiceCanonicalAppTests {
         assertThat(archives.createCheckpoint(app, paths, "pre_restore").verificationStatus()).isEqualTo("verified");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"app", "full", "restore", "rollback"})
+    void failedProgressWriteCannotSkipAvailabilityRecovery(String operation) throws Exception {
+        var layout = runtimeLayout();
+        var installed = JpaTestRepositories.installedAppRepository(layout);
+        var points = JpaTestRepositories.backupRepository(layout);
+        var app = installed("homepage", "Homepage", layout);
+        installed.save(app);
+        saveOwned(installed, app);
+        var owner = installed.ownershipFor("homepage");
+        var data = Files.writeString(Files.createDirectories(layout.appRoot("homepage").resolve("config"))
+                .resolve("bookmarks.yaml"), "original");
+        var docker = new ObservedWriterDockerComposeExecutor();
+        var catalog = new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator());
+        var jobs = spy(new com.autarkos.jobs.AutarkOsJobService(JpaTestRepositories.jobRepository(layout), Runnable::run, false));
+        var service = backupService(layout, installed, points, catalog,
+                new AutarkOsFileOpsService(layout, new LocalAutarkOsFileOperations()), docker, "homepage", jobs);
+        var point = service.run("homepage").restorePoint();
+        Files.writeString(data, "current");
+        boolean rollback = operation.equals("rollback");
+        boolean restoring = rollback || operation.equals("restore");
+        var injected = new java.util.concurrent.atomic.AtomicBoolean();
+        org.mockito.Mockito.doAnswer(call -> {
+            List<com.autarkos.jobs.AutarkOsJobStep> steps = call.getArgument(1);
+            if (rollback && steps.stream().anyMatch(step ->
+                    step.id().equals("restore_data:homepage") && step.status().equals("succeeded"))) {
+                assertThat(data).hasContent("original");
+                throw new IllegalStateException("Lost acknowledgement after publication");
+            }
+            boolean target = steps.stream().anyMatch(step -> rollback
+                    ? step.id().equals("rollback:homepage") && step.status().equals("running")
+                    : restoring
+                    ? step.id().equals("stop_apps:homepage") && step.status().equals("failed")
+                    : step.id().equals("resume_apps") && step.status().equals("running"));
+            if (target && injected.compareAndSet(false, true)) throw new IllegalStateException("Progress unavailable");
+            return call.callRealMethod();
+        }).when(jobs).recordProgress(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyList());
+        var plan = service.restorePlan(point.id(), "homepage");
+        var job = jobs.start(restoring ? "backup_restore" : "backup", "homepage", BackupJobs.steps(), () -> {
+            if (restoring) {
+                docker.failNextStoppedObservation = !rollback;
+                var result = service.restore(point.id(), "homepage", plan.planId());
+                return BackupJobs.outcome(result.status(), result.message(), jobs);
+            }
+            return BackupJobs.outcome(operation.equals("full") ? service.runFullBackup("manual") : service.run("homepage"), jobs);
+        });
+        jobs.runQueuedJobsNow();
+        assertThat(injected).isTrue();
+        assertThat(jobs.findById(job.jobId()).orElseThrow().status()).isEqualTo("failed");
+        assertThat(docker.running).as("resume even when recording progress fails").isTrue();
+        assertThat(data).hasContent("current");
+        assertThat(installed.ownershipFor("homepage")).isEqualTo(owner);
+        if (restoring) {
+            assertThat(service.restore(point.id(), "homepage", service.restorePlan(point.id(), "homepage").planId()).status())
+                    .isEqualTo("completed");
+            assertThat(data).hasContent("original");
+        } else {
+            assertThat((operation.equals("full") ? service.runFullBackup("manual") : service.run("homepage"))
+                    .restorePoint().verificationStatus()).isEqualTo("verified");
+        }
+        assertThat(docker.running).isTrue();
+        assertThat(installed.ownershipFor("homepage")).isEqualTo(owner);
+    }
+
     static java.util.stream.Stream<String> candidates() {
         return com.autarkos.system.BetaScope.CURRENT.apps().stream().map(app -> app.id());
     }

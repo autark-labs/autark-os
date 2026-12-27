@@ -67,7 +67,7 @@ class RestoreExecutor {
                 restoreApp(point, app, logs);
                 restored.add(app.appId());
             } catch (RuntimeException failure) {
-                progress.fail(userMessage(failure));
+                recordRecoveryProgress(failure, () -> progress.fail(userMessage(failure)));
                 if (!"full".equals(plan.scope())) throw failure;
                 var remaining = apps.subList(index + 1, apps.size());
                 String restoredNames = apps.subList(0, index).stream().map(InstalledApp::appName).collect(java.util.stream.Collectors.joining(", "));
@@ -122,12 +122,13 @@ class RestoreExecutor {
             logs.add(startAndCheck(app, logs).message());
             progress.complete("start_apps:" + app.appId(), "App is running and its health was checked.");
         } catch (RuntimeException | IOException failure) {
-            progress.fail(userMessage(failure));
+            recordRecoveryProgress(failure, () -> progress.fail(userMessage(failure)));
             String message = "Restore failed for " + app.appName() + ": " + userMessage(failure);
             if (dataChanging && safetyPoint != null) {
                 try {
                     // Publication may have succeeded before a drive or startup check failed.
-                    progress.start("rollback:" + app.appId(), "Restoring verified safety checkpoint for " + app.appName());
+                    recordRecoveryProgress(failure, () -> progress.start("rollback:" + app.appId(),
+                            "Restoring verified safety checkpoint for " + app.appName()));
                     appLifecycleService.checkpointDataChanging(checkpoint);
                     appLifecycleService.stopAndConfirm(app.appId());
                     var safetyIntegrity = backupVerificationService.restoreIntegrity(safetyPoint);
@@ -137,10 +138,11 @@ class RestoreExecutor {
                     var recoveryFailure = appLifecycleService.resumeAfterCheckpoint(checkpoint);
                     message += " The verified pre-restore data was restored; the requested restore was rolled back."
                             + recoveryFailure.map(reason -> " " + reason).orElse("");
-                    progress.complete("rollback:" + app.appId(), message);
-                    installedAppRepository.recordEvent(app.appId(), "restore_rolled_back", message);
+                    String outcome = message;
+                    recordRecoveryProgress(failure, () -> progress.complete("rollback:" + app.appId(), outcome));
+                    recordRecoveryProgress(failure, () -> installedAppRepository.recordEvent(app.appId(), "restore_rolled_back", outcome));
                 } catch (RuntimeException | IOException recoveryFailure) {
-                    progress.fail(userMessage(recoveryFailure));
+                    recordRecoveryProgress(recoveryFailure, () -> progress.fail(userMessage(recoveryFailure)));
                     message += " Autark-OS also could not restore the safety checkpoint. Keep the app stopped and review checkpoint #"
                             + safetyPoint.id() + " in Backups before starting it.";
                     appLifecycleService.failCheckpoint(checkpoint, false, message);
@@ -172,6 +174,16 @@ class RestoreExecutor {
             throw new InstallationException("Post-restore health check failed for " + app.appName() + ": " + health.message());
         }
         return result;
+    }
+
+    // Progress is secondary to recovering data and availability. Never skip a safety
+    // operation or report a completed rollback as failed because history was unavailable.
+    private void recordRecoveryProgress(Exception cause, Runnable write) {
+        try {
+            write.run();
+        } catch (RuntimeException unavailable) {
+            if (cause != unavailable) cause.addSuppressed(unavailable);
+        }
     }
 
     private String userMessage(Exception exception) {
