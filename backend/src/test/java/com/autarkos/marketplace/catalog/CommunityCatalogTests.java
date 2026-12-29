@@ -92,6 +92,21 @@ class CommunityCatalogTests {
     }
 
     @Test
+    void generatedSecretReviewAcceptsOnlyDistinctNamesAndHasNoSideEffects() throws Exception {
+        for (String input : List.of("null", "[\"PATH\"]", "[\"LD_PRELOAD\"]", "[\"APP_KEY=value\"]",
+                "[\"APP_KEY\",\"APP_KEY\"]", "[null]", "[{\"value\":\"APP_KEY\"}]", "[\"app_secret\"]")) {
+            var rejected = replace("\"secrets\": []", "\"secrets\": [], \"generatedSecrets\": " + input);
+            assertThatThrownBy(() -> CommunityDefinition.parse(rejected)).isInstanceOf(IllegalArgumentException.class);
+        }
+        var definition = replace("\"secrets\": []", "\"secrets\": [], \"generatedSecrets\": [\"APP_KEY\"]");
+        var api = api(approved(definition));
+        api.perform(post(URL + "/install-preview")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.warnings[1].message").value(org.hamcrest.Matchers.containsString("APP_KEY")));
+        assertThat(CommunityDefinition.parse(definition).changesFrom(bytes)).hasSize(1);
+        assertThat(layout.appRoot(ID).resolve(".autark-secrets.env")).doesNotExist();
+    }
+
+    @Test
     void controlledBetaAndUntrustedRequestsCannotBypassAdmission() throws Exception {
         var beta = new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator());
         var collision = replace("it-tools", "grafana");

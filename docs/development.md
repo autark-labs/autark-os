@@ -234,10 +234,33 @@ The release file is never used as a recovery dependency for installed apps.
 Core accepts a narrow subset of the contributor format here. Each entry
 needs a digest-pinned image for the host architecture, one HTTP dashboard
 bound to server loopback, managed folders only and HTTPS project and setup
-links. Core rejects unsupported settings and secret inputs. Review shows the
+links. Core rejects user-supplied settings and secret values. Review shows the
 source, requested access and storage, independent backup requirement and
 upstream handoff. A changed definition, permissions or port requires a new
 review before queued execution.
+
+### Generated recipe secrets
+
+For an app that needs a stable random value, declare environment variable names
+in `generatedSecrets`, for example `["HBOX_AUTH_API_KEY_PEPPER"]`. The list is
+optional. Use at most eight distinct uppercase names, each up to 64 characters
+and ending in `_KEY`, `_SECRET`, `_PASSWORD`, `_TOKEN` or `_PEPPER`. Never
+submit the values. The owner sees the names and retention warning in Discover.
+The approved recipe and names are bound to the queued plan.
+
+On first install Core generates 48 random bytes per name and writes each as
+96 hex characters to `.autark-secrets.env` beside the app's Compose file.
+This private file stays outside the mounted data folders. Docker supplies the
+values to the app through its environment. The app and Docker administrators
+can read them. Do not share Docker inspection output or expanded Compose files.
+
+Removal retains this file. Back it up privately with the corresponding data
+and restore it with the app directory's owner and mode 0600 on the file.
+Core refuses missing secrets alongside retained data, changed sets of names,
+mismatched projects or image repositories, linked files and unexpected file
+permissions. Recover the original file before retrying. Earlier hand-configured
+installs need separate migration. Generating a replacement could invalidate
+existing keys. This feature does not qualify a backup or restore.
 
 Discover reports qualification separately for each definition digest, version
 and host architecture. A startup response gives no assurance of first use,
@@ -253,7 +276,7 @@ requirements still apply.
 Run the local policy checks from the Core checkout.
 
 ```sh
-(cd backend && ./gradlew --max-workers=3 test --tests '*CommunityCatalogTests' --tests '*HostedCatalogTests' --tests '*CommunityRemovalTests')
+(cd backend && ./gradlew --max-workers=3 test --tests '*CommunityCatalogTests' --tests '*HostedCatalogTests' --tests '*CommunityRemovalTests' --tests '*GeneratedAppSecretsTests')
 (cd frontend && yarn test:e2e --workers=2 e2e/discover-action-contract.spec.ts e2e/discover-dense-rail.spec.ts)
 ```
 

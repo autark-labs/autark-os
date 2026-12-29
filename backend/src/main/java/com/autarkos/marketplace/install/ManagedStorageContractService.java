@@ -229,6 +229,10 @@ public class ManagedStorageContractService {
             var services = composeServices(composeFile);
             if (release != null && (release.runtime().multiService() || release.externalRecipe())) {
                 verifiedServiceImages(release, services);
+                if (release.externalRecipe() && !release.runtime().generatedSecrets().isEmpty()) {
+                    var service = (Map<?, ?>) services.get(release.runtime().containerName());
+                    GeneratedAppSecrets.verify(release, composeFile.getParent(), service.get("env_file"));
+                }
             }
             return readMounts(services);
         } catch (IOException | RuntimeException exception) {

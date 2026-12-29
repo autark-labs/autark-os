@@ -203,6 +203,7 @@ public class MarketplaceInstallService {
             appRoot = directoryManager.prepare(manifest, guided != null);
             recordStep(steps, sink, InstallModels.InstallStep.completed("Creating safe storage", appRoot.toString()));
 
+            if (manifest.externalRecipe()) GeneratedAppSecrets.prepare(manifest, appRoot);
             if (guided == null) packageCopier.copyManifest(manifest, appRoot);
             else guided.prepare(appRoot);
             packageCopier.copyProvisionedFiles(manifest, appRoot);

@@ -125,6 +125,9 @@ public class ComposeRenderer {
         appendNetwork(yaml, manifest);
         appendPorts(yaml, manifest, runtimeConfiguration.ports(), runtimeConfiguration.accessMode());
         appendVolumes(yaml, manifest, manifest.runtime().volumes(), runtimeConfiguration);
+        if (manifest.externalRecipe() && !manifest.runtime().generatedSecrets().isEmpty()) {
+            yaml.append("    env_file: ./").append(GeneratedAppSecrets.FILE).append("\n");
+        }
         var environment = manifest.runtime().environment();
         appendEnvironment(yaml, "homepage".equals(manifest.id())
                 ? homepageEnvironment(environment, runtimeConfiguration) : environment);

@@ -30,7 +30,12 @@ public class RuntimeDirectoryManager {
             throw new InstallationException("The saved setup does not match this installation. Review My Apps.");
         }
         try {
-            Files.createDirectories(appRoot);
+            if (manifest.externalRecipe() && !manifest.runtime().generatedSecrets().isEmpty()) {
+                var mode = java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x");
+                Files.createDirectories(appRoot, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(mode));
+            } else {
+                Files.createDirectories(appRoot);
+            }
             Files.createDirectories(appRoot.resolve("config"));
             Files.createDirectories(appRoot.resolve("logs"));
             for (String backupPath : manifest.runtime().backupPaths()) {

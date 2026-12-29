@@ -41,10 +41,13 @@ The [community catalog](https://github.com/autark-labs/community-catalog) has a 
 review plans and a signed release tool. The initial recipes are IT-Tools,
 Adminer, draw.io, Homebox and OpenSpeedTest. Owners can also maintain private recipes
 with a separate approval hash. Both paths use Discover and the install queue.
-The first scope is a single HTTP container with no required environment
-values. [Homebox PR #1](https://github.com/autark-labs/community-catalog/pull/1)
-exercised the hosted contributor workflow with persistent storage. Live
-installation and an independent external contribution remain pilot work.
+The first scope is a single HTTP container. Recipes can request
+[generated secrets](development.md#generated-recipe-secrets) by name. User-supplied
+environment values remain out of scope. [Homebox PR #1](https://github.com/autark-labs/community-catalog/pull/1)
+exercised the hosted contributor workflow with persistent storage. The first
+live pilot exposed a missing Homebox API key pepper. Test generated secrets
+on a clean install and reinstall before expanding. An independent external
+contribution is still outstanding.
 
 ## What the labels will mean
 

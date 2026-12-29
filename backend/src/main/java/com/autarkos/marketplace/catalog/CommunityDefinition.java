@@ -20,7 +20,11 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 /** A restricted data format. Trust comes from the host's approved index, never the submitted JSON. */
 record CommunityDefinition(int schemaVersion, String id, String name, String description, String source,
         String setup, String maintainer, Image image, Web web, List<Folder> folders, List<String> settings,
-        List<String> secrets, String probe) {
+        List<String> secrets, String probe, List<String> generatedSecrets) {
+    CommunityDefinition {
+        generatedSecrets = generatedSecrets == null ? List.of() : List.copyOf(generatedSecrets);
+    }
+
     record Image(String repository, String version, String digest, List<String> architectures) {}
     record Web(int port, String protocol) {}
     record Folder(String name, String target) {}
@@ -46,7 +50,9 @@ record CommunityDefinition(int schemaVersion, String id, String name, String des
     static CommunityDefinition parse(byte[] bytes) {
         require(bytes != null && bytes.length <= MAX_BYTES);
         try {
-            var app = JSON.readValue(bytes, CommunityDefinition.class);
+            var tree = JSON.readTree(bytes);
+            require(tree != null && !tree.path("generatedSecrets").isNull());
+            var app = JSON.treeToValue(tree, CommunityDefinition.class);
             require(app != null && app.schemaVersion == 1 && validId(app.id));
             app.validate();
             return app;
@@ -73,6 +79,10 @@ record CommunityDefinition(int schemaVersion, String id, String name, String des
         require(web != null && "http".equals(web.protocol) && web.port > 0 && web.port <= 65535);
         require(probe == null || probe.length() <= 150 && probe.matches("/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]*"));
         require(settings != null && settings.isEmpty() && secrets != null && secrets.isEmpty());
+        require(generatedSecrets.size() <= 8 && new HashSet<>(generatedSecrets).size() == generatedSecrets.size());
+        for (String name : generatedSecrets) {
+            require(name.length() <= 64 && name.matches("[A-Z][A-Z0-9_]*_(SECRET|KEY|PEPPER|TOKEN|PASSWORD)"));
+        }
         require(folders != null && folders.size() <= 12);
         Set<String> names = new HashSet<>(), targets = new HashSet<>();
         for (var folder : folders) {
@@ -114,6 +124,9 @@ record CommunityDefinition(int schemaVersion, String id, String name, String des
         }
         if (!image.digest.equals(before.image.digest)) changes.add("Container image changed. Review the pinned image.");
         if (!web.equals(before.web)) changes.add("HTTP port changed from " + before.web.port + " to " + web.port + ".");
+        if (!Set.copyOf(generatedSecrets).equals(Set.copyOf(before.generatedSecrets))) {
+            changes.add("The requested generated secrets changed. Check the app's recovery requirements.");
+        }
         for (Folder f : before.folders) {
             if (!folders.contains(f)) changes.add("No longer mounts " + f.name + " at " + f.target + ".");
         }
@@ -134,7 +147,7 @@ record CommunityDefinition(int schemaVersion, String id, String name, String des
                 "autark-os-" + id, root, List.of(preferredPort + ":" + web.port),
                 folders.stream().map(f -> root + "/" + f.name + ":" + f.target).toList(),
                 List.of(), List.of("autark-os.managed=true", "autark-os.app-id=" + id, "autark-os.version=" + image.version),
-                folders.stream().map(Folder::name).toList(), "review_required", 0, false, List.of(), List.of());
+                folders.stream().map(Folder::name).toList(), "review_required", 0, false, List.of(), List.of(), generatedSecrets);
         var usage = new UsageManifest("web-app", "open-app", "Open app", "Check app setup", warning,
                 false, List.of("Follow the upstream setup guide at " + setup), List.of(), List.of());
         var access = new AccessManifest("web", "none", false, true, List.of(), true);

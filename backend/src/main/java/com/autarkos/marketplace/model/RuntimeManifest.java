@@ -17,7 +17,17 @@ public record RuntimeManifest(
         int backupContractVersion,
         boolean privileged,
         List<RuntimeProvisionedFile> provisionedFiles,
-        List<RuntimeServiceManifest> services) {
+        List<RuntimeServiceManifest> services,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_EMPTY)
+        List<String> generatedSecrets) {
+
+    public RuntimeManifest(String containerName, String composeProject, String image, String network,
+            String runtimeRoot, List<String> ports, List<String> volumes, List<String> environment,
+            List<String> labels, List<String> backupPaths, String backupStrategy, int backupContractVersion,
+            boolean privileged, List<RuntimeProvisionedFile> provisionedFiles, List<RuntimeServiceManifest> services) {
+        this(containerName, composeProject, image, network, runtimeRoot, ports, volumes, environment, labels,
+                backupPaths, backupStrategy, backupContractVersion, privileged, provisionedFiles, services, List.of());
+    }
 
     public RuntimeManifest(
             String containerName,
