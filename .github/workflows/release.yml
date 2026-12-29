@@ -27,12 +27,9 @@ on:
         description: Optional public release notes URL
         required: false
         type: string
-  push:
-    tags:
-      - "v*"
 
 concurrency:
-  group: autark-os-release-${{ github.ref_name || inputs.version }}
+  group: autark-os-release-${{ inputs.version }}
   cancel-in-progress: false
 
 permissions:
@@ -40,7 +37,7 @@ permissions:
 
 jobs:
   prepare:
-    name: Resolve release inputs
+    name: Check release inputs, repository boundary and installer
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.release.outputs.version }}
@@ -53,31 +50,17 @@ jobs:
       - name: Resolve and validate release identity
         id: release
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          REF_NAME: ${{ github.ref_name }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_CHANNEL: ${{ inputs.channel }}
           INPUT_MODE: ${{ inputs.mode }}
           INPUT_RELEASE_NOTES_URL: ${{ inputs.release_notes_url }}
         run: |
           set -euo pipefail
-          if [[ "${EVENT_NAME}" == "push" ]]; then
-            tag="${REF_NAME}"
-            version="${tag#v}"
-            mode="draft"
-            if [[ "${version}" == *-* ]]; then
-              channel="beta"
-            else
-              channel="stable"
-            fi
-            release_notes_url=""
-          else
-            version="${INPUT_VERSION#v}"
-            tag="v${version}"
-            channel="${INPUT_CHANNEL}"
-            mode="${INPUT_MODE}"
-            release_notes_url="${INPUT_RELEASE_NOTES_URL}"
-          fi
+          version="${INPUT_VERSION#v}"
+          tag="v${version}"
+          channel="${INPUT_CHANNEL}"
+          mode="${INPUT_MODE}"
+          release_notes_url="${INPUT_RELEASE_NOTES_URL}"
           [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] || {
             printf 'Invalid release version: %s\n' "${version}" >&2
             exit 1
@@ -102,61 +85,20 @@ jobs:
             printf 'published_at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           } >>"${GITHUB_OUTPUT}"
 
-  browser-regression:
-    name: Browser regression gate
-    needs: prepare
-    runs-on: ubuntu-24.04
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
       - name: Check out release source
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
 
       - name: Check Pro public/private repository boundary
-        working-directory: .
         run: |
           bash scripts/check-pro-public-boundary.sh
           python3 scripts/tests/public-boundary-test.py
 
-      - name: Set up Node.js
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          node-version: "22"
-          cache: yarn
-          cache-dependency-path: frontend/yarn.lock
-
-      - name: Install Yarn 1
-        run: npm install --global yarn@1.22.22
-        working-directory: .
-
-      - name: Install frontend dependencies
-        run: yarn install --frozen-lockfile
-
-      - name: Install the Chromium test browser
-        run: yarn playwright install --with-deps chromium
-
-      - name: Validate Pro development simulator contracts
-        working-directory: .
-        run: node --test tools/pro-simulator/server.test.mjs
-
-      - name: Run browser regression coverage
-        run: yarn test:e2e
-
-      - name: Upload the Playwright report
-        if: always()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: release-playwright-report
-          path: frontend/playwright-report
-          if-no-files-found: ignore
-          retention-days: 14
+      - name: Check installer, updates and recovery
+        run: bash scripts/tests/release-contract-suite.sh shared
 
   build:
     name: Build ${{ matrix.architecture }} artifacts
-    needs:
-      - prepare
-      - browser-regression
+    needs: prepare
     strategy:
       fail-fast: false
       matrix:
@@ -203,18 +145,24 @@ jobs:
         working-directory: frontend
         run: yarn install --frozen-lockfile
 
-      - name: Validate frontend
+      - name: Validate frontend once
+        if: matrix.architecture == 'amd64'
         working-directory: frontend
-        run: yarn typecheck && yarn lint && yarn test && yarn check:ui-tokens
+        run: yarn typecheck && yarn lint && yarn test
 
-      - name: Test and build application
+      - name: Build native application and run backend tests once
         working-directory: backend
         env:
           AUTARK_OS_BUILD_VERSION: ${{ needs.prepare.outputs.version }}
           AUTARK_OS_BUILD_SHA: ${{ github.sha }}
           AUTARK_OS_BUILD_DATE: ${{ needs.prepare.outputs.published_at }}
           AUTARK_OS_PRIVATE_SOURCEMAPS: "1"
-        run: ./gradlew test bootJar --console=plain
+        run: |
+          if [[ "$(dpkg --print-architecture)" == amd64 ]]; then
+            ./gradlew test bootJar --console=plain
+          else
+            ./gradlew bootJar --console=plain
+          fi
 
       - name: Retain backend test failures
         if: failure()
@@ -236,8 +184,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Run installer and release contracts
-        run: bash scripts/tests/release-contract-suite.sh
+      - name: Check native packaging and start the bundled runtime
+        run: bash scripts/tests/release-contract-suite.sh native
 
       - name: Build architecture-specific artifacts
         env:
@@ -315,7 +263,13 @@ jobs:
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: autark-os-release-${{ matrix.architecture }}
-          path: release/ci-${{ needs.prepare.outputs.version }}-${{ matrix.architecture }}/
+          # The composer needs only the manifest and three packaged files.
+          path: |
+            release/ci-${{ needs.prepare.outputs.version }}-${{ matrix.architecture }}/autark-os-artifacts.json
+            release/ci-${{ needs.prepare.outputs.version }}-${{ matrix.architecture }}/*.run
+            release/ci-${{ needs.prepare.outputs.version }}-${{ matrix.architecture }}/*.tar.gz
+            release/ci-${{ needs.prepare.outputs.version }}-${{ matrix.architecture }}/*.deb
+          compression-level: 0
           if-no-files-found: error
           retention-days: 14
 
@@ -374,6 +328,7 @@ jobs:
         with:
           name: autark-os-release-${{ needs.prepare.outputs.version }}
           path: release-ready/
+          compression-level: 0
           if-no-files-found: error
           retention-days: 30
 

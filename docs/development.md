@@ -130,8 +130,21 @@ Keep [installer eligibility](technical-installation.md#supported-hosts) separate
 from [release qualification](beta-scope.md). For each candidate, report which
 checks ran on each host and leave untested combinations unqualified.
 
-1. Run the full backend and browser suites, `bash scripts/tests/release-contract-suite.sh`
-   on a disposable runner with sudo, and `bash scripts/check-pro-public-boundary.sh`.
+Start **Build Autark-OS release** manually in GitHub Actions. Select
+**rehearsal** (the default) for a downloadable test build. Only **draft**
+creates a GitHub release for review. Use the version without the leading
+`v`. Tag pushes never trigger a build.
+
+The workflow checks the public boundary and shared installer, update and
+recovery contracts before starting the native builds. AMD64 runs the frontend
+checks and backend tests once. Both AMD64 and ARM64 build their own JAR,
+exercise the bundled runtime, sign and verify their packages. The combined
+manifest requires both builds to pass. Browser tests use simulated APIs and
+are available locally with `cd frontend && yarn test:e2e` when useful.
+
+1. To reproduce the contracts locally, run `bash scripts/tests/release-contract-suite.sh shared`
+   on a disposable runner. The `native` group also needs a release-identified
+   boot JAR and passwordless sudo. Omitting the group runs both.
    Check each extracted bundle with `sha256sum -c SHA256SUMS` and run
    `python3 scripts/verify-release-contents.py` against its backend JAR.
 2. Test a clean install and restart. On a second guest with a managed app and

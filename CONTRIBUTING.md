@@ -94,15 +94,18 @@ AUTARK_OS_BACKEND_URL=http://localhost:8092 yarn dev
 ## Validation Before Opening A PR
 
 Run the smallest relevant checks for your change. Branch pushes and pull requests
-run the public/private boundary scan, including documentation changes. Code changes
+run the public/private boundary scan, including documentation changes. Code changes in pull requests and on main
 also compile Java, exercise access and ownership rules, and run frontend type,
 lint, unit, design token and simulator checks. A newer push cancels stale runs.
 
-For UI changes, run the affected Playwright specs locally with
-`cd frontend && yarn test:e2e <spec>`. Maintainers can run the full
-[release workflow](.github/workflows/release.yml) in rehearsal mode before
-tagging. The browser suite, all backend tests, installer contracts and package
-checks remain part of release qualification on the path to a draft release.
+Playwright is optional and local. For UI changes, select the affected specs
+with `cd frontend && yarn test:e2e <spec>`. These use simulated APIs.
+
+Maintainers start the [release workflow](.github/workflows/release.yml)
+manually from Actions. Use **rehearsal** to validate both architectures
+without creating a release, or **draft** to prepare a new version for review.
+Publishing a tag does not start a second build. See the
+[release checks](docs/development.md#rehearse-a-community-release).
 
 Frontend changes:
 

@@ -8,7 +8,15 @@ contract_suite="${repo_root}/scripts/tests/release-contract-suite.sh"
 [[ -r "${contract_suite}" ]]
 
 grep -q '^  workflow_dispatch:' "${workflow}"
-grep -q '^  push:' "${workflow}"
+if grep -Eq '^  push:|browser-regression|playwright|test:e2e|pro-simulator' "${workflow}"; then
+  printf 'Release builds must be manual and independent of browser and simulator tests.\n' >&2
+  exit 1
+fi
+grep -q 'check-pro-public-boundary.sh' "${workflow}"
+grep -q 'public-boundary-test.py' "${workflow}"
+grep -q 'release-contract-suite.sh shared' "${workflow}"
+grep -q 'release-contract-suite.sh native' "${workflow}"
+grep -q 'release-runtime-smoke-test.sh' "${contract_suite}"
 grep -q 'ubuntu-24.04-arm' "${workflow}"
 grep -q 'architecture: amd64' "${workflow}"
 grep -q 'architecture: arm64' "${workflow}"
