@@ -9,7 +9,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { downloadSources } from './extensions/MarketplacePage.logic';
+import { downloadSources, imagePublishers } from './extensions/MarketplacePage.logic';
 import { cn } from '@/lib/utils';
 import type { CatalogPolicy } from '@/types/discover';
 import type { CatalogCheck, InstallPlan, MarketplaceApp } from '@/types/marketplace';
@@ -97,7 +97,8 @@ export function MarketplaceAppDetailsCard({ app, policy, className, compact = fa
       </div>
 
       <dl className={cn('grid gap-x-5 gap-y-2 text-xs', compact ? 'mt-3' : 'mt-3 sm:grid-cols-2')}>
-        <DetailLine label="Maintainer" value={app.maintainer || 'Unavailable'} />
+        {app.maintainer && <DetailLine label="Maintainer" value={app.maintainer} />}
+        {!!imagePublishers(app).length && <DetailLine label="Image publisher" value={imagePublishers(app).join(', ')} />}
         <DetailLine label="Startup tested" value={checkLabel(app.review?.startupCheck)} />
         <DetailLine label="Last qualification" value={qualification(app, policy)} />
         {policy && <>
@@ -109,9 +110,9 @@ export function MarketplaceAppDetailsCard({ app, policy, className, compact = fa
           <DetailLine label="Type" value={serviceKindLabel(app.usage.kind)} />
           <DetailLine label="Data" value="Managed app storage" />
           <DetailLine label="Version" value={app.version || 'Unavailable'} />
-          <DetailLine label="Size" value={app.size || 'Unavailable'} />
-          <DetailLine label="Last updated" value={app.lastUpdated || 'Unavailable'} />
-          <DetailLine label="Downloads" value={app.downloads || 'Unavailable'} />
+          {app.size && <DetailLine label="Size" value={app.size} />}
+          {app.lastUpdated && <DetailLine label="Last updated" value={app.lastUpdated} />}
+          {app.downloads && <DetailLine label="Downloads" value={app.downloads} />}
         </>}
       </dl>
 

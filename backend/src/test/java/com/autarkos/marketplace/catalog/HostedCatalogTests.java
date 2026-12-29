@@ -58,6 +58,29 @@ class HostedCatalogTests {
     }
 
     @Test
+    void ownerPreferenceSurvivesRestartButCannotOverrideServerPolicy() throws Exception {
+        var env = new MockEnvironment();
+        var properties = new com.autarkos.marketplace.runtime.AutarkOsRuntimeProperties();
+        properties.setRuntimeRoot(directory.toString());
+        var layout = new com.autarkos.marketplace.runtime.RuntimeLayout(properties);
+        java.util.function.Supplier<MarketplaceCatalogService> restart = () -> new MarketplaceCatalogService(
+                new ManifestYamlReader(), new ManifestValidator(), env, layout);
+        var catalog = restart.get();
+        assertThat(catalog.sourceStatus().configurable()).isTrue();
+        assertThat(catalog.refreshHosted()).isFalse();
+        catalog.setCommunityEnabled(true);
+        assertThat(restart.get().sourceStatus().state()).isEqualTo("pending");
+        env.setProperty("AUTARK_CATALOG_COMMUNITY_ENABLED", "false");
+        var managed = restart.get();
+        assertThat(managed.sourceStatus().configurable()).isFalse();
+        assertThat(managed.sourceStatus().state()).isEqualTo("disabled");
+        assertThatThrownBy(() -> managed.setCommunityEnabled(true)).isInstanceOf(IllegalStateException.class);
+        catalog.setCommunityEnabled(false);
+        assertThat(HostedCatalog.configured(new MockEnvironment(), layout.configRoot())).isNull();
+        assertThat(catalog.allowsInstall("homepage")).isTrue();
+    }
+
+    @Test
     void requiresOptInAndHonorsExplicitLocalSource() {
         var env = new MockEnvironment();
         assertThat(HostedCatalog.configured(env, directory)).isNull();
@@ -72,6 +95,7 @@ class HostedCatalogTests {
         var catalog = core();
         assertThat(catalog.allowsInstall("it-tools")).isFalse();
         assertThat(catalog.refreshHosted()).isTrue();
+        assertThat(catalog.findById("it-tools").orElseThrow().category()).isEqualTo("Development");
         assertThat(catalog.sourceStatus().state()).isEqualTo("current");
         assertThat(catalog.refreshHosted()).isFalse();
         assertThat(catalog.requireInstall("it-tools").definitionDigest()).isEqualTo(CatalogReview.digest(recipe));

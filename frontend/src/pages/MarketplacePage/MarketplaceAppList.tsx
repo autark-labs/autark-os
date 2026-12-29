@@ -17,7 +17,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { launcherBadgeClass, launcherCardClass } from '@/components/primitives/SemanticVariants';
 import { cn } from '@/lib/utils';
-import type { DiscoverAppView } from '@/types/discover';
+import { isRecipeSource, type DiscoverAppView } from '@/types/discover';
 import { marketplaceStatusOptions, sortOptions, type MarketplaceStatusFilter } from './extensions/MarketplacePage.constants';
 import { AppImage, marketplaceStatusTone } from './MarketplacePage.shared';
 
@@ -151,7 +151,7 @@ function DenseLauncherCard({ app, installing, queued, onSelect, selected }: { ap
           className="h-36 shrink-0 border-b border-sky-200/20"
           overlay={(
             <>
-              <span className={cn(launcherBadgeClass, 'max-w-28 truncate')}>{app.serviceKindLabel}</span>
+              <span className={cn(launcherBadgeClass, 'max-w-28 truncate')}>{isRecipeSource(app.app.source) ? app.app.source : app.serviceKindLabel}</span>
               <div className="pointer-events-auto absolute right-1.5 top-1.5 z-20 flex items-center gap-0.5">
                 {openUrl && (
                   <AppBrowserLink
@@ -174,7 +174,7 @@ function DenseLauncherCard({ app, installing, queued, onSelect, selected }: { ap
         />
         <div className="flex min-h-0 flex-1 flex-col px-3 pb-2 pt-2">
           <AppCardName className="text-sm font-semibold text-white" name={application.name} />
-          <p className="m-0 truncate text-xs text-slate-200/70">{application.category}</p>
+          <p className="m-0 truncate text-xs text-slate-200/70">{app.app.category}</p>
           <div className="mt-auto flex items-center gap-2 border-t border-sky-200/10 pt-2 text-[0.7rem] font-medium text-slate-200/80">
             <AppStatusDot installing={installing} tone={marketplaceStatusTone(application.statusTone)} />
             <span>{queued ? 'Queued' : installing ? 'Installing' : application.relationshipLabel}</span>

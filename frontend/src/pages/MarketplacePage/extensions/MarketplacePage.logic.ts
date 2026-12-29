@@ -102,18 +102,30 @@ export function starterCatalogForDiscover(apps: MarketplaceApp[]) {
   return betaStarterAppIds.map((appId) => byId.get(appId)).filter((app): app is MarketplaceApp => Boolean(app));
 }
 
-// Source repositories and the registries delivering the images can differ.
-export function downloadSources(app: MarketplaceApp) {
+// Image publishers and download registries are independent of recipe provenance.
+function imageOrigins(app: MarketplaceApp) {
   const runtime = app.runtime;
   const images = runtime?.services?.length ? runtime.services.map(service => service.image) : [runtime?.image];
-  const sources = new Set<string>();
-  for (const image of images) {
-    if (!image) continue;
-    const host = image.split('/')[0];
-    const registry = image.includes('/') && (host.includes('.') || host.includes(':') || host === 'localhost') ? host : 'docker.io';
-    sources.add(registry === 'docker.io' ? 'Docker Hub' : registry);
-  }
-  return [...sources];
+  return images.flatMap(image => {
+    if (!image) return [];
+    const parts = image.split('@')[0].split('/');
+    const host = parts[0];
+    const registry = parts.length > 1 && (host.includes('.') || host.includes(':') || host === 'localhost')
+      ? parts.shift()! : 'docker.io';
+    const owner = parts.length > 1 ? parts[0] : 'library';
+    const publisher = registry === 'docker.io' && owner === 'library' ? 'Docker Official Images'
+      : owner === 'linuxserver' && ['docker.io', 'lscr.io', 'ghcr.io'].includes(registry) ? 'LinuxServer.io'
+      : registry === 'docker.io' ? owner : registry + '/' + owner;
+    return [{ publisher, registry: registry === 'docker.io' ? 'Docker Hub' : registry }];
+  });
+}
+
+export function downloadSources(app: MarketplaceApp) {
+  return [...new Set(imageOrigins(app).map(origin => origin.registry))];
+}
+
+export function imagePublishers(app: MarketplaceApp) {
+  return [...new Set(imageOrigins(app).map(origin => origin.publisher))];
 }
 
 export function marketplaceAppMatchesSearch(app: MarketplaceApp, searchQuery: string) {
@@ -125,6 +137,9 @@ export function marketplaceAppMatchesSearch(app: MarketplaceApp, searchQuery: st
     app.id,
     app.name,
     app.category,
+    app.source,
+    ...imagePublishers(app),
+    ...downloadSources(app),
     app.description,
     app.shortValue,
     app.plainLanguage,

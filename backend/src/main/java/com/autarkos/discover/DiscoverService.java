@@ -52,6 +52,12 @@ public class DiscoverService {
         this.jobService = jobService;
     }
 
+    public void configureCommunity(boolean enabled) throws java.io.IOException {
+        catalogService.setCommunityEnabled(enabled);
+        if (enabled) catalogService.refreshHosted();
+        applicationStateService.refreshNowExclusively();
+    }
+
     public List<DiscoverAppView> apps() {
         Map<String, ApplicationView> applicationsById = applicationStateService.snapshot().applications().stream()
                 .collect(java.util.stream.Collectors.toMap(ApplicationView::id, view -> view, (left, right) -> left));

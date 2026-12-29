@@ -1,3 +1,4 @@
+import { appBrowserAccessReason } from '@/lib/appBrowserAccess';
 import { AppBrowserLink } from '@/components/autark-os/AppBrowserLink';
 import { DisabledAction } from '@/components/autark-os/DisabledAction';
 import { ExternalLink, MoreVertical } from 'lucide-react';
@@ -93,7 +94,9 @@ export function ApplicationCard({
                     </DropdownMenuItem>
                   ) : !action.disabled && action.href && action.kind === 'external' ? (
                     <DropdownMenuItem asChild key={action.id}>
-                      <AppBrowserLink href={action.href} rel="noreferrer" target="_blank">{action.label}</AppBrowserLink>
+                      {appBrowserAccessReason(action.href)
+                        ? <Link to={applicationDeepLinkForSurfaceItem(item, { panel: 'manage', tab: 'links' })}>Connection steps</Link>
+                        : <AppBrowserLink href={action.href} rel="noreferrer" target="_blank">{action.label}</AppBrowserLink>}
                     </DropdownMenuItem>
                   ) : (
                     <DisabledAction className="block" disabled={action.disabled} key={action.id} reason={action.reason}>

@@ -19,7 +19,8 @@ final class CommunityCatalogRefresh {
 
     @Scheduled(initialDelay = 3000, fixedDelay = 3600000)
     void checkForUpdates() {
-        if ("disabled".equals(catalog.sourceStatus().state()) || !running.compareAndSet(false, true)) return;
+        String state = catalog.sourceStatus().state();
+        if ("disabled".equals(state) || "manual".equals(state) || !running.compareAndSet(false, true)) return;
         // A slow publisher must never block the shared scheduler or owner actions.
         Thread.startVirtualThread(() -> {
             try {

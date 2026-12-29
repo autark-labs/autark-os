@@ -1,6 +1,9 @@
 package com.autarkos.marketplace.catalog;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -27,7 +30,7 @@ public class MarketplaceCatalogService {
 
     private static final String MANIFEST_PATTERN = "classpath:/catalog/apps/*/manifest.yaml";
 
-    public record SourceStatus(String state, Long revision, Instant lastChecked, Instant expiresAt) {}
+    public record SourceStatus(String state, Long revision, Instant lastChecked, Instant expiresAt, boolean configurable) {}
     private record Catalog(List<ApplicationManifest> manifests, Map<String, ApplicationManifest> byId,
             Map<String, CatalogPolicy> policies, Map<String, byte[]> snapshots,
             Map<String, RecipeCatalog.Approval> approvals) {}
@@ -35,7 +38,9 @@ public class MarketplaceCatalogService {
     private final List<ApplicationManifest> bundled;
     private final String host;
     private final RecipeCatalog local;
-    private final HostedCatalog hosted;
+    private volatile HostedCatalog hosted;
+    private Path preference;
+    private boolean manual;
     private volatile Catalog active;
 
     @Autowired
@@ -43,6 +48,8 @@ public class MarketplaceCatalogService {
             com.autarkos.marketplace.runtime.RuntimeLayout layout) {
         this(reader, validator, System.getProperty("os.arch"), RecipeCatalog.load(environment),
                 HostedCatalog.configured(environment, layout.configRoot()));
+        preference = HostedCatalog.preference(environment, layout.configRoot());
+        manual = !environment.getProperty("AUTARK_CATALOG_COMMUNITY_FILE", "").isBlank();
     }
 
     MarketplaceCatalogService(ManifestYamlReader reader, ManifestValidator validator, Environment environment) {
@@ -68,10 +75,27 @@ public class MarketplaceCatalogService {
     }
 
     public SourceStatus sourceStatus() {
-        return hosted == null ? new SourceStatus("disabled", null, null, null) : hosted.status();
+        var current = hosted;
+        return current == null ? new SourceStatus(manual ? "manual" : "disabled", null, null, null, preference != null)
+                : current.status(preference != null);
     }
 
-    boolean refreshHosted() {
+    public synchronized void setCommunityEnabled(boolean enabled) throws IOException {
+        if (preference == null) throw new IllegalStateException("Community is managed by the server.");
+        if (enabled) {
+            var root = Files.createDirectories(preference.getParent());
+            if (!root.toRealPath().equals(root)) throw new IOException();
+            if (Files.notExists(preference, LinkOption.NOFOLLOW_LINKS)) Files.createFile(preference);
+            if (!Files.isRegularFile(preference, LinkOption.NOFOLLOW_LINKS)) throw new IOException();
+            if (hosted == null) hosted = HostedCatalog.hosted(root);
+        } else {
+            Files.deleteIfExists(preference);
+            hosted = null;
+        }
+        active = build();
+    }
+
+    public synchronized boolean refreshHosted() {
         if (hosted == null || !hosted.refresh()) return false;
         active = build();
         return true;

@@ -28,7 +28,8 @@ export type DiscoverSetupSchema = {
 };
 
 export type CatalogSourceStatus = {
-  state: 'disabled' | 'pending' | 'cached' | 'current' | 'rejected' | 'offline' | 'expired';
+  configurable: boolean;
+  state: 'manual' | 'disabled' | 'pending' | 'cached' | 'current' | 'rejected' | 'offline' | 'expired';
   revision: number | null;
   lastChecked: string | null;
   expiresAt: string | null;

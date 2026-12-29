@@ -155,6 +155,23 @@ record CommunityDefinition(int schemaVersion, String id, String name, String des
         return settings.contains("TZ") ? List.of(user, group, "TZ=Etc/UTC") : List.of(user, group);
     }
 
+    // Presentation only. Keep the signed recipe and installer contract independent of browsing groups.
+    private String category() {
+        return switch (id) {
+            case "homebox", "homelists", "inflower", "clickahabit", "exercise-diary", "rediary", "watch-your-nuts" -> "Home & health";
+            case "dashy", "homer", "miniboard", "linksaver", "rsshub", "rss-bridge", "searxng", "firefox", "shlink-web-client" -> "Web & feeds";
+            case "bentopdf", "convertx", "doocs-md", "drawio", "etherpad", "libretranslate", "raneto", "wbo", "omni-tools" -> "Productivity";
+            case "adminer", "drawdb", "influxdb", "pgweb" -> "Databases";
+            case "filecodebox", "filezilla", "pairdrop" -> "File sharing";
+            case "apprise-api", "fluffychat", "thunderbird" -> "Communication";
+            case "cyberchef", "gogs", "gotenberg", "httpbin", "it-tools", "kroki", "mailpit", "plantuml",
+                    "registry-ui", "swagger-editor", "swagger-ui" -> "Development";
+            case "lightalert", "openspeedtest", "pushgateway", "smokeping", "who-dat", "whoami" -> "Network & monitoring";
+            case "lazylibrarian", "lidarr", "medusa", "mstream", "mylar3", "nzbhydra2", "ombi", "sickgear", "synclounge", "vlc" -> "Media";
+            default -> "Other";
+        };
+    }
+
     ApplicationManifest manifest() {
         String root = "/var/lib/autark-os/apps/" + id;
         String origin = id.startsWith("custom-") ? "Custom" : "Community";
@@ -172,7 +189,7 @@ record CommunityDefinition(int schemaVersion, String id, String name, String des
         var access = new AccessManifest("web", "none", false, true, List.of(), true);
         var health = new HealthManifest("http", probe == null ? "/" : probe, 180, "Web server responded",
                 "Starting", "No response", "A response only confirms that the web server answered.");
-        return new ApplicationManifest(id, name, origin, description, description, "", "", "", "",
+        return new ApplicationManifest(id, name, category(), description, description, "", "", "", "",
                 image.version, "", "", maintainer == null ? "" : maintainer, origin, source, setup,
                 "", "Advanced", origin, warning, "http://localhost:" + preferredPort, List.of(), List.of(), List.of(),
                 description, description, List.of(), List.of(), List.of(), access, usage, SetupManifest.defaults(),

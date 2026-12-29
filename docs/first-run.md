@@ -54,21 +54,21 @@ You can cancel an app while it waits. After a failure, open its entry in
 
 ## Try Community apps
 
-The signed Community catalog is optional in beta.27. On the server, run
-`sudo systemctl edit autark-os.service` and add the following override.
+In **Discover**, choose **Community apps** and **Enable Community**.
+Autark-OS checks GitHub for a signed catalog now and hourly. To return later,
+choose **Community apps** and **Browse Community**. Filter by category,
+image publisher or source. Search also matches publisher names.
 
-```ini
-[Service]
-Environment=AUTARK_CATALOG_COMMUNITY_ENABLED=true
-```
+A signature identifies the catalog publisher. Use these apps at your own risk.
+Review the image, storage, permissions and upstream setup before installing.
+No app installs automatically. **Disable Community** stops hosted checks and
+removes those listings while keeping installed apps and data. An explicit
+[server setting](development.md#community-install-policy) takes precedence.
 
-Save the file and run `sudo systemctl restart autark-os.service`. Leave
-`AUTARK_CATALOG_COMMUNITY_FILE` unset for hosted updates. In **Discover**,
-choose **All apps** and then **Community**. Review the image, storage,
-permissions and upstream setup before accepting the risks. Updates to
-the catalog never install an app automatically.
-
-Community apps bind to the server's loopback address. See the
+Community apps listen on server loopback. From a different device, choose
+**Connection steps** to see how to forward the app over SSH. You need SSH
+access to the machine running Autark-OS or a private link from its owner.
+See the
 [catalog guide](https://github.com/autark-labs/community-catalog/blob/main/OPERATIONS.md#review-in-discover)
 for private access. Keep independent backups. If an app uses generated secrets,
 preserve its private `.autark-secrets.env` file alongside its data.

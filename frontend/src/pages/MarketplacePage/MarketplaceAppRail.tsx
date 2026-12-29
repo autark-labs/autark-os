@@ -192,6 +192,7 @@ function MarketplaceAppDetailsPopover({ appView, onClose, onInstallSecondCopy, o
 }
 
 function AppFactList({ items, title }: { items: string[]; title: string }) {
+  if (!items.length) return null;
   return (
     <section className="rounded-xl border border-sky-300/15 bg-slate-950/30 p-4">
       <h4 className="font-semibold text-white">{title}</h4>

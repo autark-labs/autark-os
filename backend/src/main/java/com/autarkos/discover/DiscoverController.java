@@ -40,6 +40,20 @@ public class DiscoverController {
         return catalog.sourceStatus();
     }
 
+    @PostMapping("/catalog/community")
+    public ResponseEntity<MarketplaceCatalogService.SourceStatus> community(@RequestBody java.util.Map<String, Object> request) {
+        if (request.size() != 1 || !(request.get("enabled") instanceof Boolean enabled)) {
+            return ResponseEntity.badRequest().build();
+        }
+        if (!catalog.sourceStatus().configurable()) return ResponseEntity.status(HttpStatus.CONFLICT).build();
+        try {
+            discoverService.configureCommunity(enabled);
+            return ResponseEntity.ok(catalog.sourceStatus());
+        } catch (java.io.IOException failure) {
+            return ResponseEntity.internalServerError().build();
+        }
+    }
+
     @GetMapping("/{appId}")
     public ResponseEntity<DiscoverAppView> app(@PathVariable String appId) {
         if (!catalog.allowsInstall(appId)) {

@@ -1,3 +1,4 @@
+import { appBrowserAccessReason } from '@/lib/appBrowserAccess';
 import { AppCardName } from '@/components/autark-os/AppCardName';
 import { launcherCardClass } from '@/components/primitives/SemanticVariants';
 import { AppBrowserLink } from '@/components/autark-os/AppBrowserLink';
@@ -42,7 +43,8 @@ export function InstalledAppsLauncher({ apps, stale }: { apps: ApplicationView[]
 }
 
 function InstalledAppCard({ app, stale, name }: { app: ApplicationView; stale: boolean; name: string }) {
-  const openUrl = !stale && applicationOpenUrl(app);
+  const candidate = stale ? null : applicationOpenUrl(app);
+  const openUrl = appBrowserAccessReason(candidate) ? null : candidate;
   const launchLabel = `${openUrl ? 'Open' : 'Manage'} ${name}`;
   const detailRoute = applicationDeepLinkForManagedApp(app.id, { panel: 'manage' });
   const iconUrl = managedAppIconUrl(app.runtime) || app.image;

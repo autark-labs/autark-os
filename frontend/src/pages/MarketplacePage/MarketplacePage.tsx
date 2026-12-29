@@ -25,6 +25,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
 import {
   useCatalogSourceStatus,
+  useConfigureCommunity,
   useDiscoverAppsQuery,
   useDiscoverBackupMutation,
   useDiscoverInstallMutation,
@@ -34,10 +35,11 @@ import {
 import { terminalJob } from '@/repositories/jobRepository';
 import type { CatalogSourceStatus, DiscoverAppView } from '@/types/discover';
 import type { MarketplaceApp } from '@/types/marketplace';
-import { categories, type MarketplaceStatusFilter } from './extensions/MarketplacePage.constants';
+import type { MarketplaceStatusFilter } from './extensions/MarketplacePage.constants';
 import {
   defaultDiscoverAppId,
   downloadSources,
+  imagePublishers,
   marketplaceVisibleAppViews,
   starterCatalogForDiscover,
 } from './extensions/MarketplacePage.logic';
@@ -69,6 +71,7 @@ function MarketplacePage() {
   const applicationState = useApplicationStateRepository();
   const wideRailLayout = useDiscoverRailLayout();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [publisher, setPublisher] = useState('');
   const [source, setSource] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedAppId, setSelectedAppId] = useState(defaultDiscoverAppId);
@@ -112,15 +115,19 @@ function MarketplacePage() {
       ...(downloads.size > 1 ? [...downloads].sort().map(name => 'Download · ' + name) : []),
     ];
   }, [catalogApps]);
+  const publishers = useMemo(() => [...new Set(catalogApps.flatMap(view => imagePublishers(view.app)))].sort(), [catalogApps]);
+  const categories = useMemo(() => [...new Set(catalogApps.map(view => view.app.category).filter(Boolean))].sort(), [catalogApps]);
+  const selectedPublisher = publishers.includes(publisher) ? publisher : '';
+  const category = categories.includes(selectedCategory) ? selectedCategory : 'All';
   const selectedSource = sources.includes(source) ? source : '';
   const visibleApps = useMemo(() => marketplaceVisibleAppViews({
-    views: selectedSource ? catalogApps.filter(({ app }) => app.source === selectedSource
-      || downloadSources(app).some(name => 'Download · ' + name === selectedSource)) : catalogApps,
+    views: catalogApps.filter(({ app }) => (!selectedPublisher || imagePublishers(app).includes(selectedPublisher))
+      && (!selectedSource || app.source === selectedSource || downloadSources(app).some(name => 'Download · ' + name === selectedSource))),
     searchQuery,
-    selectedCategory,
+    selectedCategory: category,
     sortBy,
     statusFilter,
-  }) as DiscoverAppView[], [catalogApps, selectedSource, searchQuery, selectedCategory, sortBy, statusFilter]);
+  }) as DiscoverAppView[], [catalogApps, selectedSource, selectedPublisher, searchQuery, category, sortBy, statusFilter]);
   const detailView = useMemo(() => detailAppId ? apps.find((view) => view.application.id === detailAppId) ?? null : null, [apps, detailAppId]);
   const selectedView = useMemo(() => detailView ?? visibleApps.find((view) => view.application.id === selectedAppId) ?? visibleApps[0], [detailView, selectedAppId, visibleApps]);
   const selectedApp = selectedView?.app;
@@ -171,6 +178,7 @@ function MarketplacePage() {
   useEffect(() => {
     if (recoveryAppId && apps.some((view) => view.application.id === recoveryAppId)) {
       setSearchQuery('');
+      setPublisher('');
       setSource('');
       setSelectedCategory('All');
       setSelectedAppId(recoveryAppId);
@@ -326,6 +334,19 @@ function MarketplacePage() {
     >
       <DiscoverGuidedHeader
         source={catalogStatus.data}
+        onCommunityChange={async browse => {
+          setSearchQuery('');
+          setStatusFilter('all');
+          setSelectedCategory('All');
+          setPublisher('');
+          setCatalogScope('all');
+          setSource(browse ? 'Community' : '');
+          if (detailAppId) setSearchParams(marketplaceSearchWithoutDetail(searchParams, true));
+          // Remove withdrawn listings before dropping their inventory entries.
+          if (!browse) await refetchApps();
+          await applicationState.refresh().catch(() => undefined);
+          if (browse) await refetchApps();
+        }}
         error={discoverError || (progressError ? 'Job progress could not refresh. This does not mean the operation failed.' : '')}
         lastRefreshAt={lastRefreshAt}
         onRefresh={() => void Promise.all([refreshDiscover(), retryProgress()]).catch(() => {})}
@@ -343,11 +364,15 @@ function MarketplacePage() {
         <section className="relative grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-2xl border border-sky-300/20 bg-slate-900 shadow-lg shadow-slate-950/20 xl:grid-cols-[12rem_minmax(0,1fr)_19rem] xl:grid-rows-1">
         <MarketplaceBrowseSidebar
           catalogScope={catalogScope}
-          onCatalogScopeChange={scope => { setCatalogScope(scope); setSource(''); }}
+          onCatalogScopeChange={scope => { setCatalogScope(scope); setSource(''); setPublisher(''); setSelectedCategory('All'); }}
           sources={sources}
           source={selectedSource}
           onSourceChange={setSource}
-          category={selectedCategory}
+          categories={categories}
+          publishers={publishers}
+          publisher={selectedPublisher}
+          onPublisherChange={setPublisher}
+          category={category}
           onCategoryChange={setSelectedCategory}
         />
 
@@ -438,6 +463,7 @@ function CatalogFreshness({ source }: { source?: CatalogSourceStatus }) {
   const cached = source.revision ? 'Using signed revision ' + source.revision + '.' : 'Community installs unavailable.';
   const expire = source.expiresAt ? ' Expires ' + new Date(source.expiresAt).toLocaleDateString() + '.' : '';
   const messages = {
+    manual: 'Snapshot managed by the server.',
     pending: 'Checking for a signed release…',
     current: 'Signed revision ' + source.revision + '.' + expire,
     cached: 'Checking for updates. ' + cached + expire,
@@ -451,8 +477,51 @@ function CatalogFreshness({ source }: { source?: CatalogSourceStatus }) {
   </p>;
 }
 
-function DiscoverGuidedHeader({ error, lastRefreshAt, onRefresh, refreshing, source }: {
+type CommunityChange = (browse: boolean) => Promise<void>;
+
+function CommunityControl({ source, onChange }: { source: CatalogSourceStatus; onChange: CommunityChange }) {
+  const [open, setOpen] = useState(false);
+  const mutation = useConfigureCommunity();
+  const enabled = source.state !== 'disabled';
+  const usable = source.state === 'manual' || (source.revision && source.state !== 'expired');
+  async function change(next: boolean) {
+    const status = await mutation.mutateAsync(next).catch(() => null);
+    if (!status) return;
+    await onChange(next && !!status.revision);
+    if (!next || status.state === 'current') setOpen(false);
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild><ProjectDarkControlButton type="button">Community apps</ProjectDarkControlButton></DialogTrigger>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Community apps</DialogTitle>
+          <DialogDescription>
+            Browse third-party recipes at your own risk. A signature confirms where the catalog came from.
+            Community apps do not carry Autark Verified support. Review permissions and keep your own backups.
+          </DialogDescription>
+        </DialogHeader>
+        <p className="text-sm">{source.configurable
+          ? 'Enabling checks GitHub now and hourly. Nothing installs automatically. Turning this off leaves installed apps and data in place.'
+          : 'This catalog is controlled by the server configuration.'}</p>
+        <CatalogFreshness source={source} />
+        {mutation.isError && <p role="alert">Could not save this setting. Refresh Discover and try again.</p>}
+        <div className="flex flex-wrap justify-end gap-2">
+          {enabled && source.configurable && <ProjectDarkControlButton disabled={mutation.isPending} onClick={() => void change(false)}>Disable Community</ProjectDarkControlButton>}
+          {source.configurable && source.state !== 'current' && <ProjectDarkControlButton disabled={mutation.isPending} onClick={() => void change(true)}>
+            {mutation.isPending ? 'Saving…' : enabled ? 'Retry' : 'Enable Community'}
+          </ProjectDarkControlButton>}
+          {!!usable && <ProjectDarkControlButton disabled={mutation.isPending} onClick={() => { setOpen(false); void onChange(true); }}>Browse Community</ProjectDarkControlButton>}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DiscoverGuidedHeader({ onCommunityChange, error, lastRefreshAt, onRefresh, refreshing, source }: {
   source?: CatalogSourceStatus;
+  onCommunityChange: CommunityChange;
   error: string;
   lastRefreshAt: Date | null;
   onRefresh: () => void;
@@ -469,6 +538,7 @@ function DiscoverGuidedHeader({ error, lastRefreshAt, onRefresh, refreshing, sou
         </div>
 
         <div className="flex min-h-10 flex-wrap items-center gap-2">
+          {source?.state && <CommunityControl source={source} onChange={onCommunityChange} />}
           <Dialog>
             <DialogTrigger asChild>
           <ProjectDarkControlButton aria-label="How installs work" className="border-sky-300/15 bg-slate-950/25 text-sky-100/70 hover:border-cyan-300/30 hover:bg-slate-950/40 hover:text-white" size="icon" type="button">
@@ -507,7 +577,7 @@ const catalogOptions = [
   { value: 'tested', label: 'Startup tested' },
   { value: 'all', label: 'All apps' },
 ];
-const categoryOptions = categories.map(value => ({ value, label: value === 'All' ? 'All categories' : value }));
+
 
 function BrowseFilter({ label, value, options, onChange }: {
   label: string;
@@ -519,7 +589,7 @@ function BrowseFilter({ label, value, options, onChange }: {
   const [ready, setReady] = useState(false);
   return (
     <Select value={value} onValueChange={onChange} onOpenChange={() => setReady(true)}>
-      <SelectTrigger aria-label={label} onFocus={() => setReady(true)}>
+      <SelectTrigger className="min-w-0 w-full [&>span]:truncate" aria-label={label} onFocus={() => setReady(true)}>
         <SelectValue>{options.find(option => option.value === value)?.label}</SelectValue>
       </SelectTrigger>
       {ready && <SelectContent>{options.map(option => (
@@ -529,7 +599,11 @@ function BrowseFilter({ label, value, options, onChange }: {
   );
 }
 
-function MarketplaceBrowseSidebar({ catalogScope, onCatalogScopeChange, category, onCategoryChange, sources, source, onSourceChange }: {
+function MarketplaceBrowseSidebar({ publishers, publisher, onPublisherChange, categories, catalogScope, onCatalogScopeChange, category, onCategoryChange, sources, source, onSourceChange }: {
+  publishers: string[];
+  publisher: string;
+  onPublisherChange: (publisher: string) => void;
+  categories: string[];
   sources: string[];
   source: string;
   onSourceChange: (source: string) => void;
@@ -538,13 +612,15 @@ function MarketplaceBrowseSidebar({ catalogScope, onCatalogScopeChange, category
   category: string;
   onCategoryChange: (category: string) => void;
 }) {
-  return <aside className="flex min-h-0 flex-col gap-3 border-b border-border bg-app-surface p-3 xl:border-b-0 xl:border-r">
-    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Browse</p>
+  return <aside className="grid min-h-0 grid-cols-2 gap-2 border-b border-border bg-app-surface p-3 md:grid-cols-4 xl:flex xl:flex-col xl:gap-3 xl:overflow-y-auto xl:border-b-0 xl:border-r">
+    <p className="hidden text-xs font-semibold uppercase tracking-wide text-muted-foreground xl:block">Browse</p>
     <BrowseFilter label="Catalog" value={catalogScope} onChange={onCatalogScopeChange} options={catalogOptions} />
-    <BrowseFilter label="Category" value={category} onChange={onCategoryChange} options={categoryOptions} />
+    <BrowseFilter label="Category" value={category} onChange={onCategoryChange} options={[{ value: 'All', label: 'All categories' }, ...categories.map(value => ({ value, label: value }))]} />
+    {publishers.length > 1 && <BrowseFilter label="Publisher" value={publisher || '*'} onChange={value => onPublisherChange(value === '*' ? '' : value)}
+      options={[{ value: '*', label: 'All publishers' }, ...publishers.map(value => ({ value, label: value }))]} />}
     {sources.length > 1 && <BrowseFilter label="Source" value={source || 'all'} onChange={value => onSourceChange(value === 'all' ? '' : value)}
       options={[{ value: 'all', label: 'All sources' }, ...sources.map(value => ({ value, label: value }))]} />}
-    {catalogScope === 'all' && <p className="text-xs text-muted-foreground">Includes advanced and experimental apps. Review each app’s support notes before installing.</p>}
+    {catalogScope === 'all' && <p className="col-span-full text-xs text-muted-foreground">Includes advanced and experimental apps. Review each app’s support notes before installing.</p>}
   </aside>;
 }
 

@@ -34,10 +34,22 @@ final class HostedCatalog {
     private volatile String state = "pending";
     private volatile Instant lastChecked;
 
+    static Path preference(Environment env, Path configRoot) {
+        if (env.containsProperty("AUTARK_CATALOG_COMMUNITY_ENABLED")
+                || !env.getProperty("AUTARK_CATALOG_COMMUNITY_FILE", "").isBlank()) return null;
+        return configRoot.resolve("community-catalog.enabled");
+    }
+
     static HostedCatalog configured(Environment env, Path configRoot) {
         // An explicitly selected offline snapshot always takes precedence.
-        if (!env.getProperty("AUTARK_CATALOG_COMMUNITY_ENABLED", "false").equalsIgnoreCase("true")
-                || !env.getProperty("AUTARK_CATALOG_COMMUNITY_FILE", "").isBlank()) return null;
+        if (!env.getProperty("AUTARK_CATALOG_COMMUNITY_FILE", "").isBlank()) return null;
+        var preference = preference(env, configRoot);
+        boolean enabled = preference == null ? "true".equalsIgnoreCase(env.getProperty("AUTARK_CATALOG_COMMUNITY_ENABLED"))
+                : Files.isRegularFile(preference, LinkOption.NOFOLLOW_LINKS);
+        return enabled ? hosted(configRoot) : null;
+    }
+
+    static HostedCatalog hosted(Path configRoot) {
         return new HostedCatalog(configRoot.resolve("community-catalog"), KEY, HostedCatalog::download);
     }
 
@@ -64,11 +76,11 @@ final class HostedCatalog {
         }
     }
 
-    MarketplaceCatalogService.SourceStatus status() {
+    MarketplaceCatalogService.SourceStatus status(boolean configurable) {
         boolean expired = accepted != null && accepted.expires() <= Instant.now().getEpochSecond();
         return new MarketplaceCatalogService.SourceStatus(expired ? "expired" : state,
                 accepted == null ? null : accepted.revision(), lastChecked,
-                accepted == null ? null : Instant.ofEpochSecond(accepted.expires()));
+                accepted == null ? null : Instant.ofEpochSecond(accepted.expires()), configurable);
     }
 
     RecipeCatalog combine(RecipeCatalog local) {

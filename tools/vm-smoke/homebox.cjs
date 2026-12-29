@@ -69,6 +69,31 @@ async function connect() {
   }
   const system = await api('system/version');
   check(system.version === version && system.buildSha === buildSha, 'Unexpected build identity');
+  if (phase === 'install') {
+    progress('Finishing setup with no starter apps and backups deferred');
+    await page.goto(dashboard + '/discover');
+    await page.getByText('Configure backups later', { exact: true }).click();
+    await button(page, 'Review setup').click();
+    await button(page, 'Finish setup').click();
+    await button(page, 'Finish setup').waitFor({ state: 'hidden' });
+    check((await api('apps')).length === 0, 'Found existing apps');
+    const initial = await api('discover/apps/catalog/status');
+    check(initial.configurable && initial.state === 'disabled', 'Expected owner opt-in');
+    progress('Enabling Community through Discover');
+    await page.goto(dashboard + '/discover');
+    await button(page, 'Community apps').click();
+    await button(page, 'Enable Community').click();
+    await button(page, 'Select Homebox').waitFor({ timeout: 60000 });
+    const choose = async (name, option) => {
+      await page.getByRole('combobox', { name, exact: true }).click();
+      await page.getByRole('option', { name: option, exact: true }).click();
+    };
+    await choose('Category', 'Home & health');
+    await choose('Publisher', 'sysadminsmedia');
+    await choose('Source', 'Community');
+    await button(page, 'Select Homebox').waitFor();
+    check((await api('apps')).length === 0, 'Opt-in installed an app');
+  }
   await until('signed Community catalog', async () => {
     const catalog = await api('discover/apps/catalog/status');
     if (catalog.state !== 'current') return false;
@@ -80,15 +105,9 @@ async function connect() {
   check(hb?.policy.source === 'community' && hb.app.runtime.generatedSecrets.includes(pepper),
     'Homebox recipe missing or incompatible');
   result.homebox = hb.app.version;
-  if (phase === 'install') {
-    progress('Finishing setup with no starter apps and backups deferred');
-    await page.goto(dashboard + '/discover');
-    await page.getByText('Configure backups later', { exact: true }).click();
-    await button(page, 'Review setup').click();
-    await button(page, 'Finish setup').click();
-    await button(page, 'Finish setup').waitFor({ state: 'hidden' });
-    check((await api('apps')).length === 0, 'Found existing apps');
-  }
+  result.communityCount = apps.filter(item => item.policy.source === 'community').length;
+  result.total = apps.length;
+  check(hb.app.category === 'Home & health', 'Unexpected Homebox category');
 }
 
 async function job(current) {

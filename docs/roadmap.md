@@ -8,12 +8,21 @@ including guided setup, shared access, maintenance and recovery.
 
 **Current beta.** Discover allows 35 of 49 bundled definitions. FreshRSS,
 Homepage and Syncthing are starter suggestions. Qualification is pending.
-The [beta scope](beta-scope.md) remains authoritative. [Beta.27](https://github.com/autark-labs/autark-os/releases/tag/v0.9.1-beta.27)
-includes the install queue. Discover defaults to bundled apps. Owners can
+The [beta scope](beta-scope.md) remains authoritative. Beta.28 includes the install queue and dashboard opt-in. Discover defaults to bundled apps. Owners can
 [enable the signed Community channel](first-run.md#try-community-apps)
 or approve local snapshots. No new app has earned a Verified label.
 
-## Available in beta.27
+## Available in beta.28
+
+### Find and connect to Community apps
+
+In Discover, choose **Community apps**. With
+[revision 4](https://github.com/autark-labs/community-catalog/releases/tag/catalog-4)
+on Debian 12 AMD64, beta.28 can read 62 listings including GHCR images
+and recipes with managed user and folder settings. Beta.27 can read 50.
+Filter by category, publisher or source. For a server-only app, **Connection
+steps** explains private SSH access. These listings count supported plans.
+Each app still needs individual testing for login, data and recovery.
 
 ### Queue installs and keep browsing
 
@@ -89,5 +98,4 @@ unless the owner separately chooses deletion.
 4. Expand through [shared provider requirements](development.md#provider-requirements)
    with explicit permission review. Prioritize supported storage and settings
    from rejected recipes. Keep additional network ports under separate review.
-5. Make Community sources and private access easier to find in Discover.
-   Follow with guided private recipe creation and approval.
+5. Add guided private recipe creation and approval.

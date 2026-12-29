@@ -19,6 +19,23 @@ import com.autarkos.system.BetaScope;
 
 class DiscoverControllerTests {
     @Test
+    void communityRequiresAnExplicitBooleanAndAnEditableSource() throws Exception {
+        var service = mock(DiscoverService.class);
+        var catalog = mock(MarketplaceCatalogService.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new DiscoverController(service, catalog)).build();
+        String path = "/api/discover/apps/catalog/community";
+        for (String invalid : List.of("{}", "null", "{\"enabled\":1}", "{\"enabled\":\"false\"}")) {
+            mvc.perform(post(path).contentType("application/json").content(invalid)).andExpect(status().isBadRequest());
+        }
+        when(catalog.sourceStatus()).thenReturn(new MarketplaceCatalogService.SourceStatus("manual", null, null, null, false));
+        mvc.perform(post(path).contentType("application/json").content("{\"enabled\":true}")).andExpect(status().isConflict());
+        verifyNoInteractions(service);
+        when(catalog.sourceStatus()).thenReturn(new MarketplaceCatalogService.SourceStatus("disabled", null, null, null, true));
+        mvc.perform(post(path).contentType("application/json").content("{\"enabled\":true}")).andExpect(status().isOk());
+        verify(service).configureCommunity(true);
+    }
+
+    @Test
     void stalePlanReturnsAnActionableConflict() throws Exception {
         var service = mock(DiscoverService.class);
         when(service.install("homepage", null)).thenThrow(new InstallRevision.PlanChangedException());

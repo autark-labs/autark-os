@@ -174,8 +174,6 @@ for dir in /var/lib/docker /etc/autark-os /var/lib/autark-os /opt/autark-os; do
     test ! -e "$dir"
 done
 cat /etc/debian_version
-printf '%s\n' '[Service]' 'Environment=AUTARK_CATALOG_COMMUNITY_ENABLED=true' |
-    sudo -n install -Dm644 /dev/stdin /etc/systemd/system/autark-os.service.d/20-community.conf
 """], text=True, timeout=45).strip()
     log(f"Pristine Debian {debian} AMD64, installing Core")
     sp.run(["scp", "-F", "ssh_config", path, "guest:installer.run"], check=True, timeout=90)

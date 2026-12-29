@@ -20,6 +20,14 @@ export const discoverQueryKeys = {
   preview: (appId: string | null, answers: Record<string, unknown>) => ['discover', 'preview', appId, answers] as const,
 };
 
+export function useConfigureCommunity() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: DiscoverAPIClient.configureCommunity,
+    onSuccess: status => client.setQueryData(['discover', 'catalog-status'], status),
+  });
+}
+
 export function useCatalogSourceStatus() {
   return useQuery({
     queryKey: ['discover', 'catalog-status'],

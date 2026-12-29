@@ -156,9 +156,9 @@ creating a sparse 40 GiB overlay. The test and guest share a systemd scope
 limited to two CPUs, 6 GiB and 20 minutes. SSH and both dashboards use
 temporary loopback ports. No host Docker, Tailscale, or root access is needed.
 
-The test installs Core, opts into the live signed Community catalog, claims
-the appliance, finishes setup with backups deferred and approves Homebox
-through Discover. It registers an account and saves a unique inventory item.
+The test installs Core, claims the appliance and finishes setup with backups
+deferred. It checks that Community starts disabled, enables the live signed
+catalog through Discover, filters the results and approves Homebox. It registers an account and saves a unique inventory item.
 After restart, removal with data retained, reinstall and a cold guest boot,
 it checks the database identity and private secret file. Fresh logins and the
 original API key must retrieve the same item. The test revokes that key and
@@ -257,12 +257,15 @@ produces signed releases and private recipes independently of Core.
 The hosted channel uses a public Ed25519 key pinned in Core. No private
 signing material or external recipes ship in the application.
 
-Configure these variables in the backend service environment before startup.
+The dashboard stores owner opt-in as an empty file at
+`config/community-catalog.enabled` under the runtime root. An explicit
+service setting takes precedence and makes the dashboard control read-only.
+For a managed deployment, configure these variables before startup.
 Keep the files outside app data and writable only by a trusted administrator.
 
 | Source | Required settings |
 | --- | --- |
-| Hosted Community | Set `AUTARK_CATALOG_COMMUNITY_ENABLED=true`. Leave the Community file unset. Core checks the [latest GitHub release asset](https://github.com/autark-labs/community-catalog/releases/latest/download/community.snapshot) on startup and hourly. |
+| Hosted Community | Use Discover or set `AUTARK_CATALOG_COMMUNITY_ENABLED` to `true` or `false` to enforce a server policy. Leave the Community file unset. When enabled Core checks the [latest GitHub release asset](https://github.com/autark-labs/community-catalog/releases/latest/download/community.snapshot) on startup and hourly. |
 | Manual Community | Takes precedence over hosted refresh. AUTARK_CATALOG_COMMUNITY_FILE points to an absolute snapshot file. AUTARK_CATALOG_COMMUNITY_KEY is the independently trusted Ed25519 public key in base64 DER form. AUTARK_CATALOG_COMMUNITY_REVISION is the exact positive revision approved by the operator. |
 | Custom | AUTARK_CATALOG_CUSTOM_FILE points to the owner's absolute snapshot path. AUTARK_CATALOG_CUSTOM_SHA256 is the exact lowercase hexadecimal SHA-256 digest of that reviewed file. All IDs must start with custom-. |
 

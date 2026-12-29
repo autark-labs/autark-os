@@ -16,6 +16,10 @@ export const DiscoverAPIClient = {
     return (await httpClient.post<StarterStatus>('/api/discover/starters', { revision, choices })).data;
   },
 
+  async configureCommunity(enabled: boolean) {
+    return (await httpClient.post<CatalogSourceStatus>('/api/discover/apps/catalog/community', { enabled })).data;
+  },
+
   async catalogStatus() {
     return (await httpClient.get<CatalogSourceStatus>('/api/discover/apps/catalog/status')).data;
   },

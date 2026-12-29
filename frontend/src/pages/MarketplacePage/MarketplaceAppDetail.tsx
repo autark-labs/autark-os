@@ -171,6 +171,7 @@ function AppOverview({ app }: { app: MarketplaceApp }) {
 }
 
 function AppFactList({ items, title }: { items: string[]; title: string }) {
+  if (!items.length) return null;
   return (
     <section className="rounded-xl border border-sky-300/15 bg-slate-950/25 p-4">
       <h4 className="font-semibold text-slate-50">{title}</h4>

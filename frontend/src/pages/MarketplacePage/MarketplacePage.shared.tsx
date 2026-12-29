@@ -1,3 +1,4 @@
+import { RecipeIcon } from './RecipeIcon';
 import { isRecipeSource } from '@/types/discover';
 import { Check } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -9,10 +10,11 @@ import { cn } from '@/lib/utils';
 import type { MarketplaceApp } from '@/types/marketplace';
 
 export function AppImage({ app, className, overlay, presentation = 'icon', size = 'default' }: { app: MarketplaceApp; className?: string; overlay?: ReactNode; presentation?: 'icon' | 'artwork' | 'launcher'; size?: 'default' | 'large' }) {
+  const fallback = isRecipeSource(app.source) ? <RecipeIcon id={app.id} /> : null;
   const imageUrl = preferredAppImageUrl(app.image, isRecipeSource(app.source) ? null : catalogAppImageUrl(app.id));
 
   if (presentation === 'launcher') {
-    return <AppArtwork className={cn('h-24 w-full', className)} iconUrl={imageUrl} index={app.name.length} name={app.name} overlay={overlay} />;
+    return <AppArtwork fallback={fallback && <span className="grid size-full place-items-center rounded-3xl bg-sky-950 text-cyan-200">{fallback}</span>} className={cn('h-24 w-full', className)} iconUrl={imageUrl} index={app.name.length} name={app.name} overlay={overlay} />;
   }
 
   if (presentation === 'artwork') {
@@ -22,7 +24,7 @@ export function AppImage({ app, className, overlay, presentation = 'icon', size 
         {imageUrl ? (
           <img alt="" className="relative size-14 object-contain drop-shadow-lg" src={imageUrl} />
         ) : (
-          <span className="relative grid size-14 place-items-center rounded-2xl border border-sky-300/15 bg-slate-900 text-lg font-bold text-cyan-200 shadow-lg shadow-slate-950/20">{app.name.slice(0, 1)}</span>
+          <span className="relative grid size-14 place-items-center rounded-2xl border border-sky-300/15 bg-slate-900 text-lg font-bold text-cyan-200 shadow-lg shadow-slate-950/20">{fallback ?? app.name.slice(0, 1)}</span>
         )}
       </span>
     );
@@ -33,7 +35,7 @@ export function AppImage({ app, className, overlay, presentation = 'icon', size 
       {imageUrl ? (
         <img alt="" className="h-full w-full object-contain p-2" src={imageUrl} />
       ) : (
-        <span className="text-lg font-bold text-cyan-200">{app.name.slice(0, 1)}</span>
+        <span className="text-lg font-bold text-cyan-200">{fallback ?? app.name.slice(0, 1)}</span>
       )}
     </span>
   );
