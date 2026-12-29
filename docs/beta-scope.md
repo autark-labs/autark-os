@@ -1,5 +1,7 @@
 # Controlled beta scope
 
+The [Community Edition roadmap](roadmap.md) separates future community listings from Autark verification. This beta still requires the release roster and matching reviewed definitions for new installs. The roadmap changes no eligibility or qualification results.
+
 The release eligibility record is [`beta-scope.json`](../backend/src/main/resources/beta-scope.json). Backend policy and browser onboarding/navigation consume that same file. Change it deliberately with regression tests; do not add a runtime flag service, entitlement dependency or a second catalog.
 
 The public record keeps `proInstallationAvailable` false and `guidedApps` empty. Guided installation never adds an ordinary Discover or starter entry. The release packager checks that the JAR contains exactly one copy of the checkout’s eligibility record, including when reusing a prebuilt JAR. It also inspects compiled classes, resources and browser assets for private feature material.

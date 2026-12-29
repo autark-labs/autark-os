@@ -8,6 +8,13 @@ Autark-OS should feel like a calm, powerful appliance: install an app, open it, 
 
 ## 1. Core Product Principles
 
+### Keep the MVP small
+
+- Before building, state the benefit in one sentence a household could understand. Name the everyday task it unlocks or the concrete failure it prevents. Use the current story or conversation, with no extra planning document.
+- Use the existing install, access and recovery flows. Follow the [CE roadmap](docs/roadmap.md) for queued installs and community contributions. Keep host safeguards for every source, qualify a small Autark Verified set independently and preserve current beta eligibility until explicitly changed.
+- Choose the smallest complete flow. If a built-in feature or clear handoff meets the need, use it. Defer speculative edge cases, duplicate interfaces and new infrastructure unless evidence shows a blocker or the user requests them.
+- Protect data, access boundaries and recovery. Address credible risks of loss, exposure or misleading success even when uncommon. Validate the real user path and affected surfaces, then stop. Recommend the next blocker without automatically expanding scope.
+
 ### Treat Autark-OS as a guided runtime, not a generic dashboard
 
 The app should help users answer:

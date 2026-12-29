@@ -398,7 +398,7 @@ public class InstalledAppsController {
     private List<AutarkOsJobStep> uninstallJobSteps() {
         return List.of(
                 AutarkOsJobStep.pending("load_uninstall_plan", "Load uninstall plan"),
-                AutarkOsJobStep.pending("create_safety_checkpoint", "Create safety checkpoint"),
+                AutarkOsJobStep.pending("create_safety_checkpoint", "Check data preservation requirements"),
                 AutarkOsJobStep.pending("stop_remove_compose_project", "Stop and remove app containers"),
                 AutarkOsJobStep.pending("preserve_data", "Preserve app data"),
                 AutarkOsJobStep.pending("remove_app_record", "Remove app from My Apps"),

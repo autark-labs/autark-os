@@ -178,7 +178,12 @@ Before requesting review, check that your PR:
 
 ### Catalog Manifests
 
-Catalog apps should be safe, understandable, and maintainable.
+The following checks apply to bundled definitions in this repository. A
+[separate community catalog](docs/roadmap.md) is in development. Its contributors
+supply a declarative definition and upstream setup instructions.
+Automated checks cover the manifest and host permissions. App-specific
+access integrations and populated restore tests are optional for a
+Community listing. Autark Verified will require lifecycle and recovery evidence.
 
 Manifest PRs should include:
 

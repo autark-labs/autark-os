@@ -10,6 +10,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 
+import com.autarkos.marketplace.catalog.CatalogPolicy;
 import com.autarkos.marketplace.install.AppRuntimeMetadataWriter;
 import com.autarkos.marketplace.install.InstallationException;
 import com.autarkos.marketplace.model.ApplicationManifest;
@@ -22,7 +23,7 @@ final class InstallRevision {
     private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules()
             .configure(SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS, true);
 
-    static String issue(ApplicationManifest manifest, DiscoverSetupModels.DiscoverSetupAnswers answers, InstallPlan plan) {
+    static String issue(ApplicationManifest manifest, DiscoverSetupModels.DiscoverSetupAnswers answers, InstallPlan plan, CatalogPolicy policy) {
         try {
             Path root = Path.of(plan.technical().runtimeRoot()).toAbsolutePath().normalize();
             Path parent = root;
@@ -38,7 +39,9 @@ final class InstallRevision {
                 throw new IOException("Unexpected app metadata");
             }
             byte[] ownership = Files.notExists(marker) ? new byte[0] : Files.readAllBytes(marker);
-            return digest(List.of(manifest, answers.values(), plan, parent.toString(), String.valueOf(identity), ownership))
+            var reviewed = List.of(manifest, answers.values(), plan, parent.toString(), String.valueOf(identity), ownership);
+            // Preserve existing bundled job IDs across upgrades. Community reviews also bind the trusted snapshot.
+            return digest(policy.externalRecipe() ? List.of(reviewed, policy) : reviewed)
                     + "." + UUID.randomUUID();
         } catch (IOException failure) {
             throw new InstallationException("Check the app storage and review the installation again.", failure);

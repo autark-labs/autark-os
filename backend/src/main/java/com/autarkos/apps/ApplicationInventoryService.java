@@ -67,7 +67,15 @@ public class ApplicationInventoryService {
         var preferences = settings.readAll();
         var launchers = installedAppRepository.activeLaunchers().stream()
                 .collect(Collectors.groupingBy(InstalledAppRepository.LauncherRow::getAppId));
-        return catalogService.findAll().stream()
+        var listings = catalogService.findAll();
+        var listedIds = listings.stream().map(ApplicationManifest::id).collect(Collectors.toSet());
+        var withdrawn = registered.values().stream().filter(app -> !listedIds.contains(app.appId()))
+                .flatMap(app -> managedApps.installedCommunityRelease(app).stream());
+        var versions = listings.stream().map(listed -> {
+            var app = registered.get(listed.id());
+            return app != null && listed.externalRecipe() ? managedApps.installedCommunityRelease(app).orElse(listed) : listed;
+        });
+        return java.util.stream.Stream.concat(versions, withdrawn)
                 .map(manifest -> appView(manifest, preferences, evidence, registered.get(manifest.id()),
                         backupCheck, runtimeByAppId.get(manifest.id()), launchers.getOrDefault(manifest.id(), List.of()),
                         operations.getOrDefault(manifest.id(), AppOperationView.idle())))
@@ -126,7 +134,7 @@ public class ApplicationInventoryService {
                 firstPresent(manifest.shortValue(), manifest.plainLanguage(), manifest.description()),
                 firstPresent(manifest.plainLanguage(), manifest.description()),
                 relationship,
-                BetaScope.allowsInstall(manifest.id()) ? "installable" : "unavailable_in_beta",
+                catalogService.allowsInstall(manifest.id()) ? "installable" : "unavailable_in_beta",
                 attestation.managed() ? attestation.ownership().appInstanceId() : "",
                 operation,
                 relationship == ApplicationRelationship.MANAGED ? issues(runtime) : List.of(),
@@ -290,7 +298,9 @@ public class ApplicationInventoryService {
             issues.add(AutarkOsIssueFactory.accessIssue(
                     "private-access-" + runtime.appId(), runtime.appId(), "waiting".equals(status) ? "info" : "warning",
                     "private_access_" + status, runtime.appName() + " private link needs setup",
-                    healthDetail(runtime),
+                    "waiting".equals(status)
+                            ? "Finish setting up Tailscale and HTTPS before using the private link."
+                            : "Autark-OS could not verify the private link. Review private access before using it.",
                     "waiting".equals(status)
                             ? AutarkOsAction.route("connect-private-" + runtime.appId(), "Connect this server", "/access?tab=advanced")
                             : "mismatched".equals(status) || "unknown".equals(status)
@@ -354,7 +364,7 @@ public class ApplicationInventoryService {
     }
 
     private ApplicationAction reviewSetup(String appId) {
-        if (!BetaScope.allowsInstall(appId)) {
+        if (!catalogService.allowsInstall(appId)) {
             return new ApplicationAction("unavailable", "Not available in beta", "disabled", null, null, true,
                     BetaScope.INSTALL_UNAVAILABLE);
         }
@@ -374,7 +384,7 @@ public class ApplicationInventoryService {
     }
 
     private ApplicationAction installCopy(String appId) {
-        if (!BetaScope.allowsInstall(appId)) {
+        if (!catalogService.allowsInstall(appId)) {
             return reviewSetup(appId);
         }
         return new ApplicationAction("install_copy", "Install second copy anyway", "install", "/api/discover/apps/" + appId + "/install", "POST", false, "");
@@ -440,7 +450,7 @@ public class ApplicationInventoryService {
             case AutarkOsStates.OwnershipState.OWNED_MANAGED -> "Autark-OS found this app's current runtime, but its managed registration is missing.";
             case AutarkOsStates.OwnershipState.LEGACY_AUTARK_OS -> "Autark-OS found resources from an earlier installation. They will remain unchanged during beta.";
             case AutarkOsStates.OwnershipState.FOREIGN_AUTARK_OS -> "This app belongs to another Autark-OS installation and will remain unchanged during beta.";
-            case AutarkOsStates.OwnershipState.FAILED_INSTALL -> BetaScope.allowsInstall(service.catalogAppId())
+            case AutarkOsStates.OwnershipState.FAILED_INSTALL -> catalogService.allowsInstall(service.catalogAppId())
                     ? "Autark-OS started creating this app but did not finish. Review setup or try the install again."
                     : "A previous installation did not finish. Existing resources have not been deleted.";
             default -> "A service already on this server may conflict with a managed installation.";

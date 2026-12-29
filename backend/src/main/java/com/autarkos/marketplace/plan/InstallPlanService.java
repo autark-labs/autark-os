@@ -37,14 +37,18 @@ public class InstallPlanService {
 
     public InstallPlan planForRuntime(ApplicationManifest manifest, RuntimeModels.ResolvedRuntimeConfiguration runtimeConfiguration) {
         List<String> publishedPorts = com.autarkos.marketplace.install.ComposeRenderer.scopedPorts(manifest, runtimeConfiguration.ports(), runtimeConfiguration.accessMode());
+        boolean backupUnknown = manifest.runtime().backupContractVersion() < 1;
         FriendlyInstallPlan friendly = new FriendlyInstallPlan(
-                manifest.name() + " will be prepared with Autark-OS managed storage, networking, access, and backups.",
+                manifest.name() + (backupUnknown ? " will be installed on this server. Keep independent backups."
+                        : " will be prepared with Autark-OS managed storage, networking, access, and backups."),
                 manifest.installTime(),
                 manifest.bestFor(),
-                List.of("A protected runtime folder for " + manifest.name(), "Managed config and data directories"),
+                backupUnknown ? List.of("A managed runtime folder for " + manifest.name())
+                        : List.of("A protected runtime folder for " + manifest.name(), "Managed config and data directories"),
                 plannedContainers(manifest).stream().map(PlannedContainer::image).toList(),
                 runtimeConfiguration.ports().isEmpty() ? List.of("No public ports declared") : List.of(runtimeConfiguration.accessUrl(), "Local ports: " + String.join(", ", runtimeConfiguration.ports())),
                 List.of("Autark-OS labels", runtimeConfiguration.tailscaleEnabled() ? "Tailscale access requested" : "Local browser access", "Health check metadata"),
+                backupUnknown ? List.of("Backup and restore are untested.") :
                 runtimeConfiguration.backup().enabled() ? List.of(runtimeConfiguration.backup().frequency() + " routine schedule, keep " + runtimeConfiguration.backup().retention()) : List.of("Excluded from routine backups; manual backups remain available"));
 
         TechnicalInstallPlan technical = new TechnicalInstallPlan(
@@ -128,7 +132,7 @@ public class InstallPlanService {
         if (runtimeConfiguration.tailscaleEnabled()) {
             warnings.add("Autark-OS will attempt to create a private Tailscale HTTPS link during install.");
         }
-        if (!runtimeConfiguration.backup().enabled()) {
+        if (manifest.runtime().backupContractVersion() >= 1 && !runtimeConfiguration.backup().enabled()) {
             warnings.add("This app is excluded from routine backups. Manual backups and required safety checkpoints remain available.");
         }
         return warnings;

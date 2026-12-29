@@ -45,11 +45,16 @@ You can continue using local access while setup is pending.
 2. Select an app and read its description.
 3. Choose **Install**.
 4. If Autark-OS flags a problem, review the available options before continuing.
-5. When the job finishes, open **My Apps** and choose **Open**.
+5. When the job finishes, check **My Apps** for any setup steps. Choose **Open** when available. Some apps require their own account.
+
+In development builds with the install queue, you can keep browsing and
+choose **Add to queue** on another app. **Activity** shows each install.
+You can cancel an app while it waits. After a failure, open its entry in
+**History** and choose **Review and retry** to check the plan again.
 
 ## Understand what you see
 
-- **Managed app**: this Autark-OS server owns and maintains it, including eligible backup-gated image updates and rollback snapshots.
+- **Managed app** means this server controls the installation. Check **Backups** separately for restore points. New managed-app updates are deferred during the beta.
 - **Recovery required**: Autark-OS found app resources it can identify but does not currently manage. Review them before making changes.
 - **Blocked**: another service conflicts with an install and must be resolved first.
 - **Protected by a restore point**: a completed, verified backup is available.

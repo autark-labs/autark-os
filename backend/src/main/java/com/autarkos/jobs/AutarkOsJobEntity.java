@@ -43,6 +43,17 @@ public class AutarkOsJobEntity {
     @Column(name = "updated_at", nullable = false)
     private String updatedAt;
 
+    @Column(name = "queued_install_json")
+    private String queuedInstallJson;
+
+    String queuedInstallJson() {
+        return queuedInstallJson;
+    }
+
+    void queueInstall(String request) {
+        queuedInstallJson = request;
+    }
+
     protected AutarkOsJobEntity() {
     }
 
@@ -105,6 +116,7 @@ public class AutarkOsJobEntity {
     void update(String status, String currentStep, String stepsJson, String errorCode, String errorMessage, String errorDetailsJson, String updatedAt) {
         if (status != null && !status.isBlank()) {
             this.status = status;
+            if (!"queued".equals(status)) queuedInstallJson = null;
         }
         if (currentStep != null && !currentStep.isBlank()) {
             this.currentStep = currentStep;

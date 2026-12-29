@@ -63,6 +63,16 @@ public final class AppDriveStore {
 
     public Path apps() { return apps; }
 
+    // Bind all first-install approvals to the same parent, before any app exists.
+    // Never create a replacement for a missing drive or an interrupted move.
+    public void initializeAppDirectory() throws IOException {
+        if (Files.notExists(journal, LinkOption.NOFOLLOW_LINKS)
+                && Files.notExists(apps, LinkOption.NOFOLLOW_LINKS)
+                && root.toRealPath().equals(root)) {
+            Files.createDirectory(apps);
+        }
+    }
+
     public static boolean trusted(Path path) throws IOException {
         return path.toRealPath().equals(path) && Files.isDirectory(path)
                 && (int) Files.getAttribute(path, "unix:uid") == 0

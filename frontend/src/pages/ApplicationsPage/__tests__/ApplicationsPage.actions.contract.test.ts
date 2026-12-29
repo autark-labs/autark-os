@@ -141,9 +141,9 @@ test('applications page surfaces backup-aware safety warnings around risky flows
   const recovery = source('src/pages/ApplicationsPage/managementTabs/ApplicationRecoveryTab.tsx');
   const settings = source('src/pages/ApplicationsPage/managementTabs/ApplicationSettingsTab.tsx');
 
-  assert.match(panel, /No verified backup/);
+  assert.match(panel, /No backup confirmed/);
   assert.match(recovery, /Repair preserves data/);
-  assert.match(settings, /item\.backup !== 'Protected'/);
+  assert.match(settings, /item\.backup !== 'Verified copy'/);
   assert.match(settings, /No verified restore point/);
 });
 

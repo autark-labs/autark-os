@@ -28,6 +28,14 @@ class AppDriveTests {
     }
 
     @Test
+    void missingAppDriveIsNeverReplacedByAnEmptyInstallFolder() throws Exception {
+        var store = layout().drives();
+        store.save(new AppDriveStore.State(maple, null, List.of()));
+        store.initializeAppDirectory();
+        assertThat(store.apps()).doesNotExist();
+    }
+
+    @Test
     void onlyThePersistentMountForTheReviewedDeviceQualifies() {
         String entry = "UUID=" + maple.id().substring(5) + " /mnt/maple ext4 defaults,nofail 0 2";
         assertThat(AppDriveService.persistent(maple, List.of(entry))).isTrue();

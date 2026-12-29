@@ -25,11 +25,13 @@ class ProcessDockerComposeExecutorTests {
 
         executor.pull(compose, "autarkos_homepage");
         executor.up(compose, "autarkos_homepage");
-        assertThat(runner.timeouts).contains(SystemCommandRunner.IMAGE_PULL_TIMEOUT, SystemCommandRunner.COMPOSE_TIMEOUT);
+        assertThat(runner.commands.getFirst()).endsWith("pull", "--policy", "missing");
+        assertThat(runner.timeouts).containsExactly(SystemCommandRunner.IMAGE_PULL_TIMEOUT, SystemCommandRunner.COMPOSE_TIMEOUT);
         assertThat(runner.timeouts).doesNotContain(Duration.ZERO);
     }
 
     private static final class RecordingCommandRunner extends SystemCommandRunner {
+        private final List<List<String>> commands = new java.util.ArrayList<>();
         private final List<Duration> timeouts = new java.util.ArrayList<>();
 
         @Override
@@ -39,6 +41,7 @@ class ProcessDockerComposeExecutorTests {
 
         @Override
         public CommandExecutionResult run(List<String> command, java.time.Duration timeout, String timeoutMessage, String interruptedMessage) {
+            commands.add(command);
             timeouts.add(timeout);
             if (command.contains("ps")) {
                 return new CommandExecutionResult(0, List.of("autarkos_raspberrypi_vaultwarden\texited\tExited (0) 45 hours ago\t\tvaultwarden"), false);

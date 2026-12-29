@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "it-tools",
+  "name": "IT-Tools",
+  "description": "A browser toolbox for converting text, formatting data and working with dates.",
+  "source": "https://github.com/CorentinTh/it-tools",
+  "setup": "https://github.com/CorentinTh/it-tools#self-host",
+  "image": {
+    "repository": "corentinth/it-tools",
+    "version": "2024.10.22-7ca5933",
+    "digest": "sha256:8b8128748339583ca951af03dfe02a9a4d7363f61a216226fc28030731a5a61f",
+    "architectures": ["amd64", "arm64"]
+  },
+  "web": { "port": 80, "protocol": "http" },
+  "folders": [],
+  "settings": [],
+  "secrets": [],
+  "probe": "/"
+}

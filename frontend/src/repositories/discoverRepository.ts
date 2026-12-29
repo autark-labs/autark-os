@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { queryOptions, useMutation, useMutationState, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { BackupAPIClient } from '@/api/BackupAPIClient';
 import { DiscoverAPIClient } from '@/api/DiscoverAPIClient';
 import type { DiscoverAppView, DiscoverInstallPreview, DiscoverInstallRequestOptions } from '@/types/discover';
@@ -19,6 +19,15 @@ export const discoverQueryKeys = {
   apps: ['discover', 'apps'] as const,
   preview: (appId: string | null, answers: Record<string, unknown>) => ['discover', 'preview', appId, answers] as const,
 };
+
+export function useCatalogSourceStatus() {
+  return useQuery({
+    queryKey: ['discover', 'catalog-status'],
+    queryFn: () => DiscoverAPIClient.catalogStatus(),
+    retry: false,
+    refetchInterval: query => query.state.data?.state === 'disabled' ? false : 30_000,
+  });
+}
 
 export const discoverAppsOptions = queryOptions({
   queryKey: discoverQueryKeys.apps,
@@ -56,9 +65,19 @@ export function useDiscoverInstallPreviewQuery(appId: string | null, answers: Re
   });
 }
 
+const installMutationKey = ['discover', 'install'] as const;
+
+export function usePendingInstallIds() {
+  return new Set(useMutationState({
+    filters: { mutationKey: installMutationKey, status: 'pending' },
+    select: mutation => (mutation.state.variables as DiscoverInstallMutationInput).appId,
+  }));
+}
+
 export function useDiscoverInstallMutation() {
   const queryClient = useQueryClient();
   return useMutation<AutarkOsJob, unknown, DiscoverInstallMutationInput>({
+    mutationKey: installMutationKey,
     mutationFn: ({ appId, answers, options }) => DiscoverAPIClient.install(appId, answers, options),
     onSuccess: (job) => {
       syncCanonicalAppMutationResult(queryClient, job);

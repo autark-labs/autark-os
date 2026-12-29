@@ -27,8 +27,18 @@ public final class InstallJob {
         return AutarkOsJobOutcome.succeeded(result.message(), steps);
     }
 
-    public static AutarkOsJobStep installStep(InstallModels.InstallStep step) {
+    public static void recordStep(List<AutarkOsJobStep> steps, InstallModels.InstallStep step) {
+        if (!steps.isEmpty() && "running".equals(steps.getLast().status())) {
+            steps.removeLast();
+        }
+        steps.add(installStep(step));
+    }
+
+    private static AutarkOsJobStep installStep(InstallModels.InstallStep step) {
         String id = step.label().toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "");
+        if ("running".equals(step.status())) {
+            return AutarkOsJobStep.running(id, step.label(), step.detail());
+        }
         String status = "failed".equals(step.status()) ? "failed" : "completed".equals(step.status()) ? "succeeded" : step.status();
         return new AutarkOsJobStep(id.isBlank() ? "install_step" : id, step.label(), status, step.detail(), null, step.timestamp());
     }

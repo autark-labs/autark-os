@@ -41,4 +41,7 @@ public record ApplicationManifest(
         Evidence review,
         List<CatalogSmokeTest> smokeTests,
         RuntimeManifest runtime) {
+    public boolean externalRecipe() {
+        return "Community".equals(source) || "Custom".equals(source);
+    }
 }

@@ -55,6 +55,8 @@ class ApplicationStateServiceTests {
                     java.util.Map<String, com.autarkos.api.AppOperationView> operations = invocation.getArgument(3);
                     assertThat(operations).containsKey("syncthing");
                     assertThat(operations.get("syncthing").kind()).isEqualTo("installing");
+                    assertThat(operations.get("syncthing").label()).isEqualTo(
+                            active.get().getFirst().status().equals("queued") ? "Queued" : "Installing");
                     assertThat(operations.get("syncthing").jobId()).isEqualTo("install");
                     return List.of();
                 });

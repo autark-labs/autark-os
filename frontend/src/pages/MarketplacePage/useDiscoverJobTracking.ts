@@ -3,34 +3,36 @@ import { invalidateApplicationState } from '@/repositories/applicationStateRepos
 import { invalidateDiscoverQueries } from '@/repositories/discoverRepository';
 import { invalidateStorageQueries } from '@/repositories/storageRepository';
 import { useEffect, useState } from 'react';
-import { latestActiveJob, terminalJob, useAutarkOsJobQuery, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
+import { activeJobs, latestActiveJob, terminalJob, useAutarkOsJobQuery, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
 import type { AutarkOsJob } from '@/types/jobs';
 
-type DiscoverJobTrackingOptions = {
-  onInstallSubjectRecovered: (appId: string) => void;
-};
-
-/** Keep identities locally; the shared job cache owns progress and terminal results. */
-export function useDiscoverJobTracking({ onInstallSubjectRecovered }: DiscoverJobTrackingOptions) {
+/** The list owns all progress. Keep each observed ID for detail fallback if it leaves the list. */
+export function useDiscoverJobTracking(selectedId?: string) {
   const queryClient = useQueryClient();
-  const [installJobId, setInstallJobId] = useState<string | null>(null);
+  const [tracked, setTracked] = useState<Record<string, string>>({});
   const [backupJobId, setBackupJobId] = useState<string | null>(null);
   const jobsQuery = useAutarkOsJobsQuery();
-  const recoveredInstallJob = latestActiveJob(jobsQuery.data, ['install_app']);
+  const installs = activeJobs(jobsQuery.data, ['install_app']);
+  const activeInstalls = new Map(installs.map(job => [job.subjectId, job]));
+  const installJobId = selectedId ? activeInstalls.get(selectedId)?.jobId ?? tracked[selectedId] : null;
   const recoveredBackupJob = latestActiveJob(jobsQuery.data, ['backup']);
-  const installJobQuery = useAutarkOsJobQuery(installJobId ?? recoveredInstallJob?.jobId ?? null, jobsQuery.data);
+  const installJobQuery = useAutarkOsJobQuery(installJobId ?? null, jobsQuery.data);
   const backupJobQuery = useAutarkOsJobQuery(backupJobId ?? recoveredBackupJob?.jobId ?? null, jobsQuery.data);
   const installJob = installJobQuery.data ?? null;
   const backupJob = backupJobQuery.data ?? null;
-  const activeInstallId = installJob && !terminalJob(installJob) ? installJob.jobId : recoveredInstallJob?.jobId;
-  const activeInstallSubject = installJob && !terminalJob(installJob) ? installJob.subjectId : recoveredInstallJob?.subjectId;
   const activeBackupId = backupJob && !terminalJob(backupJob) ? backupJob.jobId : recoveredBackupJob?.jobId;
 
   useEffect(() => {
-    if (!activeInstallId) return;
-    setInstallJobId(activeInstallId);
-    if (activeInstallSubject) onInstallSubjectRecovered(activeInstallSubject);
-  }, [activeInstallId, activeInstallSubject, onInstallSubjectRecovered]);
+    const observed = activeJobs(jobsQuery.data, ['install_app']);
+    if (!observed.length) return;
+    setTracked(previous => {
+      const next = { ...previous };
+      for (const job of observed) {
+        if (job.subjectId) next[job.subjectId] = job.jobId;
+      }
+      return next;
+    });
+  }, [jobsQuery.data]);
 
   useEffect(() => {
     if (activeBackupId) setBackupJobId(activeBackupId);
@@ -52,8 +54,8 @@ export function useDiscoverJobTracking({ onInstallSubjectRecovered }: DiscoverJo
       ...(backupJobId && !jobsQuery.data?.some(job => job.jobId === backupJobId) ? [backupJobQuery.refetch()] : []),
     ]),
     backupJob,
-    installJob,
+    activeInstalls,
+    installJob: installJob?.status === 'cancelled' ? null : installJob,
     setBackupJob: (job: AutarkOsJob) => setBackupJobId(job.jobId),
-    setInstallJob: (job: AutarkOsJob) => setInstallJobId(job.jobId),
   };
 }

@@ -10,6 +10,7 @@ import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -35,8 +36,8 @@ public class AutarkOsJobService {
     private final Supplier<Instant> clock;
     private final ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
     private final ConcurrentHashMap<String, Runnable> queuedTasks = new ConcurrentHashMap<>();
-    // Only live workers can accept retries. After a restart, interrupted jobs
-    // are reconciled rather than guessed equivalent or automatically replayed.
+    // In-memory requests use exact signatures. Reviewed installs also have
+    // a durable ID so a lost response can be retried across restarts.
     private final ConcurrentHashMap<String, RequestSignature> activeRequests = new ConcurrentHashMap<>();
     private final Object jobStartTransition = new Object();
     private final ThreadLocal<String> executingJob = new ThreadLocal<>();
@@ -72,7 +73,7 @@ public class AutarkOsJobService {
     }
 
     public AutarkOsJob startWithJob(String type, String subjectId, List<AutarkOsJobStep> steps, Object parameters, Function<AutarkOsJob, AutarkOsJobOutcome> operation) {
-        return startWithId(null, type, subjectId, steps, parameters, operation);
+        return startWithId(null, type, subjectId, steps, parameters, operation, null);
     }
 
     /** Replay a reviewed request without repeating an already accepted destructive operation. */
@@ -82,10 +83,16 @@ public class AutarkOsJobService {
 
     public AutarkOsJob startReviewedWithJob(String key, String type, String subjectId, List<AutarkOsJobStep> steps,
             Function<AutarkOsJob, AutarkOsJobOutcome> operation) {
-        return startWithId(onceJobId("review:" + key), type, subjectId, steps, key, operation);
+        return startWithId(onceJobId("review:" + key), type, subjectId, steps, key, operation, null);
     }
 
-    private AutarkOsJob startWithId(String jobId, String type, String subjectId, List<AutarkOsJobStep> steps, Object parameters, Function<AutarkOsJob, AutarkOsJobOutcome> operation) {
+    public AutarkOsJob queueReviewedInstall(String key, String appId, List<AutarkOsJobStep> steps,
+            String reviewedInputs, Function<AutarkOsJob, AutarkOsJobOutcome> operation) {
+        return startWithId(onceJobId("review:" + key), AutarkOsStates.JobType.INSTALL_APP,
+                appId, steps, key, operation, reviewedInputs);
+    }
+
+    private AutarkOsJob startWithId(String jobId, String type, String subjectId, List<AutarkOsJobStep> steps, Object parameters, Function<AutarkOsJob, AutarkOsJobOutcome> operation, String reviewedInputs) {
         RequestSignature request = signature(steps, parameters);
         AutarkOsJob job;
         synchronized (jobStartTransition) {
@@ -97,14 +104,14 @@ public class AutarkOsJobService {
             if (active.isPresent()) {
                 return active.get();
             }
-            job = jobId == null ? create(type, subjectId, steps) : create(jobId, type, subjectId, steps);
+            job = create(jobId, type, subjectId, steps, reviewedInputs);
             activeRequests.put(job.jobId(), request);
             Runnable task = () -> run(job, operation);
             queuedTasks.put(job.jobId(), task);
+            // Submit to the serial lane in the same order in which approvals were saved.
+            if (autoRun && usesInstallationLane(type)) schedule(job);
         }
-        if (autoRun) {
-            schedule(job);
-        }
+        if (autoRun && !usesInstallationLane(type)) schedule(job);
         return job;
     }
 
@@ -137,7 +144,7 @@ public class AutarkOsJobService {
                 entity.update("queued", steps.getFirst().id(), AutarkOsJobs.stepsJson(steps, objectMapper), null, null, "{}", clock.get().toString());
                 job = toDomain(repository.save(entity));
             } else {
-                job = create(jobId, type, subjectId, steps);
+                job = create(jobId, type, subjectId, steps, null);
             }
             queuedTasks.put(jobId, () -> run(job, ignored -> operation.get()));
         }
@@ -298,19 +305,34 @@ public class AutarkOsJobService {
         if (!reconcileOnStartup) {
             return;
         }
-        repository.activeJobs().stream().map(this::toDomain).forEach(job -> fail(
-                job.jobId(),
-                "job_interrupted",
-                interruptedMessage(job),
-                Map.of("previousStatus", job.status())));
+        for (var entity : repository.activeJobs()) {
+            // Only Discover can rebuild the operation, and only before its first claim.
+            if (waitingInstall(entity) || queuedTasks.containsKey(entity.jobId())) continue;
+            var job = toDomain(entity);
+            fail(job.jobId(), "job_interrupted", interruptedMessage(job), Map.of("previousStatus", job.status()));
+        }
+    }
+
+    private boolean waitingInstall(AutarkOsJobEntity entity) {
+        return AutarkOsStates.JobType.INSTALL_APP.equals(entity.type())
+                && "queued".equals(entity.status()) && entity.queuedInstallJson() != null;
+    }
+
+    public void resumeQueuedInstalls(BiFunction<AutarkOsJob, String, AutarkOsJobOutcome> execute) {
+        if (!reconcileOnStartup) return;
+        synchronized (jobStartTransition) {
+            for (var entity : repository.activeJobs()) {
+                if (!waitingInstall(entity)) continue;
+                var job = toDomain(entity);
+                String inputs = entity.queuedInstallJson();
+                if (queuedTasks.putIfAbsent(job.jobId(), () -> run(job, active -> execute.apply(active, inputs))) == null
+                        && autoRun) schedule(job);
+            }
+        }
     }
 
     public void runQueuedJobsNow() {
-        List<AutarkOsJob> jobs = new ArrayList<>(queuedTasks.keySet()).stream()
-                .map(this::findById)
-                .flatMap(Optional::stream)
-                .toList();
-        jobs.forEach(this::schedule);
+        activeJobs().stream().filter(job -> queuedTasks.containsKey(job.jobId())).forEach(this::schedule);
     }
 
     private void schedule(AutarkOsJob job) {
@@ -447,15 +469,12 @@ public class AutarkOsJobService {
                 .id();
     }
 
-    private AutarkOsJob create(String type, String subjectId, List<AutarkOsJobStep> steps) {
-        return create("job_" + UUID.randomUUID().toString().replace("-", ""), type, subjectId, steps);
-    }
-
-    private AutarkOsJob create(String jobId, String type, String subjectId, List<AutarkOsJobStep> steps) {
+    private AutarkOsJob create(String jobId, String type, String subjectId, List<AutarkOsJobStep> steps, String reviewedInputs) {
+        if (jobId == null) jobId = "job_" + UUID.randomUUID().toString().replace("-", "");
         Instant now = clock.get();
         List<AutarkOsJobStep> safeSteps = steps == null ? List.of() : steps;
         String currentStep = safeSteps.isEmpty() ? "" : safeSteps.getFirst().id();
-        AutarkOsJobEntity saved = repository.save(new AutarkOsJobEntity(
+        var entity = new AutarkOsJobEntity(
                 jobId,
                 AutarkOsJobs.clean(type, "job"),
                 AutarkOsJobs.blankToNull(subjectId),
@@ -463,8 +482,9 @@ public class AutarkOsJobService {
                 currentStep,
                 AutarkOsJobs.stepsJson(safeSteps, objectMapper),
                 now.toString(),
-                now.toString()));
-        return toDomain(saved);
+                now.toString());
+        entity.queueInstall(reviewedInputs);
+        return toDomain(repository.save(entity));
     }
 
     private AutarkOsJob markRunning(String jobId, String stepId) {

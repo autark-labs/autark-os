@@ -8,11 +8,30 @@ public final class BackupModels {
     private BackupModels() {
     }
 
+    /** Scope is captured while the apps are stopped. It never describes the live tree. */
+    public record SnapshotScope(String destinationId, java.util.Map<String, List<String>> includedFolders) {
+        @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+        public List<String> exclusions() {
+            return List.of("Files outside the listed folders", "Files added or changed after this snapshot");
+        }
+    }
+
+    public record ProtectionFacts(String state, Long restorePointId, String destinationId,
+            List<String> includedFolders, Instant capturedAt, Instant verifiedAt, String verificationStatus) {
+        @com.fasterxml.jackson.annotation.JsonProperty
+        public String currentFileCoverage() { return "unknown"; }
+
+        public boolean hasVerifiedCopy() {
+            return com.autarkos.api.AutarkOsStates.BackupState.PROTECTED_BY_RESTORE_POINT.equals(state);
+        }
+    }
+
     public record AppBackupStatus(
             String appId,
             String appName,
             String status,
             boolean protectedByBackups,
+            ProtectionFacts protection,
             String backupFrequency,
             int backupRetention,
             int retainedRestorePointCount,

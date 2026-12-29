@@ -366,8 +366,9 @@ public class AppDriveService {
     @org.springframework.core.annotation.Order(-100)
     void startup() {
         try {
+            store.initializeAppDirectory();
             if (store.state().active().generation() != null || !store.state().resume().isEmpty()) reconnect();
-        } catch (RuntimeException unavailable) {
+        } catch (IOException | RuntimeException unavailable) {
             // Storage stays available so the owner can reconnect the original drive.
         }
     }

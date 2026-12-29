@@ -7,6 +7,10 @@ import { invalidateNetworkQueries } from '@/repositories/networkRepository';
 import { systemQueryKeys } from '@/repositories/systemRepository';
 import { ActivityAPIClient } from '@/api/ActivityAPIClient';
 import { httpClient } from '@/api/httpClient';
+import { CancelQueuedInstall } from './CancelQueuedInstall';
+import { invalidateApplicationState } from '@/repositories/applicationStateRepository';
+import { invalidateDiscoverQueries } from '@/repositories/discoverRepository';
+import { invalidateStorageQueries } from '@/repositories/storageRepository';
 import { Button } from '@/components/ui/button';
 import { NotificationModalHost } from '@/components/ui/sonner';
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
@@ -67,10 +71,12 @@ function useNotificationState() {
   }, [saveReceipt]);
 
   useEffect(() => {
+    let installsChanged = false;
     for (const job of jobs.data ?? []) {
       const previous = previousJobs.current.get(job.jobId);
       previousJobs.current.set(job.jobId, job.status);
       if ((previous === 'queued' || previous === 'running') && terminalJob(job)) {
+        if (job.type === 'install_app') installsChanged = true;
         if (job.type === 'prepare_private_access') {
           void invalidateNetworkQueries(queryClient);
           void queryClient.invalidateQueries({ queryKey: systemQueryKeys.all });
@@ -78,6 +84,11 @@ function useNotificationState() {
         if (job.type === 'storage_cleanup' || job.type === 'app_drive') void invalidateStorageCleanupQueries(queryClient);
         showJobNotification(job);
       }
+    }
+    if (installsChanged) {
+      void invalidateApplicationState(queryClient);
+      void invalidateDiscoverQueries(queryClient);
+      void invalidateStorageQueries(queryClient);
     }
   }, [jobs.data, queryClient]);
 
@@ -98,7 +109,8 @@ function useNotificationState() {
 
   const current = recommendation.data?.id !== 'no-action-needed'
     && dismissed[recommendation.data?.id ?? ''] !== JSON.stringify(recommendation.data) ? recommendation.data : null;
-  const active = (jobs.data ?? []).filter((job) => !terminalJob(job));
+  const active = (jobs.data ?? []).filter(job => !terminalJob(job)).sort((a, b) =>
+    Number(a.status === 'queued') - Number(b.status === 'queued') || Date.parse(a.createdAt) - Date.parse(b.createdAt));
   const unavailable = jobs.isError || recommendation.isError;
   const checking = jobs.isPending || recommendation.isPending;
   return { current, active, unavailable, checking, jobs, recommendation, unsaved, saveReceipt, dismissRecommendation, dismissalSessionOnly };
@@ -130,7 +142,9 @@ export function NotificationCenterPopover({ compact = false }: { compact?: boole
     staleTime: 0,
     refetchInterval: open && tab === 'history' ? 10_000 : false,
   });
-  const summary = unavailable ? 'Status unavailable' : checking ? 'Checking' : current ? 'Needs review' : active.length ? `${active.length} running` : 'Activity';
+  const queued = active.filter(job => job.status === 'queued').length;
+  const activeLabel = [active.length > queued && `${active.length - queued} running`, queued > 0 && `${queued} queued`].filter(Boolean).join(', ');
+  const summary = unavailable ? 'Status unavailable' : checking ? 'Checking' : current ? 'Needs review' : activeLabel || 'Activity';
   const Icon = unavailable || current ? CircleAlert : active.length ? Loader2 : Bell;
 
   useEffect(() => {
@@ -226,7 +240,7 @@ export function NotificationCenterPopover({ compact = false }: { compact?: boole
             </div>
           </section>}
           {dismissalSessionOnly && <p role="status" className="py-2 text-xs text-muted-foreground">Browser storage is unavailable. Dismissals last until you reload.</p>}
-          {active.map((job) => <div key={job.jobId} className="flex gap-2 border-t border-border py-3"><Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" /><div className="min-w-0"><p className="text-xs font-medium">{jobTypeLabel(job.type)}{job.subjectId ? ` · ${job.subjectId}` : ''}</p><p className="mt-1 text-xs text-muted-foreground">{job.status === 'queued' ? 'Queued' : currentJobStepText(job, 'Working')}</p><JobSteps job={job} /></div></div>)}
+          {active.map((job) => <div key={job.jobId} className="flex gap-2 border-t border-border py-3"><Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" /><div className="min-w-0"><p className="text-xs font-medium">{jobTypeLabel(job.type)}{job.subjectId ? ` · ${job.subjectId}` : ''}</p><p className="mt-1 text-xs text-muted-foreground">{job.status === 'queued' ? 'Queued' : currentJobStepText(job, 'Working')}</p><CancelQueuedInstall job={job} /><JobSteps job={job} /></div></div>)}
           {!checking && !unavailable && !current && active.length === 0 && <p className="flex items-center gap-2 py-5 text-xs text-muted-foreground"><Check className="size-4" />{recommendation.data?.id === 'no-action-needed' ? 'Nothing needs your attention.' : 'No new notices. Dismissed notices are in History.'}</p>}
         </TabsContent>
         <TabsContent value="history" className="min-h-0 overflow-y-auto overscroll-contain">
@@ -260,6 +274,9 @@ function ResultIcon({ severity }: { severity: string }) {
 }
 
 function RecoveryLinks({ job, onNavigate }: { job: AutarkOsJob; onNavigate: () => void }) {
+  if (job.type === 'install_app' && job.status === 'failed' && job.subjectId) {
+    return <Link className="underline" to={`/discover?detail=${encodeURIComponent(job.subjectId)}`} onClick={onNavigate}>Review and retry</Link>;
+  }
   const pending = job.steps.filter(step => step.recovery && step.status !== 'succeeded');
   const appIds = [...new Set(pending.map(step => step.recovery!.appId))];
   return <>{appIds.map(appId => {

@@ -44,6 +44,26 @@ class InstallStartupCheckerTests {
     }
 
     @Test
+    void runningAppCanRecoverAfterDockerExhaustsItsEarlyProbes() {
+        when(docker.containers(any(), anyString())).thenReturn(List.of(
+                new DockerContainerStatus("mealie", "mealie", "running", "unhealthy", "Up", "")))
+                .thenReturn(List.of(new DockerContainerStatus("mealie", "mealie", "running", "healthy", "Up", "")));
+        doReturn(AppAccessCheck.reachable("mealie", "http://localhost:3003"))
+                .when(access).localHealthCheck(anyString(), any(), anyString());
+        assertThat(check(manifest("mealie", 5)).ready()).isTrue();
+        verify(access, times(1)).localHealthCheck(anyString(), any(), anyString());
+    }
+
+    @Test
+    void persistentUnhealthyStatusTimesOutWithoutAcceptingAnOpenPort() {
+        containers("running", "unhealthy");
+        var result = check(manifest("mealie", 0));
+        assertThat(result.ready()).isFalse();
+        assertThat(result.detail()).contains("unhealthy", "timed out");
+        verify(access, never()).localHealthCheck(anyString(), any(), anyString());
+    }
+
+    @Test
     void startingContainerIsNotDeclaredSuccessfulWhenItsWindowExpires() {
         containers("running", "starting");
         var result = check(manifest("homepage", 0));
@@ -66,6 +86,28 @@ class InstallStartupCheckerTests {
         var result = check(manifest("paperless-ngx", 180));
         assertThat(result.ready()).isFalse();
         assertThat(result.detail()).contains("missing required service");
+    }
+
+    @Test
+    void monitoringOnlyWaitsForRecentStartsWithDockerEvidence() {
+        var resolver = new AppRuntimeStatusResolver();
+        var mealie = manifest("mealie", 300);
+        var start = java.time.Instant.now().minusSeconds(100);
+        var recent = new DockerContainerStatus("mealie", "mealie", "running", "unhealthy", "Up", "", start);
+        var expired = new DockerContainerStatus("mealie", "mealie", "running", "unhealthy", "Up", "", start.minusSeconds(300));
+        var unknown = new DockerContainerStatus("mealie", "mealie", "running", "unhealthy", "Up", "");
+        var status = resolver.normalize(List.of(recent), mealie);
+        assertThat(status.friendlyStatus()).isEqualTo("Starting");
+        assertThat(status.startedAt()).isEqualTo(start);
+        assertThat(resolver.normalize(List.of(expired), mealie).healthCheck()).isEqualTo("failing");
+        assertThat(resolver.normalize(List.of(unknown), mealie).healthCheck()).isEqualTo("failing");
+    }
+
+    @Test
+    void unhealthyContainerDoesNotHideMissingDependencies() {
+        containers("running", "unhealthy");
+        var result = check(manifest("paperless-ngx", 0));
+        assertThat(result.detail()).contains("missing required service").doesNotContain("timed out");
     }
 
     @Test

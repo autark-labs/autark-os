@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import {
-  applications, applicationOpenUrl, applicationStateFreshness, applicationStateUpdatedAt,
+  visibleInventory, applications, applicationOpenUrl, applicationStateFreshness, applicationStateUpdatedAt,
   catalogAppIsManaged, managedApplications, telemetryByAppId,
 } from '../applicationStateRepository.logic';
 import type { AppRuntimeView } from '@/types/app';
@@ -78,3 +78,12 @@ function runtimeApp(appId: string): AppRuntimeView {
     usageGuide: null, setupGuide: null, appConfiguration: [], recentEvents: [],
   };
 }
+
+test('stale inventory retains the app without confirming the old backup drive', () => {
+  const runtime = { ...runtimeApp('notes'), backupProtection: 'protected_by_restore_point' };
+  const saved = state({ applications: [application('notes', 'managed', runtime)] });
+  const stale = applicationStateFreshness(saved, { transportError: new Error('Offline') });
+  assert.equal(visibleInventory(saved, stale.phase)?.applications[0].runtime?.backupProtection, 'backup_unknown');
+  assert.equal(visibleInventory(saved, applicationStateFreshness(saved).phase), saved);
+  assert.equal(runtime.backupProtection, 'protected_by_restore_point');
+});

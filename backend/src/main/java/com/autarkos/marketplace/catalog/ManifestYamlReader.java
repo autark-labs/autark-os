@@ -27,6 +27,26 @@ import com.autarkos.marketplace.model.UsageManifest;
 @Component
 public class ManifestYamlReader {
 
+    public ApplicationManifest readInstalled(Resource resource, ManifestValidator validator) throws IOException {
+        // JSON is a YAML subset. Rebuild the restricted runtime instead of accepting raw runtime fields.
+        try (var input = resource.getInputStream()) {
+            int first;
+            do { first = input.read(); } while (Character.isWhitespace(first));
+            if (first == '{') {
+                if (resource.contentLength() > CommunityDefinition.MAX_BYTES) throw new IllegalArgumentException("Invalid saved definition.");
+                var saved = CommunityDefinition.parse(resource.getContentAsByteArray());
+                if (new org.springframework.core.io.ClassPathResource("catalog/apps/" + saved.id() + "/manifest.yaml").exists()) {
+                    throw new IllegalArgumentException("Community snapshots cannot replace a bundled release.");
+                }
+                return saved.manifest();
+            }
+        }
+        var manifest = read(resource);
+        validator.validate(manifest);
+        if (manifest.externalRecipe()) throw new IllegalArgumentException("Unsupported release format.");
+        return manifest;
+    }
+
     public ApplicationManifest read(Resource resource) {
         try {
             byte[] definition = resource.getContentAsByteArray();

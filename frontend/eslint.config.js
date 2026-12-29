@@ -6,7 +6,7 @@ import reactRefresh from 'eslint-plugin-react-refresh';
 import tseslint from 'typescript-eslint';
 
 export default [
-  { ignores: ['development/**', 'dist/**', 'node_modules/**', 'coverage/**', '.vite/**', 'playwright-report/**', 'test-results/**', '**/*.timestamp-*.mjs'] },
+  { ignores: ['development/**', 'src/wireframes/**', 'dist/**', 'node_modules/**', 'coverage/**', '.vite/**', 'playwright-report/**', 'test-results/**', '**/*.timestamp-*.mjs'] },
   ...tseslint.configs.recommended,
   {
     files: ['**/*.{js,jsx,ts,tsx}'],

@@ -1,3 +1,4 @@
+import type { AutarkOsJob } from '@/types/jobs';
 import { StarterApps } from '@/components/autark-os/StarterApps';
 import { AppBrowserLink } from '@/components/autark-os/AppBrowserLink';
 import { applicationOpenUrl } from '@/repositories/applicationStateRepository.logic';
@@ -22,7 +23,8 @@ import { AppImage, marketplaceStatusTone } from './MarketplacePage.shared';
 
 type MarketplaceAppListProps = {
   apps: DiscoverAppView[];
-  installingAppId?: string | null;
+  activeInstalls: ReadonlyMap<string | null | undefined, AutarkOsJob>;
+  pendingAppIds: ReadonlySet<string>;
   selectedAppId: string;
   onSelect: (appId: string) => void;
 };
@@ -97,7 +99,7 @@ export function MarketplaceCatalogToolbar({ onSearchChange, onSortChange, onStat
   );
 }
 
-export function MarketplaceAppList({ apps, installingAppId = null, selectedAppId, onSelect }: MarketplaceAppListProps) {
+export function MarketplaceAppList({ apps, activeInstalls, pendingAppIds, selectedAppId, onSelect }: MarketplaceAppListProps) {
   return (
     <section aria-label="Discover app catalog" className="flex min-h-0 flex-1 flex-col p-3">
       <StarterApps />
@@ -106,7 +108,8 @@ export function MarketplaceAppList({ apps, installingAppId = null, selectedAppId
           {apps.map((app) => (
             <DenseLauncherCard
               app={app}
-              installing={installingAppId === app.application.id}
+              installing={pendingAppIds.has(app.application.id) || activeInstalls.has(app.application.id)}
+              queued={activeInstalls.get(app.application.id)?.status === 'queued'}
               key={app.application.id}
               onSelect={() => onSelect(app.application.id)}
               selected={selectedAppId === app.application.id}
@@ -122,7 +125,7 @@ export function MarketplaceAppList({ apps, installingAppId = null, selectedAppId
   );
 }
 
-function DenseLauncherCard({ app, installing, onSelect, selected }: { app: DiscoverAppView; installing: boolean; onSelect: () => void; selected: boolean }) {
+function DenseLauncherCard({ app, installing, queued, onSelect, selected }: { app: DiscoverAppView; installing: boolean; queued: boolean; onSelect: () => void; selected: boolean }) {
   const application = app.application;
   const openUrl = applicationOpenUrl(application);
 
@@ -174,7 +177,7 @@ function DenseLauncherCard({ app, installing, onSelect, selected }: { app: Disco
           <p className="m-0 truncate text-xs text-slate-200/70">{application.category}</p>
           <div className="mt-auto flex items-center gap-2 border-t border-sky-200/10 pt-2 text-[0.7rem] font-medium text-slate-200/80">
             <AppStatusDot installing={installing} tone={marketplaceStatusTone(application.statusTone)} />
-            <span>{installing ? 'Installing' : application.relationshipLabel}</span>
+            <span>{queued ? 'Queued' : installing ? 'Installing' : application.relationshipLabel}</span>
           </div>
         </div>
       </div>

@@ -22,6 +22,23 @@ class AutarkOsFileOpsServiceTests {
     Path tempDir;
 
     @Test
+    void portableFileDatesSurviveBothArchiveLayouts() throws Exception {
+        var source = Files.createDirectory(tempDir.resolve("source"));
+        var file = Files.writeString(source.resolve("Résumé 1.txt"), "version one");
+        var modified = java.time.Instant.parse("2021-02-03T04:05:07.123456789Z");
+        Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.from(modified));
+        for (String prefix : java.util.List.of("data", "notes/data")) {
+            var archive = Files.createTempFile(tempDir, "point", ".zip");
+            new LocalAutarkOsFileOperations().createPrefixedArchive(Map.of(prefix, source), archive);
+            try (var zip = new java.util.zip.ZipFile(archive.toFile())) {
+                var entry = zip.getEntry(prefix + "/" + file.getFileName());
+                assertThat(entry.getLastModifiedTime().toInstant().getEpochSecond()).isEqualTo(modified.getEpochSecond());
+                assertThat(entry.getComment()).isEqualTo("mtime-ns=1612325107123456789");
+            }
+        }
+    }
+
+    @Test
     void restoresOnlyCompleteGenerationsAndPreservesTheInstallation() throws Exception {
         Path live = Files.createDirectory(tempDir.resolve("app"));
         var files = new LocalAutarkOsFileOperations();

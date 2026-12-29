@@ -9,7 +9,8 @@ import com.autarkos.activity.ActivityLogService;
 import com.autarkos.api.AutarkOsStates;
 import com.autarkos.backups.RecoveryOperationCoordinator;
 import com.autarkos.host.DockerInventorySnapshot;
-import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
+import java.util.function.Function;
+import java.util.Optional;
 import com.autarkos.marketplace.install.models.AccessModels;
 import com.autarkos.marketplace.install.models.InstallModels;
 import com.autarkos.marketplace.install.models.RuntimeModels;
@@ -19,7 +20,7 @@ import com.autarkos.marketplace.model.HealthManifest;
 class AppHealthService {
 
     private final InstalledAppRepository repository;
-    private final MarketplaceCatalogService catalogService;
+    private final Function<InstalledApp, Optional<ApplicationManifest>> installedRelease;
     private final AppRuntimeStatusResolver runtimeStatusResolver;
     private final AppSettingsPolicy settingsPolicy;
     private final AppAccessChecker accessChecker;
@@ -29,7 +30,7 @@ class AppHealthService {
 
     AppHealthService(
             InstalledAppRepository repository,
-            MarketplaceCatalogService catalogService,
+            Function<InstalledApp, Optional<ApplicationManifest>> installedRelease,
             AppRuntimeStatusResolver runtimeStatusResolver,
             AppSettingsPolicy settingsPolicy,
             AppAccessChecker accessChecker,
@@ -38,7 +39,7 @@ class AppHealthService {
             RecoveryOperationCoordinator operations) {
         this.operations = operations;
         this.repository = repository;
-        this.catalogService = catalogService;
+        this.installedRelease = installedRelease;
         this.runtimeStatusResolver = runtimeStatusResolver;
         this.settingsPolicy = settingsPolicy;
         this.accessChecker = accessChecker;
@@ -47,7 +48,7 @@ class AppHealthService {
     }
 
     AppHealthSnapshot healthSnapshot(InstalledApp app, DockerInventorySnapshot inventory) {
-        ApplicationManifest manifest = catalogService.findById(app.appId()).orElse(null);
+        ApplicationManifest manifest = installedRelease.apply(app).orElse(null);
         List<RuntimeModels.DockerContainerStatus> containers = inventory.ownedContainersFor(app.appId(), app.composeProject());
         var runtime = runtimeStatusResolver.normalize(containers, manifest);
         String accessUrl = runtimeStatusResolver.accessUrl(app, manifest, containers);
@@ -69,7 +70,7 @@ class AppHealthService {
         settings = updateAccessCheckTimestamps(app, settings, localCheck);
         AppHealthSnapshot snapshot = buildHealthSnapshot(app, runtime, manifest, settings, localCheck, privateCheck);
         repository.healthFor(app.appId())
-                .filter(previous -> !previous.status().equals(snapshot.status()))
+                .filter(previous -> !snapshot.startupGrace() && !previous.status().equals(snapshot.status()))
                 .ifPresent(previous -> {
                     String message = app.appName() + " changed from " + previous.status() + " to " + snapshot.status() + ".";
                     repository.recordEvent(app.appId(), "health_changed", message);

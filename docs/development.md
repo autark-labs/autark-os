@@ -70,11 +70,19 @@ Use Storage cleanup to review and delete the leftover data. Test private
 links only with a connected real Tailscale client. Keep existing unrelated Docker
 projects untouched. Installer/systemd and Pi qualification are separate checks.
 
-During Syncthing installation, navigate between Discover and My Apps and refresh
-the browser. Both should show the active installation, not offer recovery or a
-second install. Completion should leave one managed app with working controls;
-repeating an install request must not recreate it or report its own container as
-a conflict. Recovery is for incomplete installations after their job has ended.
+For the install queue smoke test, start FreshRSS and use **Add to queue**
+for Homepage and Syncthing while the first job runs. Check Discover, My Apps
+and Activity in a second browser. Refresh and confirm one running job and two
+waiting jobs. Cancel the last one, then review it again and add it back.
+Check that each app runs once in approval order. During a slow install, the
+same app must remain unavailable for another install or recovery.
+
+On a disposable development host, restart Core during the first install.
+Only unstarted jobs should resume. Review the interrupted app in My Apps.
+Repeat with a conflicting port for the middle app. It should require a new
+review while the last safe install proceeds. Check Activity history for
+**Review and retry** and confirm it opens a fresh plan without submitting it.
+Record resource use and verify first-run setup and data independently.
 
 Also install Homepage: installation must verify its local web link before
 announcing readiness. Startup uses the same Docker-status and HTTP/TCP checks as
@@ -115,6 +123,40 @@ needs its broader coverage. Finish every change with:
 git diff --check
 ```
 
+## Rehearse a Community release
+
+Record the exact bundle hashes, guest OS, architecture and any test overrides.
+Keep [installer eligibility](technical-installation.md#supported-hosts) separate
+from [release qualification](beta-scope.md). For each candidate, report which
+checks ran on each host and leave untested combinations unqualified.
+
+1. Run the full backend and browser suites, `bash scripts/tests/release-contract-suite.sh`
+   on a disposable runner with sudo, and `bash scripts/check-pro-public-boundary.sh`.
+   Check each extracted bundle with `sha256sum -c SHA256SUMS` and run
+   `python3 scripts/verify-release-contents.py` against its backend JAR.
+2. Test a clean install and restart. On a second guest with a managed app and
+   verified backup, record identity, settings and file hashes. Reject a damaged
+   bundle before service shutdown. Force a startup failure on a disposable copy,
+   verify automatic rollback, then retry with the intact bundle. Compare the
+   original data after each transition and explain any schema changes.
+3. Interrupt a backup copy, swap drives, resume on the original drive and
+   recover a known file offline. Compare its bytes with the original. Test
+   whole-app restore separately. A matching archive alone cannot prove it.
+4. Seed a synthetic credential alongside a unique harmless marker. Confirm
+   the downloaded support report keeps the marker and removes the credential.
+   Stop distribution on a leak, identity mismatch or failed recovery. Retain
+   the source and last verified backup. Check `autark-os update status` before
+   any [manual rollback](maintenance.md). Review [diagnostics](troubleshooting.md)
+   locally before sharing.
+
+For navigation, time five fresh Firefox contexts and five in-dashboard returns
+per page for Home, Discover and Backups, idle and during a 1 MiB/s upload.
+Stop timing when usable content appears. Report cold and warm medians separately,
+the slowest return and any errors. Use 200 ms for warm returns and 500 ms for
+Backups as initial investigation thresholds. Repeat a miss without concurrent
+builds and compare with the same host and workload. Record guest CPU, memory
+and disk writes over 30 seconds. Emulation timings cannot qualify Pi hardware.
+
 ## Change Safely
 
 - Start from the [controlled beta scope](./beta-scope.md). Do not add a cloud,
@@ -133,8 +175,9 @@ For contribution and review expectations, see [CONTRIBUTING.md](../CONTRIBUTING.
 
 ### Catalog changes
 
-A catalog manifest is the contract for a supported app, not a generic Compose
-file. Before changing one, verify that its friendly identity and first-run copy
+The [roadmap](roadmap.md) separates Community submissions from qualification.
+For bundled apps, keep the release roster and checksum checks.
+Before changing a manifest, verify that its friendly identity and first-run copy
 are understandable, its image and Compose project are unique, its runtime and
 backup paths stay under `/var/lib/autark-os/apps/<app-id>`, its port mappings
 do not collide, and its required services, durable data, health check, access
@@ -142,9 +185,83 @@ mode, and initial setup are represented. Do not introduce privileged containers
 or arbitrary host mounts for a catalog change.
 
 Run the catalog-plan and manifest-validation tests that cover the changed
-contract, then run `cd backend && ./gradlew test`. A catalog entry is not
-beta-ready until its real image has passed the roster's install, first-use,
-restart, backup/restore, reboot, and uninstall qualification.
+contract, then run `cd backend && ./gradlew test`. Bundled beta qualification
+requires real-image install, first use, restart, backup/restore, reboot and
+uninstall checks.
+
+### Community install policy
+
+The controlled beta loads bundled apps by default. The [catalog toolchain](https://github.com/autark-labs/community-catalog/blob/main/OPERATIONS.md)
+produces signed releases and private recipes independently of Core.
+The hosted channel uses a public Ed25519 key pinned in Core. No private
+signing material or external recipes ship in the application.
+
+Configure these variables in the backend service environment before startup.
+Keep the files outside app data and writable only by a trusted administrator.
+
+| Source | Required settings |
+| --- | --- |
+| Hosted Community | Set `AUTARK_CATALOG_COMMUNITY_ENABLED=true`. Leave the Community file unset. Core checks the [latest GitHub release asset](https://github.com/autark-labs/community-catalog/releases/latest/download/community.snapshot) on startup and hourly. |
+| Manual Community | Takes precedence over hosted refresh. AUTARK_CATALOG_COMMUNITY_FILE points to an absolute snapshot file. AUTARK_CATALOG_COMMUNITY_KEY is the independently trusted Ed25519 public key in base64 DER form. AUTARK_CATALOG_COMMUNITY_REVISION is the exact positive revision approved by the operator. |
+| Custom | AUTARK_CATALOG_CUSTOM_FILE points to the owner's absolute snapshot path. AUTARK_CATALOG_CUSTOM_SHA256 is the exact lowercase hexadecimal SHA-256 digest of that reviewed file. All IDs must start with custom-. |
+
+Community and Custom use independent trust settings. In Discover select
+**All apps** and filter by source. The header reports hosted catalog status.
+The app review shows source and changes in image, port and mounted folders
+relative to the previous signed release. A new recipe requires fresh consent.
+Background checks replace metadata only. They never install an update.
+
+Hosted releases are kept under `config/community-catalog` in the runtime
+root. A bounded HTTPS request downloads the release. Core verifies its
+signature, expiry and revision before atomic replacement. A lower revision
+or changed bytes at the same revision are rejected. The previous signed
+snapshot supplies change information only. If the publisher is unavailable
+or an update cannot be trusted, the last accepted snapshot stays usable
+until expiry. New installs stop when that release expires. A withdrawal
+takes effect on the next successful refresh. The installed definition is
+retained separately for My Apps. Never reuse a revision. Renew before expiry
+with the same publisher key or arrange an independent key rotation in Core.
+
+For manually selected files, update the approval settings and restart the
+backend to reload. A missing or changed file blocks review and queued execution.
+Custom recipe creation uses the command line. There is no upload endpoint.
+
+For a local check, open Discover, inspect source and permissions, and accept
+the current plan. Change the selected port before confirming and check that
+consent resets. A Custom recipe should show the owner maintenance message.
+The release file is never used as a recovery dependency for installed apps.
+
+Core accepts a narrow subset of the contributor format here. Each entry
+needs a digest-pinned image for the host architecture, one HTTP dashboard
+bound to server loopback, managed folders only and HTTPS project and setup
+links. Core rejects unsupported settings and secret inputs. Review shows the
+source, requested access and storage, independent backup requirement and
+upstream handoff. A changed definition, permissions or port requires a new
+review before queued execution.
+
+Discover reports qualification separately for each definition digest, version
+and host architecture. A startup response gives no assurance of first use,
+access or recovery. A Verified record needs a named owner, dated first use,
+restart, access, data-preserving removal, backup and populated restore results.
+Update support and Home integration remain separate.
+
+After removal, managed folders stay on disk. Community apps have no automatic
+checkpoint. Export container-only data before removing the app. Removing a
+listing leaves the attested installation in My Apps. Bundled checkpoint
+requirements still apply.
+
+Run the local policy checks from the Core checkout.
+
+```sh
+(cd backend && ./gradlew --max-workers=3 test --tests '*CommunityCatalogTests' --tests '*HostedCatalogTests' --tests '*CommunityRemovalTests')
+(cd frontend && yarn test:e2e --workers=2 e2e/discover-action-contract.spec.ts e2e/discover-dense-rail.spec.ts)
+```
+
+The browser tests use mocked HTTP responses. The backend exercises admission,
+preview, queue review and Compose rendering with temporary storage. Before
+release, rehearse on a disposable host with a real image. Verify the port
+binding, first use, restart, listing withdrawal and removal with a populated
+managed folder. Keep the beta roster unchanged during that rehearsal.
 
 ### SQLite and Flyway changes
 

@@ -164,7 +164,7 @@ function MarketplaceAppDetailsPopover({ appView, onClose, onInstallSecondCopy, o
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge tone={marketplaceStatusTone(application.statusTone)}>{application.relationshipLabel}</StatusBadge>
-                  <SupportBadge level={appView.app.supportLevel} />
+                  <SupportBadge level={appView.policy?.verified ? 'Autark Verified' : appView.app.supportLevel} />
                 </div>
                 <p className="mt-2 text-sm leading-6 text-sky-100/70">{appView.app.plainLanguage}</p>
               </div>
@@ -181,7 +181,7 @@ function MarketplaceAppDetailsPopover({ appView, onClose, onInstallSecondCopy, o
           </TabsContent>
 
           <TabsContent className="mt-0" value="details">
-            <MarketplaceAppDetailsCard app={appView.app} />
+            <MarketplaceAppDetailsCard app={appView.app} policy={appView.policy} />
           </TabsContent>
         </div>
       </Tabs>

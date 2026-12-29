@@ -24,7 +24,7 @@ public final class InstallStartupChecker {
         long deadline = System.nanoTime() + Duration.ofSeconds(health.startupGraceSeconds()).toNanos();
         while (true) {
             var containers = dockerComposeExecutor.containers(composeFile, composeProject);
-            var runtime = runtimeStatusResolver.normalize(containers, manifest);
+            var runtime = runtimeStatusResolver.normalize(containers, manifest, true);
             List<String> logs = List.of(runtime.technicalStatus());
             if (!containers.isEmpty() && (AutarkOsStates.AppStatus.STOPPED.equals(runtime.friendlyStatus())
                     || AutarkOsStates.AppStatus.NEEDS_ATTENTION.equals(runtime.friendlyStatus()))) {

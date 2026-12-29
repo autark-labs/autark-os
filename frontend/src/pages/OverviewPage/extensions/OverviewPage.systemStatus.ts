@@ -10,10 +10,11 @@ export type HomeSystemMetric = {
 };
 
 export function homeSummaryAvailability(summary: SystemSummary | null | undefined, summaryError: string | null): HomeSummaryAvailability {
+  if (summaryError) return 'unavailable';
   if (summary) {
     return 'available';
   }
-  return summaryError ? 'unavailable' : 'loading';
+  return 'loading';
 }
 
 export function homeSystemMetrics(summary: SystemSummary | null | undefined, availability: HomeSummaryAvailability): Record<'access' | 'backups' | 'storage', HomeSystemMetric> {
@@ -23,7 +24,7 @@ export function homeSystemMetrics(summary: SystemSummary | null | undefined, ava
 
   return {
     access: accessMetric(summary.access.mode, summary.access.summary),
-    backups: backupMetric(summary.backups.state, summary.backups.summary),
+    backups: availability === 'unavailable' ? unavailableMetrics('unavailable').backups : backupMetric(summary.backups.state, summary.backups.summary),
     storage: storageMetric(summary.storage.state, summary.storage.summary),
   };
 }
@@ -51,7 +52,8 @@ function accessMetric(mode: string | null | undefined, detail: string | null | u
 }
 
 function backupMetric(state: string | null | undefined, detail: string | null | undefined): HomeSystemMetric {
-  if (state === 'protected_by_restore_point') return metric('Protected by restore point', detail || 'A completed restore point protects managed app data.', 'success');
+  if (state === 'backup_unknown') return metric('Copy not confirmed', detail || 'Review Backups.', 'warning');
+  if (state === 'protected_by_restore_point') return metric('Verified copy', detail || 'Later changes need a new backup.', 'success');
   if (state === 'destination_unavailable') return metric('Backup drive unavailable', detail || 'Check your backup drive.', 'warning');
   if (state === 'needs_restore_point') return metric('First backup needed', detail || 'At least one app needs a restore point.', 'warning');
   if (state === 'not_configured') return metric('Not configured', detail || 'No restore point is required yet.', 'info');

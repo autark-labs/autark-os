@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.autarkos.marketplace.model.ApplicationManifest;
+import com.autarkos.marketplace.catalog.CatalogPolicy;
 
 import org.springframework.stereotype.Service;
 
@@ -20,6 +21,24 @@ public class DiscoverSetupService {
     public DiscoverSetupService(DiscoverSetupRepository setupRepository, ProjectSettingsService projectSettings) {
         this.setupRepository = setupRepository;
         this.projectSettings = projectSettings;
+    }
+
+    public DiscoverSetupModels.DiscoverSetupSchema schema(ApplicationManifest manifest, CatalogPolicy policy) {
+        var schema = schema(manifest);
+        if (!policy.externalRecipe()) return schema;
+        return new DiscoverSetupModels.DiscoverSetupSchema(manifest.id(), schema.version(), schema.inputs().stream()
+                .map(input -> switch (input.id()) {
+                    case "accessMode" -> fixedChoice(input, "local_only", "This server only", "The dashboard stays on this server.");
+                    case "storageMode" -> fixedChoice(input, "autark_os_default", "Managed storage", "Only declared app folders persist after removal.");
+                    case "backupPolicy" -> fixedChoice(input, "disabled", "Independent backups required", "Backup and restore are untested.");
+                    default -> input;
+                }).toList());
+    }
+
+    private DiscoverSetupModels.DiscoverSetupInput fixedChoice(DiscoverSetupModels.DiscoverSetupInput input,
+            String value, String label, String description) {
+        return new DiscoverSetupModels.DiscoverSetupInput(input.id(), input.label(), input.type(), input.tier(),
+                true, value, description, List.of(option(value, label, description, true, false)), Map.of());
     }
 
     public DiscoverSetupModels.DiscoverSetupSchema schema(ApplicationManifest manifest) {
@@ -79,7 +98,11 @@ public class DiscoverSetupService {
     }
 
     public DiscoverSetupModels.DiscoverSetupAnswers defaults(ApplicationManifest manifest) {
-        return new DiscoverSetupModels.DiscoverSetupAnswers(schema(manifest).inputs().stream()
+        return defaults(schema(manifest));
+    }
+
+    private DiscoverSetupModels.DiscoverSetupAnswers defaults(DiscoverSetupModels.DiscoverSetupSchema schema) {
+        return new DiscoverSetupModels.DiscoverSetupAnswers(schema.inputs().stream()
                 .collect(java.util.stream.Collectors.toMap(
                         DiscoverSetupModels.DiscoverSetupInput::id,
                         input -> input.defaultValue() == null ? "" : input.defaultValue(),
@@ -87,9 +110,13 @@ public class DiscoverSetupService {
                         java.util.LinkedHashMap::new)));
     }
 
-    public DiscoverSetupModels.DiscoverSetupAnswers mergedAnswers(ApplicationManifest manifest, DiscoverSetupModels.DiscoverSetupAnswersRequest request) {
-        java.util.LinkedHashMap<String, Object> values = new java.util.LinkedHashMap<>(defaults(manifest).values());
-        values.putAll(request == null ? Map.of() : request.setupAnswers().values());
+    public DiscoverSetupModels.DiscoverSetupAnswers mergedAnswers(ApplicationManifest manifest, DiscoverSetupModels.DiscoverSetupAnswersRequest request, CatalogPolicy policy) {
+        java.util.LinkedHashMap<String, Object> values = new java.util.LinkedHashMap<>(defaults(schema(manifest, policy)).values());
+        var submitted = request == null ? Map.<String, Object>of() : request.setupAnswers().values();
+        if (policy.externalRecipe() && !values.keySet().containsAll(submitted.keySet())) {
+            throw new IllegalArgumentException("Unsupported recipe settings.");
+        }
+        values.putAll(submitted);
         return new DiscoverSetupModels.DiscoverSetupAnswers(values);
     }
 

@@ -5,6 +5,10 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
@@ -14,8 +18,21 @@ import com.autarkos.marketplace.model.RuntimeProvisionedFile;
 @Component
 public class CatalogPackageCopier {
 
+    private final MarketplaceCatalogService catalog;
+
+    public CatalogPackageCopier() {
+        this(null);
+    }
+
+    @Autowired
+    public CatalogPackageCopier(MarketplaceCatalogService catalog) {
+        this.catalog = catalog;
+    }
+
     public void copyManifest(ApplicationManifest manifest, Path appRoot) {
-        ClassPathResource resource = new ClassPathResource("catalog/apps/" + manifest.id() + "/manifest.yaml");
+        Resource bundled = new ClassPathResource("catalog/apps/" + manifest.id() + "/manifest.yaml");
+        Resource resource = catalog == null ? bundled : catalog.communitySnapshot(manifest)
+                .<Resource>map(ByteArrayResource::new).orElse(bundled);
         try (InputStream input = resource.getInputStream()) {
             InstallFile.publish(appRoot.resolve("manifest.yaml"), true,
                     temp -> Files.copy(input, temp, java.nio.file.StandardCopyOption.REPLACE_EXISTING));

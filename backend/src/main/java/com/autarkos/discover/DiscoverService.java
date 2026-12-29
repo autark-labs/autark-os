@@ -6,22 +6,29 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
 
-import com.autarkos.apps.ApplicationView;
 import com.autarkos.apps.ApplicationStateService;
-import com.autarkos.api.AutarkOsStates;
+import com.autarkos.apps.ApplicationView;
 import com.autarkos.jobs.AutarkOsJob;
-import com.autarkos.marketplace.install.InstallJob;
+import com.autarkos.jobs.AutarkOsJobOutcome;
 import com.autarkos.jobs.AutarkOsJobService;
 import com.autarkos.jobs.AutarkOsJobStep;
 import com.autarkos.marketplace.api.InstallOptionsRequest;
 import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
+import com.autarkos.marketplace.install.InstallJob;
 import com.autarkos.marketplace.install.MarketplaceInstallService;
 import com.autarkos.marketplace.model.ApplicationManifest;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 @Service
 public class DiscoverService {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final MarketplaceCatalogService catalogService;
     private final ApplicationStateService applicationStateService;
@@ -49,12 +56,16 @@ public class DiscoverService {
         Map<String, ApplicationView> applicationsById = applicationStateService.snapshot().applications().stream()
                 .collect(java.util.stream.Collectors.toMap(ApplicationView::id, view -> view, (left, right) -> left));
         return catalogService.findAll().stream()
+                // A refresh can add a recipe just before the canonical inventory rebuild.
+                .filter(manifest -> !manifest.externalRecipe() || applicationsById.containsKey(manifest.id()))
+                .filter(manifest -> catalogService.allowsInstall(manifest.id()))
                 .map(manifest -> appView(manifest, requiredApplication(manifest, applicationsById.get(manifest.id()))))
                 .sorted(Comparator.comparing(view -> view.application().name(), String.CASE_INSENSITIVE_ORDER))
                 .toList();
     }
 
     public Optional<DiscoverAppView> app(String appId) {
+        if (!catalogService.allowsInstall(appId)) return Optional.empty();
         Map<String, ApplicationView> applicationsById = applicationStateService.snapshot().applications().stream()
                 .collect(java.util.stream.Collectors.toMap(ApplicationView::id, view -> view, (left, right) -> left));
         return catalogService.findById(appId)
@@ -63,49 +74,102 @@ public class DiscoverService {
 
     public DiscoverSetupModels.DiscoverSetupSchema setupSchema(String appId) {
         ApplicationManifest manifest = catalogService.findById(appId).orElseThrow(() -> new IllegalArgumentException("Unknown app: " + appId));
-        return setupService.schema(manifest);
+        return setupService.schema(manifest, catalogService.requireInstall(appId));
     }
 
     public DiscoverInstallModels.DiscoverInstallPreview installPreview(String appId, DiscoverSetupModels.DiscoverSetupAnswersRequest request) {
         ApplicationManifest manifest = catalogService.findById(appId).orElseThrow(() -> new IllegalArgumentException("Unknown app: " + appId));
-        return previewService.preview(manifest, request);
+        catalogService.checkRecipe(appId);
+        return previewService.preview(manifest, request, catalogService.requireInstall(appId));
     }
 
     public AutarkOsJob install(String appId, DiscoverInstallModels.DiscoverInstallRequest request) {
         ApplicationManifest manifest = catalogService.findById(appId).orElseThrow(() -> new IllegalArgumentException("Unknown app: " + appId));
-        DiscoverSetupModels.DiscoverSetupAnswersRequest answersRequest = request == null ? new DiscoverSetupModels.DiscoverSetupAnswersRequest(Map.of()) : request.answersRequest();
-        DiscoverSetupModels.DiscoverSetupAnswers answers = setupService.mergedAnswers(manifest, answersRequest);
-        if (request != null && request.reinstallRequested()) {
-            throw new IllegalArgumentException("Use My Apps to review changes to an existing installation.");
-        }
-        String planId = request == null ? null : request.planId();
-        String key = "install:" + appId + ":" + InstallRevision.digest(request);
+        validateQueuedInputs(manifest, request);
+        String key = installKey(appId, request);
         var accepted = jobService.findById(AutarkOsJobService.onceJobId("review:" + key));
         if (accepted.isPresent()) return accepted.get();
-        var preview = previewService.preview(manifest, answersRequest);
-        if (!preview.valid()) throw new IllegalArgumentException(preview.blockingIssues().getFirst().message());
-        InstallRevision.requireCurrent(planId, preview.planId());
-        var review = new MarketplaceInstallService.Review(() -> {
-            var current = installPreview(appId, answersRequest);
-            InstallRevision.requireCurrent(planId, current.planId());
-            return current.technicalDetails();
-        }, () -> setupService.persist(appId, manifest.id(), answers));
-
-        var job = jobService.startReviewedWithJob(key, AutarkOsStates.JobType.INSTALL_APP, appId,
-                InstallJob.installJobSteps(manifest.name()), activeJob -> {
-            List<AutarkOsJobStep> liveSteps = new ArrayList<>();
-            try {
-                var result = marketplaceInstallService.installReviewed(manifest, installOptions(preview.installOptions(), request), step -> {
-                    liveSteps.add(InstallJob.installStep(step));
-                    jobService.recordProgress(activeJob.jobId(), List.copyOf(liveSteps));
-                }, review);
-                return InstallJob.installOutcome(result);
-            } finally {
-                applicationStateService.invalidate();
-            }
-        });
+        checkedPreview(manifest, request);
+        String inputs;
+        try {
+            inputs = JSON.writeValueAsString(request);
+        } catch (JsonProcessingException exception) {
+            throw new InstallRevision.PlanChangedException();
+        }
+        var job = jobService.queueReviewedInstall(key, appId, InstallJob.installJobSteps(manifest.name()),
+                inputs, active -> executeInstall(active, inputs));
         applicationStateService.invalidate();
         return job;
+    }
+
+    private static String installKey(String appId, DiscoverInstallModels.DiscoverInstallRequest request) {
+        return "install:" + appId + ":" + InstallRevision.digest(request);
+    }
+
+    private void validateQueuedInputs(ApplicationManifest manifest, DiscoverInstallModels.DiscoverInstallRequest request) {
+        var policy = catalogService.requireInstall(manifest.id());
+        if (request == null) throw new InstallRevision.PlanChangedException();
+        if (policy.externalRecipe() && !Boolean.TRUE.equals(request.communityAcknowledged())) {
+            throw new IllegalArgumentException("Review the recipe risks before installing.");
+        }
+        if (request.reinstallRequested()) {
+            throw new IllegalArgumentException("Use My Apps to review changes to an existing installation.");
+        }
+        // Only the current non-secret setup fields can cross a restart. Never persist
+        // arbitrary request fields, nested objects or future password inputs.
+        var fields = setupService.schema(manifest, policy).inputs().stream()
+                .filter(input -> "choice".equals(input.type()) || "number-or-auto".equals(input.type())
+                        || "displayName".equals(input.id()) || "piholeCustomDns".equals(input.id()))
+                .map(DiscoverSetupModels.DiscoverSetupInput::id).toList();
+        for (var entry : request.answersRequest().setupAnswers().values().entrySet()) {
+            if (!fields.contains(entry.getKey()) || !(entry.getValue() instanceof String || entry.getValue() instanceof Integer)) {
+                throw new IllegalArgumentException("Review the app settings before installing.");
+            }
+        }
+    }
+
+    @EventListener(ApplicationReadyEvent.class)
+    @Order(105)
+    public void resumeInstalls() {
+        jobService.resumeQueuedInstalls(this::executeInstall);
+        applicationStateService.invalidate();
+    }
+
+    private DiscoverInstallModels.DiscoverInstallPreview checkedPreview(ApplicationManifest manifest,
+            DiscoverInstallModels.DiscoverInstallRequest request) {
+        catalogService.checkRecipe(manifest.id());
+        var preview = previewService.preview(manifest, request.answersRequest(), catalogService.requireInstall(manifest.id()));
+        if (!preview.valid()) throw new IllegalArgumentException(preview.blockingIssues().getFirst().message());
+        InstallRevision.requireCurrent(request.planId(), preview.planId());
+        return preview;
+    }
+
+    private AutarkOsJobOutcome executeInstall(AutarkOsJob active, String inputs) {
+        String appId = active.subjectId();
+        try {
+            catalogService.requireInstall(appId);
+            var request = JSON.readValue(inputs, DiscoverInstallModels.DiscoverInstallRequest.class);
+            var manifest = catalogService.findById(appId).orElseThrow(InstallRevision.PlanChangedException::new);
+            validateQueuedInputs(manifest, request);
+            if (!active.jobId().equals(AutarkOsJobService.onceJobId("review:" + installKey(appId, request)))) {
+                throw new InstallRevision.PlanChangedException();
+            }
+            var preview = checkedPreview(manifest, request);
+            var answers = setupService.mergedAnswers(manifest, request.answersRequest(), preview.policy());
+            var review = new MarketplaceInstallService.Review(
+                    () -> checkedPreview(manifest, request).technicalDetails(),
+                    () -> setupService.persist(appId, manifest.id(), answers));
+            List<AutarkOsJobStep> liveSteps = new ArrayList<>();
+            var result = marketplaceInstallService.installReviewed(manifest, installOptions(preview.installOptions(), request), step -> {
+                InstallJob.recordStep(liveSteps, step);
+                jobService.recordProgress(active.jobId(), List.copyOf(liveSteps));
+            }, review);
+            return InstallJob.installOutcome(result);
+        } catch (JsonProcessingException exception) {
+            throw new InstallRevision.PlanChangedException();
+        } finally {
+            applicationStateService.invalidate();
+        }
     }
 
     private InstallOptionsRequest installOptions(InstallOptionsRequest options, DiscoverInstallModels.DiscoverInstallRequest request) {
@@ -125,7 +189,7 @@ public class DiscoverService {
                 serviceKindLabel(manifest.usage().kind()),
                 manifest.installTime(),
                 manifest.difficulty(),
-                setupService.schema(manifest));
+                setupSchema(manifest.id()), catalogService.requireInstall(manifest.id()));
     }
 
     private ApplicationView requiredApplication(ApplicationManifest manifest, ApplicationView application) {

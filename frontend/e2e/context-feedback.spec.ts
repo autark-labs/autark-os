@@ -10,7 +10,7 @@ for (const width of [320, 390, 640, 768, 1024, 1280, 1440]) {
       for (const [route, title, metrics] of [
         ['/apps', 'My Apps', ['Managed apps', 'Needs review']],
         ['/access', 'Access', ['Reachable services', 'Needs review']],
-        ['/backups', 'Backups', ['Protected apps']],
+        ['/backups', 'Backups', ['Apps with verified copies']],
         ['/storage', 'Storage', ['Used', 'Free']],
         ['/activity', 'Activity Log', []],
         ['/diagnostics', 'Diagnostics', []],

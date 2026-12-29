@@ -345,7 +345,7 @@ export const ApplicationsPage = () => {
     >
       <ExtensionActionTarget actionId="review-app" routeId="apps">
         <AppsPageHeader attentionCount={appState.freshness.hasUsableData ? attentionCount : null} managedCount={appState.freshness.hasUsableData ? managedCount : null}>
-          <ContextChip className="w-44" busy={installingApplications.length > 0} label={!appState.freshness.hasUsableData ? 'App status unavailable' : reviewApplications.length ? `${reviewApplications.length} to recover` : installingApplications.length ? `${installingApplications[0].name} installing` : attentionCount ? `${attentionCount} need review` : 'App status'} title="My Apps / Current status" tone={reviewApplications.length || attentionCount ? 'warning' : 'muted'}>
+          <ContextChip className="w-44" busy={installingApplications.length > 0} label={!appState.freshness.hasUsableData ? 'App status unavailable' : reviewApplications.length ? `${reviewApplications.length} to recover` : installingApplications.length ? `${installingApplications[0].name} ${installingApplications[0].operation.label?.toLowerCase() || 'installing'}` : attentionCount ? `${attentionCount} need review` : 'App status'} title="My Apps / Current status" tone={reviewApplications.length || attentionCount ? 'warning' : 'muted'}>
             {reviewApplications.length > 0 && <p>Review apps from this installation before restoring management.</p>}
             {reviewApplications.map((app) => <Button asChild key={app.id} size="sm" variant="outline"><Link to={app.primaryAction.href || `/apps?review=${encodeURIComponent(app.id)}`}>Review {app.name}</Link></Button>)}
             {installingApplications.map((app) => {

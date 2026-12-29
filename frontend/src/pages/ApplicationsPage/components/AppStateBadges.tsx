@@ -4,8 +4,16 @@ import { StatusBadge, type StatusBadgeTone } from '@/components/autark-os/Status
 import { cn } from '@/lib/utils';
 import type { ApplicationSurfaceItem } from '../extensions/ApplicationsPage.types';
 
+export function statusLabel(item: ApplicationSurfaceItem) {
+  if (item.operation.kind !== 'idle') return item.operation.label;
+  if (item.issues[0]?.severity === 'critical') return 'Blocked';
+  if (item.issues.length > 0) return 'Needs attention';
+  return labelForRuntimeState(item.state);
+}
+
 export function RuntimeBadge({ item, overlay = false }: { item: ApplicationSurfaceItem; overlay?: boolean }) {
   if (item.operation.kind !== 'idle') return <OperationBadge item={item} overlay={overlay} />;
+  if (item.issues.length) return <IssueIndicator item={item} className={cn(overlay && 'absolute right-3 top-3')} />;
   const Icon = runtimeIcon(item.state);
   return (
     <StatusBadge appearance="solid" className={cn(overlay && 'absolute right-3 top-3')} icon={Icon}
@@ -19,13 +27,13 @@ export function RelationshipBadge() {
   return <MetadataBadge appearance="solid" tone="neutral"><Server data-icon="inline-start" />Managed app</MetadataBadge>;
 }
 
-export function IssueIndicator({ item, className }: { item: ApplicationSurfaceItem; className?: string }) {
+function IssueIndicator({ item, className }: { item: ApplicationSurfaceItem; className?: string }) {
   const issue = item.issues[0];
   if (!issue) return null;
   const danger = issue.severity === 'critical';
   return (
     <StatusBadge appearance="solid" className={className} icon={AlertTriangle} tone={danger ? 'danger' : 'warning'}>
-      {danger ? 'Blocked' : 'Needs review'}
+      {statusLabel(item)}
     </StatusBadge>
   );
 }

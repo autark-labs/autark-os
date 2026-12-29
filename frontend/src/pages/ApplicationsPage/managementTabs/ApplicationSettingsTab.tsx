@@ -146,7 +146,7 @@ export function ApplicationSettingsTab({ actions, item, loadingAction }: Applica
           </Alert>
         )}
 
-        {editable && item.backup !== 'Protected' && (
+        {editable && item.backup !== 'Verified copy' && (
           <Alert className="border-orange-400/40 bg-orange-200 text-orange-950">
             <AlertTriangle />
             <AlertTitle>No verified restore point</AlertTitle>

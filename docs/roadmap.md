@@ -1,0 +1,87 @@
+# Community Edition roadmap
+
+Community Edition (CE) should make it easy to build your own homelab. Pick the
+apps you want, see what each will change and keep using your server while they
+install. App choice, advanced controls, local export and manual recovery stay
+in CE. Pro will focus on making selected apps work together for a household,
+including guided setup, shared access, maintenance and recovery.
+
+**Current beta.** Discover allows 35 of 49 bundled definitions. FreshRSS,
+Homepage and Syncthing are starter suggestions. Qualification is pending.
+The [beta scope](beta-scope.md) remains authoritative. The install queue
+and catalog policy are in development review. The beta defaults to bundled apps.
+Development builds can opt into the signed Community channel or use approved
+local snapshots. No new app has earned a Verified label.
+
+## In development
+
+### Queue installs and keep browsing
+
+For example, approve FreshRSS, then add Homepage and Syncthing while FreshRSS
+downloads. Check progress on each card or in Activity, even after leaving
+Discover or refreshing. Cancel a waiting install or retry a failed one. If
+Homepage fails, Syncthing can still proceed when safe.
+
+The server runs one install at a time in approval order to limit load on
+small hosts. It remembers waiting jobs across restarts and prevents duplicate
+installs. An interrupted running job requires review. Each plan gets a fresh
+check for conflicts, permissions, ports and storage before it runs. Changes
+that affect consent require another review. An app may still need account
+setup after the install finishes.
+
+### Open a separate community catalog
+
+Prefer an explicit recipe for each app. Provider data can help pin releases,
+but a published port alone does not tell us how to set up the app. In a
+50-image sample per provider, 26 LinuxServer.io and one Docker Official
+Image yielded plausible browser plans under the pilot rules. These were
+dry runs. A recipe author still checks prerequisites and persistence.
+
+The [community catalog](https://github.com/autark-labs/community-catalog) has a recipe helper, validation,
+review plans and a signed release tool. The initial recipes are IT-Tools,
+Adminer, draw.io, Homebox and OpenSpeedTest. Owners can also maintain private recipes
+with a separate approval hash. Both paths use Discover and the install queue.
+The first scope is a single HTTP container with no required environment
+values. [Homebox PR #1](https://github.com/autark-labs/community-catalog/pull/1)
+exercised the hosted contributor workflow with persistent storage. Live
+installation and an independent external contribution remain pilot work.
+
+## What the labels will mean
+
+| Label | What to expect | Where to get help |
+| --- | --- | --- |
+| Community | A contributed definition passes basic checks. Use at your own risk. Login, remote access and recovery may be untested. | Report definition issues to the catalog contributors. Use the upstream project for app setup and behavior. |
+| Autark Verified | Autark records meaningful first use, restart, removal with data retained and recovery with populated data for a specific version and host architecture. | Autark handles defects in the documented integration within its tested scope. |
+| Custom | An owner supplies a definition and reviews its permissions. The owner maintains it. | Use the upstream project and the owner's own test results. |
+
+All three belong in CE. Discover should show who supplied an app, whether
+it can be installed here and which checks actually passed. Report access,
+backup, restore and update support separately. Show **Unknown** where evidence
+is missing. A successful start alone cannot establish that you can sign in
+or restore your data. Pro integration is a separate choice.
+
+For every source, preview network access, storage and permissions. Reject
+privileged containers, Docker socket access, arbitrary host mounts, host
+networking, install scripts and raw Compose submissions by default. Never
+expose an app publicly without explicit approval. Keep app data on removal
+unless the owner separately chooses deletion.
+
+## How the catalog will grow
+
+1. **In review.** [Discover policy tests](development.md#community-install-policy)
+   admit a pinned IT-Tools definition without a login integration or recovery
+   proof. Discover shows permissions and unknowns, links upstream and asks for
+   consent again when the plan changes. A live install and removal rehearsal
+   remains open.
+2. **Implemented in the development checkout.** The [hosted release](https://github.com/autark-labs/community-catalog/releases/latest)
+   is signed independently of Core. Opted-in hosts verify and cache it,
+   refresh hourly, and show freshness and changed permissions in Discover.
+   An expired index cannot authorize installs. Installed recipes remain
+   pinned. Arrange long-term signing key custody and renew before expiry.
+3. Try a small batch with contributors. Measure first-use success, failures
+   and maintenance effort. Improve the tools before expanding toward
+   100–150 useful listings. That number is a planning goal. Only a subset
+   will carry verification.
+4. Move private recipe creation from the advanced command-line workflow
+   into a guided editor. Add supported inputs, managed identity settings and
+   additional storage targets incrementally, with explicit permission review.

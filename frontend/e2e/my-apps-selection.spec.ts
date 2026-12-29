@@ -115,3 +115,31 @@ test('an unknown management link never selects a different app', async ({ page }
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Manage Vaultwarden/ })).toBeVisible();
 });
+
+test('A running app waiting for private access shows the same warning on its card and in details', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  await page.goto('/home');
+  const state: ApplicationState = await page.evaluate(async () => (await fetch('/api/application-state')).json());
+  const app = state.applications.find(entry => entry.id === 'vaultwarden')!;
+  app.runtime!.state = 'ready';
+  app.runtime!.accessRoute = {
+    dashboardScope: 'local', localUrl: 'http://localhost:8080', primaryOpenUrl: 'http://localhost:8080',
+    privateUrl: null, privateLinkStatus: 'waiting', localPort: 8080, privatePort: null,
+    backendTargetUrl: null, backendProtocol: 'http',
+  };
+  app.issues = [{
+    id: 'private-access-vaultwarden', scope: 'access', subjectId: app.id, severity: 'info',
+    reasonCode: 'private_access_waiting', title: 'Private link needs setup',
+    summary: 'Finish setting up Tailscale and HTTPS before using the private link.',
+    secondaryActions: [], advancedDetails: {},
+  }];
+  await page.route('**/api/application-state*', route => route.fulfill({ json: state }));
+  await page.goto('/apps');
+  const manage = page.getByRole('button', { name: /Manage Vaultwarden/ });
+  await expect(manage.locator('..')).toContainText('Needs attention');
+  await manage.click();
+  const dialog = page.getByRole('dialog', { name: /Vaultwarden/ });
+  await expect(dialog.getByText('Needs attention', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('definition').first()).toContainText('Local only');
+  await expect(dialog.getByText(app.issues[0].summary)).toBeVisible();
+});

@@ -91,7 +91,9 @@ export function RestoreFlowDialog({
               <FactRow label="Source" value={point.source} />
             </div>
             <InfoBlock title="Included apps" values={details.includedApps.length ? details.includedApps : ['No matching installed apps were found for this restore point.']} />
-            <InfoBlock title="Verification" values={[details.verification, point.verificationMessage || 'No verification note recorded.', `Checksum: ${details.checksum}`]} />
+            <InfoBlock title="Saved folders" values={details.folders} />
+            <InfoBlock title="Not included" values={details.exclusions} />
+            <InfoBlock title="Verification" values={[details.verification, ...(point.verifiedAt ? [`Last checked ${formatBackupDate(point.verifiedAt, timeZone)}`] : []), point.verificationMessage || 'No verification note recorded.', `Checksum: ${details.checksum}`]} />
             <InfoBlock tone="warning" title="Warnings" values={details.warnings} />
             <InfoBlock title="Stored at" values={[details.location]} />
             <InfoBlock title="Retention" values={[...(point.source === 'automatic' ? ['Routine archives follow the configured retention policy.'] : []), 'Manual and safety archives are retained until explicitly removed. Archive deletion is not yet available in Autark-OS.']} />

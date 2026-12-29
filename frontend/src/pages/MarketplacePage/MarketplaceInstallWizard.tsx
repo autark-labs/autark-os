@@ -1,5 +1,8 @@
+import { isRecipeSource } from '@/types/discover';
 import { useEffect, useState } from 'react';
 import { Archive, Check, Cloud, Download, HardDrive, Info, Loader2, Wifi, LockKeyhole, PackageOpen, Settings2, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { CancelQueuedInstall } from '@/components/autark-os/CancelQueuedInstall';
+import type { AutarkOsJob } from '@/types/jobs';
 import { DisabledAction } from '@/components/autark-os/DisabledAction';
 import { ProjectDarkControlButton, ProjectPrimaryButton } from '@/components/primitives/ProjectButtons';
 import {
@@ -13,7 +16,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import type { DiscoverInstallPreview, DiscoverSetupSchema } from '@/types/discover';
 import type { MarketplaceApp } from '@/types/marketplace';
-import { AppPermissions, InstallCaution } from './MarketplaceAppInformation';
+import { AppPermissions, CommunityHandoff, InstallCaution } from './MarketplaceAppInformation';
 import { customizableInputs } from './MarketplaceAppSettingsDialog';
 
 type InstallWizardProps = {
@@ -22,6 +25,8 @@ type InstallWizardProps = {
   installLocked: boolean;
   installStatusMessage: string;
   installing: boolean;
+  queuedJob?: AutarkOsJob;
+  queueNext: boolean;
   installPreview: DiscoverInstallPreview | null;
   previewError: string;
   onRequestPlan: () => void;
@@ -37,26 +42,38 @@ const sectionIcons: Record<string, LucideIcon> = { create: PackageOpen, connect:
 
 type InstallControlsProps = Omit<InstallWizardProps, 'open' | 'onOpenChange'>;
 
-export function InstallControls({ app, installLocked, installStatusMessage, installing, installPreview, previewError,
+export function InstallControls({ app, queuedJob, queueNext, installLocked, installStatusMessage, installing, installPreview, previewError,
   onRequestPlan, onInstall, onOpenSettings, setupAnswers, setupSchema, hasAppSettings }: InstallControlsProps) {
   const ready = Boolean(installPreview?.valid && installPreview.planId);
-  const blocked = installLocked || installing || !ready;
+  const [acceptedPlan, setAcceptedPlan] = useState<string | null>(null);
+  const community = isRecipeSource(installPreview?.policy?.source);
+  const needsReview = community && acceptedPlan !== installPreview.planId;
+  const blocked = installLocked || installing || !ready || needsReview;
   const reason = installing ? 'Installation is in progress.' : installStatusMessage || previewError
     || installPreview?.blockingIssues.map(issue => issue.message).join(' ')
+    || (needsReview ? 'Review the recipe risks before installing.' : '')
     || (installPreview ? 'Check your installation settings.' : 'Checking installation…');
   const option = (id: string) => setupSchema.inputs.find(input => input.id === id)?.options
     .find(choice => choice.value === setupAnswers[id]);
   const access = option('accessMode');
   const backup = option('backupPolicy');
-  const label = installing ? 'Installing...' : installLocked ? 'Install blocked' : 'Install';
+  const label = queuedJob ? 'Queued' : installing ? 'Installing...' : installLocked ? 'Install blocked' : queueNext ? 'Add to queue' : 'Install';
 
   return (
     <section aria-label="Installation settings" className="grid min-w-0 gap-2">
-      {blocked && !installing && <div role="status" className="text-sm text-muted-foreground">{reason}</div>}
+      {blocked && !installing && (!needsReview || installLocked || !ready) && <div role="status" className="text-sm text-muted-foreground">{reason}</div>}
       {installPreview?.warnings.map(warning => (
         <p className="text-xs leading-5 text-app-status-warning-text" key={warning.message}>{warning.message}</p>
       ))}
       {!installing && <AppPermissions app={app} plan={installPreview?.valid ? installPreview.technicalDetails : undefined} />}
+      {community && !installing && <>
+        <CommunityHandoff app={app} policy={installPreview.policy} />
+        <label className="flex items-start gap-2 text-sm">
+          <Checkbox checked={!needsReview && ready} disabled={!ready || installLocked}
+            onCheckedChange={value => setAcceptedPlan(value === true ? installPreview.planId : null)} />
+          I accept the risks and permissions for this {app.source} install.
+        </label>
+      </>}
       {previewError && <ProjectDarkControlButton onClick={onRequestPlan} type="button">Retry plan</ProjectDarkControlButton>}
       <DisabledAction disabled={blocked} reason={reason}>
         <ProjectPrimaryButton className="w-full" disabled={blocked} onClick={() => void onInstall()} type="button">
@@ -64,6 +81,7 @@ export function InstallControls({ app, installLocked, installStatusMessage, inst
           {label}
         </ProjectPrimaryButton>
       </DisabledAction>
+      {queuedJob && <CancelQueuedInstall job={queuedJob} />}
       {installing && <p role="status" className="text-xs text-muted-foreground">Keep browsing. Follow progress in Activity.</p>}
       {hasAppSettings && !installing && <ProjectDarkControlButton onClick={onOpenSettings} type="button">
         <Settings2 className="size-4" /> Customize
@@ -121,7 +139,8 @@ export function InstallWizard({ app, hasAppSettings, installLocked, installPrevi
         <div className="grid gap-2">
           {installLocked && <InstallBlockedCard message={installStatusMessage} />}
           <AppPermissions app={app} plan={installPreview?.valid ? installPreview.technicalDetails : undefined} />
-          <InstallCaution app={app} />
+          <InstallCaution app={app} policy={installPreview?.policy} />
+          {isRecipeSource(installPreview?.policy?.source) && <CommunityHandoff app={app} policy={installPreview.policy} />}
           {!planReady && <div className="grid gap-2 rounded-lg border border-border bg-muted p-3 text-sm" role="status">
             <p>{planMessage}</p>
             {previewError && <>
@@ -141,7 +160,9 @@ export function InstallWizard({ app, hasAppSettings, installLocked, installPrevi
 
         <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-sky-300/15 bg-slate-950/25 p-3 text-xs leading-5 text-sky-100/70">
           <Checkbox aria-label="Confirm install plan" checked={confirmed} disabled={!planReady || installing || installLocked} className="mt-0.5 border-sky-300/35 data-checked:border-cyan-300 data-checked:bg-cyan-300 data-checked:text-slate-950" onCheckedChange={(checked) => setConfirmed(checked === true)} />
-          <span>I understand Autark-OS will create and manage a second copy.</span>
+          <span>{isRecipeSource(installPreview?.policy?.source)
+            ? 'I accept the ' + app.source + ' risks and permissions for this second copy.'
+            : 'I understand Autark-OS will create and manage a second copy.'}</span>
         </label>
 
         <DialogFooter className="gap-2 border-sky-300/15 bg-slate-950/25">

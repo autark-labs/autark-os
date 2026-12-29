@@ -208,7 +208,7 @@ public class BackupService {
             progress.complete("copy_data", "App data archived.");
             progress.start("verify_backup", "Verifying restore point");
             BackupModels.BackupContract contract = new BackupModels.BackupContract("cold_file", 1, "Stopped app file backup", "standard", false, "All included apps were stopped before archiving.", List.of());
-            RestorePoint point = backupArchiveService.recordVerifiedArchive("__full__", "All apps", "full", cleanSource(source), protectedApps, destination, size, "Backup completed. " + scopeSummary, contract);
+            RestorePoint point = backupArchiveService.recordVerifiedArchive("__full__", "All apps", "full", cleanSource(source), storage, destination, size, "Backup completed. " + scopeSummary, contract);
             if (!AutarkOsStates.RestorePointStatus.VERIFIED.equals(point.verificationStatus())) {
                 progress.fail(point.verificationMessage());
                 result = new BackupModels.BackupRunResult("__full__", "All apps", AutarkOsStates.RestorePointStatus.FAILED, point.verificationMessage(), point, Instant.now());
@@ -331,7 +331,8 @@ public class BackupService {
         List<String> restartFailures = new java.util.ArrayList<>();
         BackupModels.BackupRunResult result;
         try {
-            java.util.Map<String, Path> protectedPaths = managedApps.durableStorage(app, true).protectedPaths();
+            var storage = managedApps.durableStorage(app, true);
+            var protectedPaths = storage.protectedPaths();
             backupArchiveService.validateAppBackup(protectedPaths);
             progress.complete("prepare_backup", "Backup scope and storage validated.");
             progress.start("stop_apps", "Pausing " + app.appName());
@@ -344,7 +345,7 @@ public class BackupService {
             long size = backupArchiveService.createArchive(app.appId(), protectedPaths, destination);
             progress.complete("copy_data", "App data archived.");
             progress.start("verify_backup", "Verifying restore point");
-            RestorePoint point = backupArchiveService.recordVerifiedArchive(app.appId(), app.appName(), "app", cleanSource(backupSource), List.of(app), destination, size, "Backup completed.", contract);
+            RestorePoint point = backupArchiveService.recordVerifiedArchive(app.appId(), app.appName(), "app", cleanSource(backupSource), List.of(storage), destination, size, "Backup completed.", contract);
             if (!AutarkOsStates.RestorePointStatus.VERIFIED.equals(point.verificationStatus())) {
                 progress.fail(point.verificationMessage());
                 result = new BackupModels.BackupRunResult(app.appId(), app.appName(), AutarkOsStates.RestorePointStatus.FAILED, point.verificationMessage(), point, Instant.now());
@@ -463,6 +464,7 @@ public class BackupService {
      * is no longer presented as a verified recovery point.
      */
     private void reconcileUnavailableRestorePoints() {
+        var current = org.springframework.util.function.SingletonSupplier.of(backupDestinationService::current);
         backupRepository.recent(200).forEach(entity -> {
             if (!AutarkOsStates.RestorePointStatus.COMPLETED.equals(entity.status())
                     || AutarkOsStates.RestorePointStatus.FAILED.equals(entity.verificationStatus())
@@ -474,6 +476,11 @@ public class BackupService {
                 Path archive = Path.of(entity.path());
                 Path parent = archive.getParent();
                 if (parent != null && Files.isDirectory(parent) && !Files.isRegularFile(archive)) {
+                    var destination = current.get();
+                    var snapshot = entity.snapshot();
+                    if (destination == null || !destination.ready()
+                            || !archive.normalize().startsWith(Path.of(destination.configuredPath()))
+                            || snapshot != null && !destination.deviceIdentity().equals(snapshot.destinationId())) return;
                     entity.updateVerification(
                             AutarkOsStates.RestorePointStatus.FAILED,
                             "Backup archive is unavailable. Reconnect the original backup drive or create a new restore point.",

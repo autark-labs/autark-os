@@ -30,7 +30,7 @@ public class ProcessDockerComposeExecutor implements DockerComposeExecutor {
 
     @Override
     public RuntimeModels.DockerComposeResult pull(Path composeFile, String projectName) {
-        return run(composeFile, projectName, "pull");
+        return run(composeFile, projectName, "pull", "--policy", "missing");
     }
 
     @Override

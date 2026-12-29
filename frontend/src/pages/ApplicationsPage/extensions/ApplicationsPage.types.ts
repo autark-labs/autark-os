@@ -43,7 +43,7 @@ export type ApplicationSurfaceItem = {
   operation: AppOperationState;
   issues: AutarkOsIssue[];
   access: 'Open' | 'Private' | 'Local only' | 'No link';
-  backup: 'Protected' | 'Needs backup' | 'Routine off';
+  backup: 'Verified copy' | 'Copy not confirmed' | 'Needs backup' | 'Routine off';
   availableActions: ApplicationAction[];
   catalogAppId?: string | null;
   nextAction?: ApplicationNextAction;

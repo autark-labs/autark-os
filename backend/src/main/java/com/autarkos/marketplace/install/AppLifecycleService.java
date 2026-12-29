@@ -50,6 +50,7 @@ public class AppLifecycleService {
     private final AppAccessChecker accessChecker;
     private final ActivityLogService activityLogService;
     private final BackupRepository backupRepository;
+    private final BackupDestinationService backupDestination;
     private final AppTelemetryService appTelemetryService;
     private final AppRuntimeStatusResolver runtimeStatusResolver = new AppRuntimeStatusResolver();
     private final AppSettingsPolicy settingsPolicy;
@@ -99,11 +100,12 @@ public class AppLifecycleService {
                 activityLogService, recoveryOperations, dockerInventory,
                 new BackupArchiveService(new com.autarkos.system.RuntimeFileOperations(), fileOpsService,
                         backupDestinationService, backupRepository, repository, catalogService, activityLogService));
-        this.healthService = new AppHealthService(repository, catalogService, runtimeStatusResolver, settingsPolicy, accessChecker, activityLogService, privateAccessStateResolver, recoveryOperations);
+        this.healthService = new AppHealthService(repository, this::installedRelease, runtimeStatusResolver, settingsPolicy, accessChecker, activityLogService, privateAccessStateResolver, recoveryOperations);
         this.containerLifecycleService = new AppContainerLifecycleService(repository, composeExecutor, activityLogService, this::refresh);
         this.reliabilityService = new AppReliabilityService(repository, tailscaleService);
         this.activityLogService = activityLogService;
         this.backupRepository = backupRepository;
+        this.backupDestination = backupDestinationService;
         this.appTelemetryService = appTelemetryService;
     }
 
@@ -115,9 +117,10 @@ public class AppLifecycleService {
         var apps = managedInstalledApps();
         if (apps.isEmpty()) return List.of();
         var access = privateAccessStateResolver.snapshot();
+        var destination = org.springframework.util.function.SingletonSupplier.of(backupDestination::current);
         return apps.stream()
                 .filter(app -> !inventory.hasOwnershipConflict(app.appId()))
-                .map(app -> refresh(app, inventory, access))
+                .map(app -> refresh(app, inventory, access, destination))
                 .toList();
     }
 
@@ -498,7 +501,7 @@ public class AppLifecycleService {
             if (!"missing".equals(link.status()) || link.expectedHttpsPort() == null) return null;
         }
         InstallModels.InstallSettings sanitized = settingsPolicy.sanitize(createOnly ? current : settings, app);
-        validateAccessChange(appId, current, sanitized);
+        validateAccessChange(app, current, sanitized);
         InstallModels.AppSettingsChangePlan plan = settingsPolicy.settingsChangePlan(app, current, sanitized);
         if (createOnly && (plan.redeployRequired() || !sanitized.tailscaleEnabled())) return null;
         repository.recordEvent(app.appId(), "settings_change_planned", plan.summary());
@@ -625,7 +628,7 @@ public class AppLifecycleService {
         InstallModels.InstallSettings current = observedSettings(app, inventory);
         InstallModels.InstallSettings sanitized = settingsPolicy.sanitize(settings, app);
         try {
-            validateAccessChange(appId, current, sanitized);
+            validateAccessChange(app, current, sanitized);
         } catch (InstallationException exception) {
             return new InstallModels.AppSettingsChangePlan(appId, app.appName(), "blocked", "Access change unavailable",
                     exception.getMessage(), false, false, false, false, List.of(), List.of(), List.of(exception.getMessage()));
@@ -650,9 +653,16 @@ public class AppLifecycleService {
         return plan.withPlanId(settingsReviewFingerprint(app, current, sanitized) + "." + java.util.UUID.randomUUID());
     }
 
+    // The current listing authorizes new installs only. A refresh cannot retarget a live app.
+    private java.util.Optional<ApplicationManifest> installedRelease(InstalledApp app) {
+        var listed = catalogService.findById(app.appId());
+        if (listed.isPresent() && !listed.get().externalRecipe()) return listed;
+        return managedApps.installedCommunityRelease(app);
+    }
+
     private InstallModels.InstallSettings observedSettings(InstalledApp app, DockerInventorySnapshot inventory) {
         var current = repository.settingsFor(app.appId()).orElseGet(() -> InstallModels.InstallSettings.defaults(app.accessUrl()));
-        var manifest = catalogService.findById(app.appId()).orElse(null);
+        var manifest = installedRelease(app).orElse(null);
         var containers = inventory.ownedContainersFor(app.appId(), app.composeProject());
         String observed = runtimeStatusResolver.accessUrl(app, manifest, containers);
         return settingsPolicy.normalizeSettings(current, app, manifest, observed);
@@ -664,10 +674,10 @@ public class AppLifecycleService {
         }
     }
 
-    private void validateAccessChange(String appId, InstallModels.InstallSettings current, InstallModels.InstallSettings requested) {
+    private void validateAccessChange(InstalledApp app, InstallModels.InstallSettings current, InstallModels.InstallSettings requested) {
         boolean scopeChanged = current.tailscaleEnabled() != requested.tailscaleEnabled()
                 || com.autarkos.network.HostAddress.isLoopbackUrl(current.accessUrl()) != com.autarkos.network.HostAddress.isLoopbackUrl(requested.accessUrl());
-        if (scopeChanged) catalogService.findById(appId).ifPresent(manifest -> InstallCustomizationResolver.accessMode(manifest,
+        if (scopeChanged) installedRelease(app).ifPresent(manifest -> InstallCustomizationResolver.accessMode(manifest,
                 new InstallOptionsRequest.AccessOptions(requested.tailscaleEnabled(), requested.desiredAccessMode())));
     }
 
@@ -695,7 +705,7 @@ public class AppLifecycleService {
             InstalledApp app,
             InstallModels.InstallSettings settings,
             DockerInventorySnapshot inventory) {
-        ApplicationManifest manifest = catalogService.findById(app.appId())
+        ApplicationManifest manifest = installedRelease(app)
                 .orElseThrow(() -> new InstallationException("Autark-OS could not find the catalog template for " + app.appName() + "."));
         Path composePath = composeFile(app);
         String previousCompose = readCompose(composePath);
@@ -990,8 +1000,8 @@ public class AppLifecycleService {
     public InstallModels.UninstallPlan uninstallPlan(String appId) {
         InstalledApp app = requireManagedApp(appId, "plan removal for");
         requireNoLaunchers(appId);
-        managedApps.durableStorage(app, true);
-        return uninstallService.uninstallPlan(app);
+        var storage = managedApps.durableStorage(app, true);
+        return uninstallService.uninstallPlan(app, storage.community());
     }
 
     public AppActionResult uninstall(String appId) {
@@ -1005,8 +1015,9 @@ public class AppLifecycleService {
             CheckpointState state = prepareCheckpoint(appId);
             try {
                 stopForCheckpoint(state);
-                AppActionResult result = uninstallService.uninstall(app, settings, composeFile(app), storage.protectedPaths());
-                completeCheckpoint(state, "App removed. Its data and verified safety checkpoint were preserved.");
+                AppActionResult result = uninstallService.uninstall(app, settings, composeFile(app), storage);
+                completeCheckpoint(state, storage.community() ? "App removed. Managed folders kept on disk without a checkpoint."
+                        : "App removed. Its data and verified safety checkpoint were preserved.");
                 return result;
             } catch (RuntimeException failure) {
                 var recoveryFailure = resumeAfterCheckpoint(state);
@@ -1016,12 +1027,12 @@ public class AppLifecycleService {
     }
 
     private AppRuntimeView refresh(InstalledApp app) {
-        return refresh(app, dockerInventory.requireFresh(), privateAccessStateResolver.snapshot());
+        return refresh(app, dockerInventory.requireFresh(), privateAccessStateResolver.snapshot(), backupDestination::current);
     }
 
     private AppRuntimeView refresh(InstalledApp app, DockerInventorySnapshot inventory,
-            PrivateAccessStateResolver.Snapshot access) {
-        ApplicationManifest manifest = catalogService.findById(app.appId()).orElse(null);
+            PrivateAccessStateResolver.Snapshot access, java.util.function.Supplier<com.autarkos.backups.BackupModels.BackupDestination> destination) {
+        ApplicationManifest manifest = installedRelease(app).orElse(null);
         inventory.requireUsable();
         List<RuntimeModels.DockerContainerStatus> containers = inventory.ownedContainersFor(app.appId(), app.composeProject());
         AppRuntimeStatus status = runtimeStatusResolver.normalize(containers, manifest);
@@ -1071,7 +1082,7 @@ public class AppLifecycleService {
         AppHealthSnapshot healthSnapshot = healthService.healthSnapshot(app, manifest, status, accessUrl, settings, privateAccess);
         if (!recoveryOperations.plannedDowntime(app.appId())) repository.updateStatus(app.appId(), healthSnapshot.status());
         String remediationStatus = healthSnapshot.status();
-        String backupState = backupState(app, settings);
+        String backupState = backupState(app, settings, destination);
         ReliabilityModels.AppRemediationView remediation = AppRemediationPolicy.remediation(
                 app.appName(),
                 remediationStatus,
@@ -1106,10 +1117,12 @@ public class AppLifecycleService {
                 repository.eventsFor(app.appId(), EVENT_LIMIT));
     }
 
-    private String backupState(InstalledApp app, InstallModels.InstallSettings settings) {
-        return BackupProtectionPolicy.state(settings != null && settings.backup() != null && settings.backup().enabled(),
+    private String backupState(InstalledApp app, InstallModels.InstallSettings settings,
+            java.util.function.Supplier<com.autarkos.backups.BackupModels.BackupDestination> destination) {
+        var points = backupRepository.containingApp(app.appId()).stream().map(RestorePoints::toDomain).toList();
+        return BackupProtectionPolicy.facts(app, settings != null && settings.backup() != null && settings.backup().enabled(),
                 BackupProtectionPolicy.profile(app, catalogService),
-                backupRepository.containingApp(app.appId()).stream().map(RestorePoints::toDomain).toList());
+                points, points.isEmpty() ? null : destination.get()).state();
     }
 
     private boolean isRepairAvailable(String status) {

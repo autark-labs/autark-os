@@ -30,7 +30,11 @@ import com.autarkos.marketplace.model.ApplicationManifest;
 @Service
 public class ManagedStorageContractService {
 
-    public record Contract(InstalledApp app, Map<String, Path> protectedPaths) {
+    public record Contract(InstalledApp app, Map<String, Path> protectedPaths, boolean community) {
+        public Contract(InstalledApp app, Map<String, Path> protectedPaths) {
+            this(app, protectedPaths, false);
+        }
+
         public Contract {
             protectedPaths = Map.copyOf(protectedPaths);
         }
@@ -74,12 +78,17 @@ public class ManagedStorageContractService {
             Supplier<DockerInventorySnapshot> inventory) {
         Path appRoot = Path.of(app.runtimePath()).toAbsolutePath().normalize();
         ApplicationManifest manifest = readManifest(appRoot);
-        if (manifest.runtime().multiService() && (!manifest.id().equals(app.appId())
+        boolean community = manifest.externalRecipe();
+        if ((community || manifest.runtime().multiService()) && (!manifest.id().equals(app.appId())
                 || !manifest.version().equals(metadata.manifestVersion()))) {
             throw blocked(app, "The saved service versions do not match this installation.");
         }
         List<RuntimeModels.ManagedMount> composeMounts = readComposeMounts(appRoot.resolve("compose.yaml"), manifest);
-        if (metadata.mountContract().isEmpty()) {
+        if (community && (!AppRuntimeFiles.isComposeFile(appRoot.resolve("compose.yaml"))
+                || recoverySettings(manifest, composeMounts, appRoot).isEmpty())) {
+            throw blocked(app, "The saved app storage does not match its definition.");
+        }
+        if (metadata.mountContract().isEmpty() && !(community && manifest.runtime().volumes().isEmpty())) {
             throw blocked(app, "The saved mount contract is missing. Reinstall or recover this app before changing its data.");
         }
         if (!sameMounts(metadata.mountContract(), composeMounts)) {
@@ -89,7 +98,7 @@ public class ManagedStorageContractService {
         if (inventory != null) {
             verifyLive(app, composeMounts, inventory.get(), manifest);
         }
-        return new Contract(app, protectedPaths);
+        return new Contract(app, protectedPaths, community);
     }
 
     /** Reads and validates the release manifest saved with an installed runtime. */
@@ -99,10 +108,8 @@ public class ManagedStorageContractService {
             return Optional.empty();
         }
         try {
-            ApplicationManifest manifest = manifestReader.read(new FileSystemResource(path));
-            manifestValidator.validate(manifest);
-            return Optional.of(manifest);
-        } catch (RuntimeException exception) {
+            return Optional.of(manifestReader.readInstalled(new FileSystemResource(path), manifestValidator));
+        } catch (IOException | RuntimeException exception) {
             return Optional.empty();
         }
     }
@@ -220,7 +227,7 @@ public class ManagedStorageContractService {
         }
         try {
             var services = composeServices(composeFile);
-            if (release != null && release.runtime().multiService()) {
+            if (release != null && (release.runtime().multiService() || release.externalRecipe())) {
                 verifiedServiceImages(release, services);
             }
             return readMounts(services);

@@ -8,7 +8,7 @@ import { launcherBadgeClass, launcherCardClass } from '@/components/primitives/S
 import { cn } from '@/lib/utils';
 import { AppArtwork } from '@/components/autark-os/AppArtwork';
 import { AppCardName } from '@/components/autark-os/AppCardName';
-import { labelForRelationship, labelForRuntimeState } from './AppStateBadges';
+import { labelForRelationship, statusLabel } from './AppStateBadges';
 import { applicationDeepLinkForSurfaceItem } from '../extensions/ApplicationsPage.deepLinks';
 import { runtimeActionDisabled, runtimeActionDisabledReason } from '../extensions/ApplicationsPage.operations';
 import type { ApplicationRuntimeAction, ApplicationSurfaceItem } from '../extensions/ApplicationsPage.types';
@@ -147,12 +147,6 @@ function cardActions(item: ApplicationSurfaceItem, actionLoading: ApplicationRun
       reason: action.reason || 'Open the app details to complete this action.',
     };
   });
-}
-
-function statusLabel(item: ApplicationSurfaceItem) {
-  if (item.operation.kind !== 'idle') return item.operation.label;
-  if (item.issues.length > 0) return 'Needs attention';
-  return labelForRuntimeState(item.state);
 }
 
 function runtimeTone(item: ApplicationSurfaceItem) {

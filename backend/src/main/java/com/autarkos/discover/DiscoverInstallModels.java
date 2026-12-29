@@ -5,6 +5,7 @@ import java.util.Map;
 
 import com.autarkos.discover.DiscoverSetupModels.DiscoverSetupAnswersRequest;
 import com.autarkos.marketplace.api.InstallOptionsRequest;
+import com.autarkos.marketplace.catalog.CatalogPolicy;
 import com.autarkos.marketplace.install.models.InstallModels;
 import com.autarkos.marketplace.plan.InstallPlan;
 
@@ -26,7 +27,8 @@ public final class DiscoverInstallModels {
             List<DiscoverInstallPreviewSection> sections,
             InstallPlan technicalDetails,
             InstallOptionsRequest installOptions,
-            String planId) {
+            String planId,
+            CatalogPolicy policy) {
     }
 
     public record DiscoverInstallPreviewItem(
@@ -45,7 +47,12 @@ public final class DiscoverInstallModels {
             Map<String, Object> answers,
             Boolean reinstall,
             Boolean duplicateAcknowledged,
-            String planId) {
+            String planId,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            Boolean communityAcknowledged) {
+        public DiscoverInstallRequest(Map<String, Object> answers, Boolean reinstall, Boolean duplicateAcknowledged, String planId) {
+            this(answers, reinstall, duplicateAcknowledged, planId, null);
+        }
 
         public DiscoverSetupAnswersRequest answersRequest() {
             return new DiscoverSetupAnswersRequest(answers);

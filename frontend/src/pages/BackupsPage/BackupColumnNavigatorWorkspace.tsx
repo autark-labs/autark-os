@@ -68,6 +68,7 @@ type WorkspaceProps = {
   onRefresh: () => void;
   onRunRoutineBackup: () => void;
   onVerifyRestorePoint: (point: RestorePoint) => void;
+  stale: boolean;
   refreshing: boolean;
   report: BackupReport;
   restoreAvailability: BackupOperationAvailability;
@@ -90,6 +91,7 @@ export function BackupColumnNavigatorWorkspace({
   onRunRoutineBackup,
   onVerifyRestorePoint,
   refreshing,
+  stale,
   report,
   restoreAvailability,
   routineBackupAvailability,
@@ -150,7 +152,7 @@ export function BackupColumnNavigatorWorkspace({
         context={context}
         onOpenSettings={onOpenSettings}
         onRefresh={onRefresh}
-        protectedApps={report.protectedApps}
+        protectedApps={stale ? null : report.protectedApps}
         refreshing={refreshing}
         totalApps={report.totalApps}
         updatedAt={report.checkedAt}
@@ -256,13 +258,13 @@ function BackupsHeader({
   context: ReactNode;
   onOpenSettings: () => void;
   onRefresh: () => void;
-  protectedApps: number;
+  protectedApps: number | null;
   refreshing: boolean;
   totalApps: number;
   updatedAt: string | null;
 }) {
   return (
-    <PageHeader icon={DatabaseBackup} title="Backups" description="Browse recovery points like the files they protect." metrics={[{ label: 'Protected apps', value: `${protectedApps}/${totalApps}` }]}>
+    <PageHeader icon={DatabaseBackup} title="Backups" description="Each copy includes only what was saved at that time." metrics={[{ label: 'Apps with verified copies', value: protectedApps === null ? 'Unknown' : `${protectedApps}/${totalApps}` }]}>
       <div className="w-44">{context}<p className="mt-1 text-right text-xs text-muted-foreground">Checked {formatUpdatedAt(updatedAt)}</p></div>
       <DisabledAction disabled={refreshing} reason="Backup status is already refreshing."><ProjectDarkControlButton aria-label="Refresh backup status" disabled={refreshing} onClick={onRefresh} type="button"><RefreshCw aria-hidden="true" className={cn('size-4', refreshing && 'animate-spin')} />Refresh</ProjectDarkControlButton></DisabledAction>
       <ProjectDarkControlButton aria-label="Backup settings" onClick={onOpenSettings} type="button"><Settings2 aria-hidden="true" className="size-4" />Settings</ProjectDarkControlButton>
@@ -457,7 +459,7 @@ function PreviewSlot({
   return (
     <section className={cn('rounded-xl border border-sky-300/20 bg-slate-900 p-4', compact && 'mt-3')}>
       <div className="flex flex-wrap items-start justify-between gap-3"><div className="flex min-w-0 items-center gap-2">{point.scope === 'full' ? <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg border border-sky-300/15 bg-slate-800', tone.text)}>{point.verificationStatus === 'verified' ? <CheckCircle2 className="size-4" /> : <CircleAlert className="size-4" />}</span> : <BackupAppIcon className="size-8 rounded-lg" iconUrl={appIconUrlById[point.appId]} />}<div className="min-w-0"><p className="line-clamp-2 break-words text-sm font-semibold leading-5 text-white">{point.scope === 'full' ? 'Full checkpoint' : point.appName}</p><p className="mt-0.5 text-xs text-sky-100/60">{formatBackupDate(point.createdAt, timeZone)} · {formatBackupBytes(point.sizeBytes)}</p></div></div><StatusBadge tone={tone.badgeTone}>{verificationLabel(point)}</StatusBadge></div>
-      <p className="mt-3 text-xs leading-5 text-sky-100/65">{point.scope === 'full' ? 'This file contains restore points for the apps included when it was created.' : `This file contains the backup data Autark-OS recorded for ${point.appName}.`} Review the plan before restoring anything.</p>
+      <p className="mt-3 text-xs leading-5 text-sky-100/65">{point.scope === 'full' ? 'This file contains restore points for the apps included when it was created.' : `This file contains the backup data Autark-OS recorded for ${point.appName}.`} Later changes need a new backup.</p>
       <div className="mt-4 grid gap-2"><PreviewFact icon={point.scope === 'full' ? Layers3 : AppWindow} label="Restore scope" value={point.scope === 'full' ? 'Included apps' : point.appName} /><PreviewFact icon={point.verificationStatus === 'verified' ? CheckCircle2 : Clock3} label="Verification" value={verificationDetail(point)} /><PreviewFact icon={CalendarClock} label="Next scheduled backup" value={settings.nextRoutineRun ? formatBackupDate(settings.nextRoutineRun, timeZone) : settings.nextRunLabel || 'Not scheduled'} /></div>
       <div className="mt-4 flex flex-wrap gap-2"><DisabledAction disabled={restoreAvailability.disabled} reason={restoreAvailability.reason}><ProjectPrimaryButton disabled={restoreAvailability.disabled} onClick={() => onOpenRestorePlan(point)} size="sm" type="button"><ArchiveRestore className="size-3.5" />Review restore plan</ProjectPrimaryButton></DisabledAction><DisabledAction disabled={point.verificationStatus !== 'verified' && verifyAvailability.disabled} reason={verifyAvailability.reason}><ProjectDarkControlButton disabled={point.verificationStatus !== 'verified' && verifyAvailability.disabled} onClick={() => point.verificationStatus === 'verified' ? onOpenDetails(point) : onVerify(point)} size="sm" type="button">{running === `verify-${point.id}` ? <Loader2 className="size-3.5 animate-spin" /> : <ShieldCheck className="size-3.5" />}{running === `verify-${point.id}` ? 'Verifying' : point.verificationStatus === 'verified' ? 'View verification' : 'Verify file'}</ProjectDarkControlButton></DisabledAction></div>
       <div className="mt-2 flex flex-wrap gap-2"><ProjectDarkControlButton onClick={() => onOpenDetails(point)} size="sm" type="button">Details</ProjectDarkControlButton>{point.scope !== 'full' && selectedApp && <DisabledAction disabled={appBackupDisabled} reason={appBackupReason}><ProjectDarkControlButton disabled={appBackupDisabled} onClick={() => onCreateAppBackup(selectedApp)} size="sm" type="button"><Play className="size-3.5" />Back up again</ProjectDarkControlButton></DisabledAction>}</div>
@@ -548,7 +550,7 @@ function verificationLabel(point: RestorePoint) {
 }
 
 function verificationDetail(point: RestorePoint) {
-  if (point.verificationStatus === 'verified') return 'Verified after creation';
+  if (point.verificationStatus === 'verified') return 'Previously verified';
   if (point.verificationStatus === 'failed') return 'Verification needs review';
   return 'Not verified yet';
 }

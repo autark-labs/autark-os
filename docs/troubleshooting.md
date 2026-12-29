@@ -2,9 +2,13 @@
 
 ## The installer stopped
 
-Read the final **Failed stage** and **Reason** lines. The portable installer also prints the paths to `installer-state.json` and `installer.log`. Fix the named problem, then rerun the same `.run` file; completed stages are safe to repeat.
+Read the final **Failed stage** and **Reason** lines. The portable installer also prints the paths to `installer-state.json` and `installer.log`. Keep both files until you know what happened.
 
-If the failed stage is **service-health**, the installer now prints the service state and recent startup messages before it exits. Those details are also saved in the installer log. You do not need to find a separate log before retrying.
+If the installer says it is waiting for the dashboard, leave it open. The first start can take several minutes. If **service-health** fails, check `autark-os status` and `autark-os logs`. Startup may finish after the installer stops waiting.
+
+Run the same portable installer again with the same drive and port choices. It checks the installed dashboard without restarting a running service. If the service stopped, fix the reported problem first. The installer will try to start it again.
+
+For other stages, fix the named problem before rerunning the same installer.
 
 If Docker is mentioned, check both the service and Compose v2:
 

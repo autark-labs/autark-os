@@ -270,6 +270,51 @@ class DiscoverServiceTests {
         assertThat(JpaTestRepositories.discoverSetupRepository(runtimeLayout()).recordByAppId("vaultwarden")).isEmpty();
     }
 
+    @Test
+    void restartedQueueRetainsApprovalOrderAndSettingsAndContinuesAfterChangedPlan() throws Exception {
+        var installer = new RecordingMarketplaceInstallService();
+        var original = jobService();
+        runtimeLayout().drives().initializeAppDirectory();
+        var service = discoverService(observedRepository(), installer, original);
+        for (String id : List.of("vaultwarden", "homepage", "freshrss", "syncthing")) {
+            var answers = Map.<String, Object>of("displayName", "Private label " + id);
+            var plan = service.installPreview(id, new DiscoverSetupModels.DiscoverSetupAnswersRequest(answers));
+            var request = new DiscoverInstallModels.DiscoverInstallRequest(answers, false, false, plan.planId());
+            var job = service.install(id, request);
+            assertThat(service.install(id, request)).isEqualTo(job);
+            assertThat(job.toString()).doesNotContain("Private label", plan.planId());
+        }
+        var jobs = jobService();
+        var restarted = discoverService(observedRepository(), installer, jobs);
+        jobs.reconcileInterruptedJobs();
+        restarted.resumeInstalls();
+        restarted.resumeInstalls();
+        var waiting = jobs.activeJobs();
+        assertThat(waiting).extracting("subjectId").containsExactly("vaultwarden", "homepage", "freshrss", "syncthing");
+        jobs.cancel(waiting.getLast().jobId());
+        Files.createDirectories(runtimeLayout().appRoot("homepage"));
+        jobs.runQueuedJobsNow();
+        assertThat(waiting.stream().map(job -> jobs.findById(job.jobId()).orElseThrow().status()))
+                .containsExactly("succeeded", "failed", "succeeded", "cancelled");
+        assertThat(installer.installed).containsExactly("vaultwarden", "freshrss");
+        assertThat(JpaTestRepositories.discoverSetupRepository(runtimeLayout()).recordByAppId("freshrss"))
+                .hasValueSatisfying(record -> assertThat(record.displayName()).isEqualTo("Private label freshrss"));
+        restarted.resumeInstalls();
+        assertThat(jobs.activeJobs()).isEmpty();
+    }
+
+    @Test
+    void refusesUndeclaredOrNestedInputsBeforePersistingAQueueEntry() {
+        var jobs = jobService();
+        var service = discoverService(observedRepository(), new RecordingMarketplaceInstallService(), jobs);
+        for (var answers : List.of(Map.<String, Object>of("password", "private"),
+                Map.<String, Object>of("displayName", Map.of("token", "private")))) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.install("vaultwarden", reviewed(service, answers)))
+                    .isInstanceOf(IllegalArgumentException.class).hasMessageNotContaining("private");
+        }
+        assertThat(jobs.list()).isEmpty();
+    }
+
     private static DiscoverInstallModels.DiscoverInstallRequest reviewed(DiscoverService service, Map<String, Object> answers) {
         var preview = service.installPreview("vaultwarden", new DiscoverSetupModels.DiscoverSetupAnswersRequest(answers));
         return new DiscoverInstallModels.DiscoverInstallRequest(answers, false, true, preview.planId());
@@ -497,6 +542,7 @@ class DiscoverServiceTests {
 
     private static final class RecordingMarketplaceInstallService extends MarketplaceInstallService {
         private InstallOptionsRequest lastOptions;
+        private final List<String> installed = new java.util.ArrayList<>();
 
         private RecordingMarketplaceInstallService() {
             super(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, com.autarkos.testsupport.JpaTestRepositories.defaultProjectSettings(), null);
@@ -507,6 +553,7 @@ class DiscoverServiceTests {
                 InstallOptionsRequest options, java.util.function.Consumer<InstallModels.InstallStep> progressSink, Review review) {
             review.recheck().get();
             review.saveSetup().run();
+            installed.add(manifest.id());
             lastOptions = options;
             return new InstallModels.InstallResult(manifest.id(), manifest.name(), "installed", "Installed.", manifest.accessUrl(), null, List.of(), List.of(), null, null);
         }

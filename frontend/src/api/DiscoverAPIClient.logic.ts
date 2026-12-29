@@ -7,6 +7,7 @@ export function buildDiscoverInstallRequest(
   return {
     answers,
     planId: options.planId,
+    ...(options.communityAcknowledged ? { communityAcknowledged: true } : {}),
     ...(options.duplicateAcknowledged ? { duplicateAcknowledged: true } : {}),
   };
 }

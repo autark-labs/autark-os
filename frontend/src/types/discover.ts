@@ -27,7 +27,28 @@ export type DiscoverSetupSchema = {
   inputs: DiscoverSetupInput[];
 };
 
+export type CatalogSourceStatus = {
+  state: 'disabled' | 'pending' | 'cached' | 'current' | 'rejected' | 'offline' | 'expired';
+  revision: number | null;
+  lastChecked: string | null;
+  expiresAt: string | null;
+};
+
+export type CatalogPolicy = {
+  changes?: string[];
+  source: 'bundled' | 'community' | 'custom';
+  eligible: boolean;
+  version: string;
+  hostArchitecture: string;
+  definitionDigest: string;
+  verified: boolean;
+  checkedOn: string | null;
+  capabilities: Record<'access' | 'backup' | 'restore' | 'updates', 'tested' | 'unknown' | 'deferred'>;
+  homeIntegration: string;
+};
+
 export type DiscoverAppView = {
+  policy?: CatalogPolicy;
   application: ApplicationView;
   app: MarketplaceApp;
   serviceKindLabel: string;
@@ -55,6 +76,7 @@ export type DiscoverInstallPreviewSection = {
 };
 
 export type DiscoverInstallPreview = {
+  policy?: CatalogPolicy;
   planId: string | null;
   valid: boolean;
   blockingIssues: DiscoverInstallIssue[];
@@ -67,4 +89,9 @@ export type DiscoverInstallPreview = {
 export type DiscoverInstallRequestOptions = {
   planId: string;
   duplicateAcknowledged?: boolean;
+  communityAcknowledged?: boolean;
 };
+
+export function isRecipeSource(source?: string): source is 'community' | 'custom' | 'Community' | 'Custom' {
+  return source === 'community' || source === 'custom' || source === 'Community' || source === 'Custom';
+}

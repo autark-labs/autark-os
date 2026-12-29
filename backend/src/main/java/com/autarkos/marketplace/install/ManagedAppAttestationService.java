@@ -3,11 +3,13 @@ package com.autarkos.marketplace.install;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Consumer;
 
 import org.springframework.stereotype.Service;
 
 import com.autarkos.host.DockerInventorySnapshot;
+import com.autarkos.marketplace.model.ApplicationManifest;
 import com.autarkos.marketplace.install.models.RuntimeModels;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
 import com.autarkos.system.AutarkOsIdentity;
@@ -133,6 +135,13 @@ public class ManagedAppAttestationService {
                 .map(this::attest)
                 .filter(Result::managed)
                 .toList();
+    }
+
+    /** Keep a withdrawn app visible in My Apps without making it installable again. */
+    public Optional<ApplicationManifest> installedCommunityRelease(InstalledApp app) {
+        if (!attest(app).managed()) return Optional.empty();
+        return storageContracts.findManifest(Path.of(app.runtimePath()))
+                .filter(saved -> app.appId().equals(saved.id()) && saved.externalRecipe());
     }
 
     public InstalledApp requireManaged(String appId, String action) {

@@ -9,6 +9,11 @@ export type BackupPlan = BackupReviewRequest & {
 };
 
 export type RestorePoint = {
+  snapshot?: {
+    destinationId: string;
+    includedFolders: Record<string, string[]>;
+    exclusions: string[];
+  } | null;
   id: number;
   appId: string;
   appName: string;
@@ -44,6 +49,16 @@ export type AppBackupStatus = {
   appName: string;
   status: 'protected' | 'unprotected' | 'not_backed_up' | 'failed' | 'needs_backup_review' | string;
   protectedByBackups: boolean;
+  protection?: {
+    state: string;
+    restorePointId: number | null;
+    destinationId: string | null;
+    includedFolders: string[];
+    capturedAt: string | null;
+    verifiedAt: string | null;
+    verificationStatus: string;
+    currentFileCoverage: 'unknown';
+  };
   backupFrequency: string;
   backupRetention: number;
   retainedRestorePointCount: number;

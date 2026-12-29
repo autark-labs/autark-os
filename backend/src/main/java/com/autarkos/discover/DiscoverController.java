@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.autarkos.jobs.AutarkOsJob;
-import com.autarkos.system.BetaScope;
+import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
 import com.autarkos.marketplace.api.MarketplaceExceptionHandler.ApiError;
 
 @RestController
@@ -23,18 +23,26 @@ public class DiscoverController {
 
     private final DiscoverService discoverService;
 
-    public DiscoverController(DiscoverService discoverService) {
+    private final MarketplaceCatalogService catalog;
+
+    public DiscoverController(DiscoverService discoverService, MarketplaceCatalogService catalog) {
+        this.catalog = catalog;
         this.discoverService = discoverService;
     }
 
     @GetMapping
     public List<DiscoverAppView> apps() {
-        return discoverService.apps().stream().filter(app -> BetaScope.allowsInstall(app.application().id())).toList();
+        return discoverService.apps().stream().filter(app -> catalog.allowsInstall(app.application().id())).toList();
+    }
+
+    @GetMapping("/catalog/status")
+    public MarketplaceCatalogService.SourceStatus catalogStatus() {
+        return catalog.sourceStatus();
     }
 
     @GetMapping("/{appId}")
     public ResponseEntity<DiscoverAppView> app(@PathVariable String appId) {
-        if (!BetaScope.allowsInstall(appId)) {
+        if (!catalog.allowsInstall(appId)) {
             return ResponseEntity.notFound().build();
         }
         return discoverService.app(appId)
@@ -44,14 +52,20 @@ public class DiscoverController {
 
     @GetMapping("/{appId}/setup-schema")
     public DiscoverSetupModels.DiscoverSetupSchema setupSchema(@PathVariable String appId) {
-        BetaScope.requireInstall(appId);
+        catalog.requireInstall(appId);
         return discoverService.setupSchema(appId);
     }
 
     @PostMapping("/{appId}/install-preview")
     public DiscoverInstallModels.DiscoverInstallPreview installPreview(@PathVariable String appId, @RequestBody(required = false) DiscoverSetupModels.DiscoverSetupAnswersRequest request) {
-        BetaScope.requireInstall(appId);
+        catalog.requireInstall(appId);
         return discoverService.installPreview(appId, request);
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<ApiError> invalidChoices(IllegalArgumentException exception) {
+        return ResponseEntity.badRequest().body(new ApiError("invalid_install_choices",
+                "Review the app permissions, risks and installation settings.", List.of(), Instant.now()));
     }
 
     @ExceptionHandler(InstallRevision.PlanChangedException.class)
@@ -62,7 +76,7 @@ public class DiscoverController {
 
     @PostMapping("/{appId}/install")
     public AutarkOsJob install(@PathVariable String appId, @RequestBody(required = false) DiscoverInstallModels.DiscoverInstallRequest request) {
-        BetaScope.requireInstall(appId);
+        catalog.requireInstall(appId);
         return discoverService.install(appId, request);
     }
 }

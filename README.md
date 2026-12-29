@@ -19,6 +19,10 @@ Autark-OS should help users answer four questions quickly:
 - What needs attention?
 - What should I do next?
 
+## Where Community Edition is headed
+
+The [Community Edition roadmap](docs/roadmap.md) starts with queued installs and a separate catalog that contributors can grow. You should be able to choose your own homelab apps for free, see what Autark has tested and decide which community contributions to trust. Pro will focus on guided household setup, integration and ongoing care.
+
 ## Current Status
 
 Autark-OS is preparing for a narrow controlled beta; release qualification is still pending. See the [beta scope and release boundary](docs/beta-scope.md) before choosing a test environment or application.
@@ -30,7 +34,7 @@ The primary beta path is the portable `.run` installer. Other packaging paths re
 ## What Autark-OS Does
 
 - Discovers apps and services already running on the host.
-- Installs supported catalog apps with guided install plans.
+- Installs eligible catalog apps with guided install plans.
 - Shows app readiness, access links, backup status, and recovery actions.
 - Starts, pauses, restarts, repairs, backs up, restores, and uninstalls managed apps.
 - Defers new managed-app updates during beta; existing recovery records and rollback paths are retained. Core updates use `autark-os update`.
@@ -134,7 +138,7 @@ In **Diagnostics**, choose **Generate support report** to prepare a redacted pla
 ```text
 backend/       Spring Boot API, runtime services, jobs, SQLite persistence
 frontend/      React user interface
-catalog/       Supported app definitions, install templates, and icons
+backend/src/main/resources/catalog/  Bundled app definitions and review records
 scripts/       Installer, service helper, and release bundle tools
 docs/          Installation, operation, recovery, and technical-admin guides
 ```

@@ -24,6 +24,15 @@ unredacted contents of your server configuration.
 - Understanding the documented backup, restore, managed-app update and
   rollback, and private-access flows.
 
+## Community and Custom Recipes
+
+The [roadmap](docs/roadmap.md) describes the pilot. Owners maintain their
+private Custom recipes. Community definitions are self-service. Ask contributors about a definition and
+upstream about the app itself. Report defects in Autark's plan review,
+installation, permissions or data handling to Autark regardless of source.
+Autark Verified coverage will be specific to the tested version, host and
+documented operations.
+
 ## What Is Outside Product Support
 
 - Support for the internal administration, data, or licensing of a third-party

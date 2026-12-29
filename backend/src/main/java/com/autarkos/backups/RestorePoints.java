@@ -49,7 +49,8 @@ public final class RestorePoints {
                 clean(entity.serviceReleases(), ""),
                 clean(entity.restoreConfidence(), "unknown"),
                 instant(entity.verifiedAt()),
-                Instant.parse(entity.createdAt()));
+                Instant.parse(entity.createdAt()),
+                entity.snapshot());
     }
 
     public static String clean(String value, String fallback) {

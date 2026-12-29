@@ -119,6 +119,7 @@ public final class AutarkOsStates {
     public static final class BackupState {
         public static final String DISABLED = "backup_disabled";
         public static final String PROTECTED_BY_RESTORE_POINT = "protected_by_restore_point";
+        public static final String UNKNOWN = "backup_unknown";
         public static final String ENABLED_NO_RESTORE_POINT = "backup_enabled_no_restore_point";
 
         private BackupState() {

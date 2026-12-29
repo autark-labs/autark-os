@@ -7,6 +7,7 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 
 import com.autarkos.marketplace.api.InstallOptionsRequest;
+import com.autarkos.marketplace.catalog.CatalogPolicy;
 import com.autarkos.marketplace.install.models.InstallModels;
 import com.autarkos.marketplace.model.ApplicationManifest;
 import com.autarkos.marketplace.plan.InstallPlan;
@@ -23,25 +24,33 @@ public class DiscoverInstallPreviewService {
         this.setupService = setupService;
     }
 
-    public DiscoverInstallModels.DiscoverInstallPreview preview(ApplicationManifest manifest, DiscoverSetupModels.DiscoverSetupAnswersRequest request) {
+    public DiscoverInstallModels.DiscoverInstallPreview preview(ApplicationManifest manifest, DiscoverSetupModels.DiscoverSetupAnswersRequest request, CatalogPolicy policy) {
         installPlanService.requireAppDrive();
-        DiscoverSetupModels.DiscoverSetupAnswers answers = setupService.mergedAnswers(manifest, request);
+        DiscoverSetupModels.DiscoverSetupAnswers answers = setupService.mergedAnswers(manifest, request, policy);
         List<DiscoverInstallModels.DiscoverInstallIssue> issues = validate(manifest, answers);
         List<DiscoverInstallModels.DiscoverInstallIssue> blockingIssues = issues.stream().filter(issue -> "error".equals(issue.severity())).toList();
         List<DiscoverInstallModels.DiscoverInstallIssue> warnings = new ArrayList<>(issues.stream().filter(issue -> !"error".equals(issue.severity())).toList());
-        if ("disabled".equals(answers.stringValue("backupPolicy"))) {
+        if (policy.externalRecipe()) {
+            if (!"local_only".equals(answers.stringValue("accessMode")) || !"disabled".equals(answers.stringValue("backupPolicy"))) {
+                throw new IllegalArgumentException("Recipe installs require server-only access and independent backups.");
+            }
+            warnings.add(new DiscoverInstallModels.DiscoverInstallIssue("app", "warning", manifest.supportSummary()));
+        } else if ("disabled".equals(answers.stringValue("backupPolicy"))) {
             warnings.add(new DiscoverInstallModels.DiscoverInstallIssue("backupPolicy", "warning", manifest.name() + " will be excluded from routine backups. Manual backups remain available."));
         }
         InstallOptionsRequest options = installOptions(manifest, answers);
-        InstallPlan technicalPlan = installPlanService.generatePlan(manifest, blockingIssues.isEmpty() ? options : InstallOptionsRequest.defaults());
+        InstallPlan technicalPlan = installPlanService.generatePlan(manifest, blockingIssues.isEmpty() ? options
+                : policy.externalRecipe() ? installOptions(manifest, setupService.mergedAnswers(manifest, null, policy))
+                : InstallOptionsRequest.defaults());
+        policy.requirePlan(manifest, technicalPlan);
         return new DiscoverInstallModels.DiscoverInstallPreview(
                 blockingIssues.isEmpty(),
                 blockingIssues,
                 warnings,
-                sections(manifest, answers),
+                sections(manifest, answers, policy),
                 technicalPlan,
                 options,
-                blockingIssues.isEmpty() ? InstallRevision.issue(manifest, answers, technicalPlan) : null);
+                blockingIssues.isEmpty() ? InstallRevision.issue(manifest, answers, technicalPlan, policy) : null, policy);
     }
 
     public InstallOptionsRequest installOptions(ApplicationManifest manifest, DiscoverSetupModels.DiscoverSetupAnswers answers) {
@@ -90,13 +99,21 @@ public class DiscoverInstallPreviewService {
         return issues;
     }
 
-    private List<DiscoverInstallModels.DiscoverInstallPreviewSection> sections(ApplicationManifest manifest, DiscoverSetupModels.DiscoverSetupAnswers answers) {
+    private List<DiscoverInstallModels.DiscoverInstallPreviewSection> sections(ApplicationManifest manifest, DiscoverSetupModels.DiscoverSetupAnswers answers, CatalogPolicy policy) {
         return List.of(
-                new DiscoverInstallModels.DiscoverInstallPreviewSection("create", "Create", createItems(manifest, answers)),
+                new DiscoverInstallModels.DiscoverInstallPreviewSection("create", "Create", policy.externalRecipe()
+                        ? List.of(item("Install " + manifest.name() + " on this server.", manifest.runtime().volumes().isEmpty()
+                                ? "No persistent data folders declared. Export any data you need before removal."
+                                : "Managed folders kept on removal: " + String.join(", ", manifest.runtime().backupPaths()), "default"))
+                        : createItems(manifest, answers)),
                 new DiscoverInstallModels.DiscoverInstallPreviewSection("connect", "Connect", connectItems(answers)),
-                new DiscoverInstallModels.DiscoverInstallPreviewSection("protect", "Protect", protectItems(manifest, answers)),
+                new DiscoverInstallModels.DiscoverInstallPreviewSection("protect", "Protect", policy.externalRecipe()
+                        ? List.of(item("Keep independent backups.", "Backup and restore are untested. Removal discards data stored only inside the container.", "warning"))
+                        : protectItems(manifest, answers)),
                 new DiscoverInstallModels.DiscoverInstallPreviewSection("check", "Check", checkItems(manifest, answers)),
-                new DiscoverInstallModels.DiscoverInstallPreviewSection("afterInstall", "After install", afterInstallItems(manifest, answers)));
+                new DiscoverInstallModels.DiscoverInstallPreviewSection("afterInstall", "After install", policy.externalRecipe()
+                        ? List.of(item("Follow the upstream setup guide.", manifest.documentationUrl(), "default"))
+                        : afterInstallItems(manifest, answers)));
     }
 
     private List<DiscoverInstallModels.DiscoverInstallPreviewItem> createItems(ApplicationManifest manifest, DiscoverSetupModels.DiscoverSetupAnswers answers) {

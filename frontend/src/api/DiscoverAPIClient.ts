@@ -1,6 +1,6 @@
 import { httpClient } from './httpClient';
 import type { AutarkOsJob } from '@/types/jobs';
-import type { DiscoverAppView, DiscoverInstallPreview, DiscoverInstallRequestOptions, DiscoverSetupSchema } from '@/types/discover';
+import type { CatalogSourceStatus, DiscoverAppView, DiscoverInstallPreview, DiscoverInstallRequestOptions, DiscoverSetupSchema } from '@/types/discover';
 import { buildDiscoverInstallRequest } from './DiscoverAPIClient.logic';
 
 export const DiscoverAPIClient = {
@@ -14,6 +14,10 @@ export const DiscoverAPIClient = {
 
   async approveStarters(revision: string, choices: { appId: string; planId: string }[]) {
     return (await httpClient.post<StarterStatus>('/api/discover/starters', { revision, choices })).data;
+  },
+
+  async catalogStatus() {
+    return (await httpClient.get<CatalogSourceStatus>('/api/discover/apps/catalog/status')).data;
   },
 
   async listApps() {

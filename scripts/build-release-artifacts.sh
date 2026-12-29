@@ -736,9 +736,21 @@ main() {
 
   printf 'Autark-OS Portable Installer %s\n' "${AUTARK_OS_INSTALLER_VERSION}"
   if [[ -f /etc/autark-os/autark-os.env || -f /etc/systemd/system/autark-os.service ]]; then
+    # A retry may find the service installed but still starting. A different
+    # release or an explicit update option must keep the normal update flow.
+    local install_arg retry=1
+    for install_arg in "${install_args[@]}"; do
+      case "${install_arg}" in
+        --force|--dry-run|--skip-service-restart) retry=0 ;;
+      esac
+    done
+    if (( retry )) && cmp -s "${temp_dir}/autark-os-release.json" /opt/autark-os/release-metadata/autark-os-release.json; then
+      "${temp_dir}/scripts/autark-os" install --release-bundle "${temp_dir}" --resume-startup "${install_args[@]}"
+      printf 'Autark-OS Portable Installer completed successfully.\n'
+      return 0
+    fi
     printf 'An existing Autark-OS installation was found. This installer will use the shared update and rollback flow.\n'
     local update_args=(--release-bundle "${temp_dir}")
-    local install_arg
     for install_arg in "${install_args[@]}"; do
       case "${install_arg}" in
         --yes|--dry-run|--skip-service-restart|--force)

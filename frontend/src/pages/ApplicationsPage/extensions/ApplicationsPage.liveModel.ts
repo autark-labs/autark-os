@@ -26,7 +26,7 @@ function managedAppSurfaceItem(application: ApplicationView & { runtime: AppRunt
   const backup = backupLabel(application);
 
   return {
-    access: accessLabel(application, app),
+    access: accessLabel(app),
     availableActions: application.availableActions,
     backup,
     category: app.category || 'App',
@@ -132,20 +132,21 @@ function managedNextAction(
   return undefined;
 }
 
-function accessLabel(application: ApplicationView, app: AppRuntimeView): ApplicationSurfaceItem['access'] {
+function accessLabel(app: AppRuntimeView): ApplicationSurfaceItem['access'] {
   if (app.accessRoute?.privateLinkStatus === 'verified' && app.accessRoute.privateUrl) {
     return 'Private';
   }
   if (app.accessRoute?.localUrl || app.accessUrl) {
-    return 'Open';
+    return app.accessRoute?.dashboardScope === 'local' ? 'Local only' : 'Open';
   }
   return 'No link';
 }
 
 function backupLabel(application: ApplicationView): ApplicationSurfaceItem['backup'] {
   if (application.runtime?.backupProtection === 'protected_by_restore_point') {
-    return 'Protected';
+    return 'Verified copy';
   }
+  if (application.runtime?.backupProtection === 'backup_unknown') return 'Copy not confirmed';
   if (application.runtime?.backupProtection === 'backup_disabled') {
     return 'Routine off';
   }

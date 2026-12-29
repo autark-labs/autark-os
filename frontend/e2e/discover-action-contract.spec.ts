@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from 'playwright/test';
 import type { DiscoverAppView, DiscoverInstallPreview } from '../src/types/discover';
 import { installMockApi, mockCatalogInventory } from './support/mockApi';
@@ -390,6 +392,12 @@ test('a pending install request stays associated with its app when switching app
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
   let requests = 0;
+  let secondRequests = 0;
+  await page.route('**/api/discover/apps/vaultwarden/install', async route => {
+    secondRequests++;
+    await pending;
+    await route.fulfill({ status: 409, json: { message: 'Please review storage.' } });
+  });
   await page.route('**/api/discover/apps/immich/install', async route => {
     requests++;
     await pending;
@@ -404,8 +412,12 @@ test('a pending install request stays associated with its app when switching app
   await expect.poll(() => requests).toBe(1);
   await page.getByRole('button', { name: /^Select Vaultwarden/ }).click();
   const rail = page.getByLabel('Selected Discover app', { exact: true });
-  await expect(rail.getByRole('button', { name: 'Install blocked', exact: true })).toBeDisabled();
+  await expect(rail.getByRole('button', { name: 'Install', exact: true })).toBeEnabled();
   await expect(rail.getByRole('button', { name: 'Installing...', exact: true })).toHaveCount(0);
+  await rail.getByRole('button', { name: 'Install', exact: true }).click();
+  await expect.poll(() => secondRequests).toBe(1);
+  await page.getByRole('button', { name: 'Select Immich', exact: true }).click();
+  await expect(rail.getByRole('button', { name: 'Installing...', exact: true })).toBeDisabled();
   release();
   await expect(rail.getByRole('button', { name: 'Install', exact: true })).toBeEnabled();
   expect(requests).toBe(1);
@@ -509,4 +521,180 @@ test('a beta restriction never offers one-click installation or requests a plan'
   await expect(page.getByRole('button', { name: 'Not available in beta' })).toBeDisabled();
   await expect(page.getByRole('region', { name: 'Installation settings' })).toHaveCount(0);
   expect(requests).toEqual([]);
+});
+
+test('queue another app, keep independent progress across reload and cancel from Activity', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  const apps = await discoverFixture(page);
+  for (const { application } of apps) {
+    if (application.id === 'vaultwarden') application.name = 'Vaultwarden';
+    application.relationship = 'available';
+    application.primaryAction = { id: 'review_setup', label: 'Review install', kind: 'install', href: null, method: null, disabled: false, reason: '' };
+  }
+  const preview = await page.evaluate(async () => (await fetch('/api/discover/apps/immich/install-preview', { method: 'POST' })).json());
+  const jobs: import('../src/types/jobs').AutarkOsJob[] = [];
+  await page.route('**/api/jobs', route => route.fulfill({ json: jobs }));
+  await page.route('**/api/discover/apps/*/install-preview', route =>
+    route.fulfill({ json: { ...preview, planId: route.request().url().split('/').at(-2) } }));
+  await page.route('**/api/discover/apps/*/install', route => {
+    const appId = route.request().url().split('/').at(-2)!;
+    expect(route.request().postDataJSON().planId).toBe(appId);
+    const now = new Date().toISOString();
+    const job = { jobId: appId + jobs.length, type: 'install_app', subjectId: appId,
+      status: jobs.length ? 'queued' : 'running', steps: [], createdAt: now, updatedAt: now };
+    jobs.push(job);
+    return route.fulfill({ json: job });
+  });
+  await page.route('**/api/jobs/vaultwarden1/cancel', route => {
+    jobs[1].status = 'cancelled';
+    return route.fulfill({ json: jobs[1] });
+  });
+  const allApps = async () => {
+    await page.getByRole('combobox', { name: 'Catalog', exact: true }).click();
+    await page.getByRole('option', { name: 'All apps', exact: true }).click();
+  };
+  await page.goto('/discover');
+  await allApps();
+  const controls = page.getByRole('region', { name: 'Installation settings', exact: true });
+  await page.getByRole('button', { name: 'Select Immich', exact: true }).click();
+  await controls.getByRole('button', { name: 'Install', exact: true }).click();
+  await expect(controls).toContainText('Installing');
+  await page.getByRole('button', { name: 'Select Vaultwarden', exact: true }).click();
+  await controls.getByRole('button', { name: 'Add to queue' }).click();
+  await expect(controls.getByRole('button', { name: 'Queued', exact: true })).toBeDisabled();
+  await page.reload();
+  await allApps();
+  const card = (name: string) => page.getByRole('article').filter({ has: page.getByRole('button', { name: 'Select ' + name, exact: true }) });
+  await expect(card('Immich')).toContainText('Installing');
+  await expect(card('Vaultwarden')).toContainText('Queued');
+  await page.getByRole('button', { name: /^Open activity:/ }).click();
+  const activity = page.getByRole('dialog', { name: 'Activity', exact: true });
+  await expect(activity.getByText('Install · immich')).toBeVisible();
+  await activity.getByRole('button', { name: 'Cancel queued install for vaultwarden' }).click();
+  await expect(activity.getByText('Install · vaultwarden')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(card('Vaultwarden')).not.toContainText('Queued');
+  await expect(card('Immich')).toContainText('Installing');
+  expect(jobs.map(job => job.status)).toEqual(['running', 'cancelled']);
+});
+
+test('mobile retry from Activity requires a new install review', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const apps = await discoverFixture(page);
+  const app = apps.find(view => view.application.id === 'immich')!.application;
+  app.relationship = 'available';
+  app.primaryAction = { id: 'review_setup', label: 'Review install', kind: 'install', href: null, method: null, disabled: false, reason: '' };
+  const now = new Date().toISOString();
+  const failed = { jobId: 'failed-immich', type: 'install_app', status: 'failed', subjectId: 'immich',
+    steps: [], createdAt: now, updatedAt: now, error: { code: 'job_failed', message: 'Storage changed', advancedDetails: {} } };
+  await page.route('**/api/jobs', route => route.fulfill({ json: [failed] }));
+  let approvals = 0;
+  await page.route('**/api/discover/apps/immich/install', route => {
+    approvals++;
+    expect(route.request().postDataJSON().planId).toBeTruthy();
+    return route.fulfill({ json: { ...failed, jobId: 'approved-again', status: 'queued', error: null } });
+  });
+  await page.goto('/home');
+  await page.getByRole('button', { name: /^Open activity:/ }).click();
+  await page.getByRole('tab', { name: 'History' }).click();
+  await page.getByText('Install failed', { exact: true }).click();
+  await page.getByRole('link', { name: 'Review and retry' }).click();
+  const install = page.getByRole('region', { name: 'Installation settings' }).getByRole('button', { name: 'Install', exact: true });
+  await expect(install).toBeEnabled();
+  expect(approvals).toBe(0);
+  await install.click();
+  await expect.poll(() => approvals).toBe(1);
+});
+
+for (const [width, origin] of [[390, 'Community'], [1440, 'Community'], [390, 'Custom'], [1440, 'Custom']] as const) {
+  test(`${width}px ${origin} install requires acknowledgement of the current permissions`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 960 });
+    const raw = readFileSync('../backend/src/test/resources/community/it-tools.json', 'utf8');
+    const definition = JSON.parse(raw);
+    if (origin === 'Custom') definition.id = 'custom-it-tools';
+    const apps = await discoverFixture(page);
+    const view = apps.find(item => item.application.id === 'immich')!;
+    const { id, name, image, description, source, setup } = definition;
+    Object.assign(view.application, { id, name, description, image: '', relationship: 'available', catalogAvailability: 'installable',
+      primaryAction: { id: 'review_setup', label: 'Review install', kind: 'install', href: null, method: null, disabled: false, reason: '' } });
+    Object.assign(view.app, { id, name, image: '', description, plainLanguage: description, review: null,
+      version: image.version, source: origin, sourceUrl: source, documentationUrl: setup, supportLevel: origin,
+      supportSummary: origin + ' app. Use at your own risk. Follow the upstream setup guide and keep your own backups.',
+      runtime: { image: 'docker.io/' + image.repository + '@' + image.digest, privileged: false, ports: ['18080:80'], volumes: [] } });
+    view.policy = { changes: origin === 'Community' ? ['HTTP port changed from 8080 to 80.', 'No longer mounts state at /data.'] : [],
+      source: origin === 'Custom' ? 'custom' : 'community', eligible: true, version: image.version, hostArchitecture: image.architectures[0],
+      definitionDigest: createHash('sha256').update(raw).digest('hex'), verified: false, checkedOn: null, capabilities: { access: 'unknown', backup: 'unknown', restore: 'unknown', updates: 'deferred' },
+      homeIntegration: 'unknown' };
+    view.setupSchema = { appId: id, version: 1, inputs: [] };
+    const preview: DiscoverInstallPreview = await page.evaluate(async () => (await fetch('/api/discover/apps/immich/install-preview', { method: 'POST' })).json());
+    const requests: unknown[] = [];
+    let staleListing = true;
+    await page.route('**/api/discover/apps/' + id + '/install-preview', route => {
+      const port = requests.length ? '18081' : '18080';
+      const policy = staleListing ? { ...view.policy, definitionDigest: 'changed' } : view.policy;
+      return route.fulfill({ json: { ...preview, policy, planId: 'review-' + port, sections: [],
+        warnings: [{ fieldId: 'app', severity: 'warning', message: view.app.supportSummary }],
+        technicalDetails: { technical: { ports: ['127.0.0.1:' + port + ':80'], volumes: [] } } } });
+    });
+    await page.route('**/api/discover/apps/' + id + '/install', route => {
+      requests.push(route.request().postDataJSON());
+      return route.fulfill({ status: 409, json: { code: 'install_plan_changed', message: 'Review the new permissions.' } });
+    });
+    await page.goto('/discover?detail=' + id);
+    const controls = page.getByRole('region', { name: 'Installation settings', exact: true });
+    const accept = controls.getByRole('checkbox', { name: /accept the risks and permissions/ });
+    const install = controls.getByRole('button', { name: 'Install', exact: true });
+    await expect(controls).toContainText('Catalog permissions changed');
+    await expect(install).toBeDisabled();
+    await expect(accept).toHaveCount(0);
+    staleListing = false;
+    await controls.getByRole('button', { name: 'Retry plan' }).click();
+    await expect(accept).toBeVisible();
+    await expect(controls).toContainText('this ' + origin + ' install');
+    if (origin === 'Community') {
+      await expect(controls).toContainText('HTTP port changed from 8080 to 80.');
+      await expect(controls).toContainText('No longer mounts state at /data.');
+    }
+    await expect(controls).toContainText(origin === 'Custom' ? 'You maintain this private recipe.' : 'Community catalog maintainers');
+    await expect(controls).toContainText('Use at your own risk');
+    await expect(controls).toContainText(image.version + ' · amd64');
+    for (const label of ['Access', 'Backup', 'Restore', 'Home integration']) {
+      await expect(controls.locator('dl > div').filter({ hasText: label }).locator('dd')).toHaveText('unknown');
+    }
+    await expect(controls.locator('dl > div').filter({ hasText: 'Updates' }).locator('dd')).toHaveText('deferred');
+    await expect(controls.getByRole('link', { name: 'upstream setup guide' })).toHaveAttribute('href', setup);
+    await expect(controls.getByRole('link', { name: source })).toHaveAttribute('href', source);
+    await expect(page.getByText('Autark Verified')).toHaveCount(0);
+    await expect(install).toBeDisabled();
+    await controls.getByText('Source and permissions').click();
+    await expect(controls.getByText(/Port · 127.0.0.1:18080:80/)).toBeVisible();
+    await expect(controls).toContainText(image.digest);
+    await controls.screenshot({ path: testInfo.outputPath('community-review.png') });
+    await accept.focus();
+    await page.keyboard.press('Space');
+    await install.click();
+    await expect.poll(() => requests).toEqual([{ planId: 'review-18080', communityAcknowledged: true, answers: {} }]);
+    await expect(controls).toContainText('127.0.0.1:18081:80');
+    await expect(accept).not.toBeChecked();
+    await expect(install).toBeDisabled();
+  });
+}
+
+
+test('Discover distinguishes a trusted offline copy, rejected updates and expired recipes', async ({ page }) => {
+  await discoverFixture(page);
+  let state = 'current';
+  await page.route('**/api/discover/apps/catalog/status', route => route.fulfill({ json: {
+    state, revision: 3, expiresAt: '2027-01-28T18:37:51Z', lastChecked: null,
+  } }));
+  for (const [value, expected] of [
+    ['current', 'Signed revision 3.'],
+    ['offline', 'Publisher unavailable. Using signed revision 3.'],
+    ['rejected', 'Update rejected. Using signed revision 3.'],
+    ['expired', 'New Community installs are paused.'],
+  ]) {
+    state = value;
+    await page.goto('/discover');
+    await expect(page.getByText('Community catalog ·', { exact: false })).toContainText(expected);
+  }
 });

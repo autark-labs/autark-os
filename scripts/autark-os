@@ -785,7 +785,11 @@ INSTALL_USAGE
     guided=1
   fi
 
-  if [[ "${guided}" -eq 1 && "${metadata_only}" -eq 0 ]]; then
+  local prompt="Install Autark-OS and supported dependencies on this host?"
+  if [[ "${metadata_only}" -eq 0 && "${machine_output}" -eq 0 ]] && has_arg "--resume-startup" "${args[@]}"; then
+    prompt="Check the installed dashboard and start it if stopped?"
+    log "Checking this release will leave a running dashboard and your data in place."
+  elif [[ "${guided}" -eq 1 && "${metadata_only}" -eq 0 ]]; then
     if ! has_prefixed_arg "--auto-install-deps" "${args[@]}"; then
       args+=(--auto-install-deps)
       [[ "${machine_output}" -eq 1 ]] || log "Installing missing supported dependencies by default for the guided install."
@@ -807,8 +811,8 @@ INSTALL_USAGE
     dry_run_install=1
   fi
   if [[ "${guided}" -eq 1 && "${metadata_only}" -eq 0 && "${machine_output}" -eq 0 && "${dry_run_install}" -eq 0 && "${yes}" -eq 0 ]]; then
-    log "Install Autark-OS and supported dependencies on this host?"
-    if ! confirm_default_no "Install Autark-OS and supported dependencies on this host?"; then
+    log "${prompt}"
+    if ! confirm_default_no "${prompt}"; then
       log "Installation cancelled."
       return 1
     fi

@@ -1,3 +1,4 @@
+import { isRecipeSource } from '@/types/discover';
 import { AppBrowserLink } from '@/components/autark-os/AppBrowserLink';
 import { applicationOpenUrl } from '@/repositories/applicationStateRepository.logic';
 import { type ReactNode, useState } from 'react';
@@ -18,7 +19,7 @@ import type { ApplicationView } from '@/types/applicationState';
 import type { DiscoverAppView } from '@/types/discover';
 import type { AutarkOsJob } from '@/types/jobs';
 import type { MarketplaceApp } from '@/types/marketplace';
-import { InstallCaution, MarketplaceAppDetailsCard } from './MarketplaceAppInformation';
+import { CommunityHandoff, InstallCaution, MarketplaceAppDetailsCard } from './MarketplaceAppInformation';
 import { AppImage, marketplaceStatusTone, SupportBadge } from './MarketplacePage.shared';
 import { DuplicateInstallWarningDialog } from './DuplicateInstallWarningDialog';
 import { marketplacePrimaryRoute } from './extensions/MarketplacePage.logic';
@@ -65,7 +66,7 @@ export function MarketplaceAppDetail({ app, appView, backupJob, installControls,
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge tone={marketplaceStatusTone(application.statusTone)}>{application.relationshipLabel}</StatusBadge>
-              <SupportBadge level={app.supportLevel} />
+              <SupportBadge level={appView.policy?.verified ? 'Autark Verified' : appView.app.supportLevel} />
             </div>
             <p className="mt-2 line-clamp-2 text-sm leading-6 text-slate-300">{app.description}</p>
           </div>
@@ -122,13 +123,13 @@ export function MarketplaceAppDetail({ app, appView, backupJob, installControls,
 
         {!isInstalled && (
           <TabsContent className="mt-4 grid gap-3" value="install">
-            <InstallCaution app={app} />
+            <InstallCaution app={app} policy={appView.policy} />
             <InstallReadinessSummary app={app} />
           </TabsContent>
         )}
 
         <TabsContent className="mt-4" value="details">
-          <MarketplaceAppDetailsCard app={app} />
+          <MarketplaceAppDetailsCard app={appView.app} policy={appView.policy} />
         </TabsContent>
       </Tabs>
 
@@ -140,7 +141,7 @@ export function MarketplaceAppDetail({ app, appView, backupJob, installControls,
     <ResponsiveDetailsSheet
       className="border-sky-300/30 bg-app-overlay-panel sm:!max-w-xl lg:!max-w-[42rem]"
       headerAccessory={<StatusBadge tone={marketplaceStatusTone(application.statusTone)}>{application.relationshipLabel}</StatusBadge>}
-      model={{ description: `${app.category} · ${app.installTime}`, title: app.name }}
+      model={{ description: [app.category, app.installTime].filter(Boolean).join(' · '), title: app.name }}
       onOpenChange={(open) => !open && onBack()}
       open
     >
@@ -190,7 +191,7 @@ function InstallReadinessSummary({ app }: { app: MarketplaceApp }) {
         </div>
       </div>
       <dl className="mt-4 grid gap-2 text-sm">
-        <DrawerDetail label="Typical install" value={app.installTime} />
+        <DrawerDetail label="Typical install" value={app.installTime || 'Unknown'} />
         <DrawerDetail label="Ready when" value={app.health.successLabel} />
       </dl>
     </section>
@@ -293,6 +294,7 @@ function InlineInstallStatus({
     const queued = job.status === 'queued';
     const running = active && !queued;
     const succeeded = job.status === 'succeeded';
+    const community = isRecipeSource(app.source);
     const failed = job.status === 'failed';
     return (
       <section className={cn('rounded-lg border p-4', succeeded ? 'border-emerald-300/35 bg-emerald-500/10' : failed ? 'border-red-400/35 bg-red-500/10' : 'border-cyan-300/35 bg-cyan-400/10')}>
@@ -301,7 +303,7 @@ function InlineInstallStatus({
           <div className="min-w-0 flex-1">
             <h4 className="font-bold text-slate-50">{succeeded ? `${app.name} installation completed` : failed ? `${app.name} did not finish installing` : queued ? `${app.name} is waiting to install` : `Installing ${app.name}`}</h4>
             <p className={cn('mt-1 text-sm', succeeded ? 'text-emerald-200' : failed ? 'text-red-200' : 'text-cyan-200')}>
-              {succeeded ? 'Use My Apps for current app status, or create a first restore point before changing settings.' : failed ? job.error?.message || 'Autark-OS stopped before making this app available.' : queued ? queuedJobText(job, app.name) : currentJobStepText(job, 'Autark-OS is working on this job.')}
+              {succeeded && community ? 'Use My Apps to check status and keep independent backups.' : succeeded ? 'Use My Apps for current app status, or create a first restore point before changing settings.' : failed ? job.error?.message || 'Autark-OS stopped before making this app available.' : queued ? queuedJobText(job, app.name) : currentJobStepText(job, 'Autark-OS is working on this job.')}
             </p>
             {active && <JobProgress className="mt-4" job={job} subjectLabel={app.name} />}
             <JobStepList job={job} />
@@ -312,7 +314,8 @@ function InlineInstallStatus({
                     <AppBrowserLink href={openUrl} rel="noreferrer" target="_blank">Open {app.name}</AppBrowserLink>
                   </ProjectPrimaryButton>
                 )}
-                {installedApp && shouldOfferFirstBackup(installedApp) && (
+                {community && <CommunityHandoff app={app} />}
+                {!community && installedApp && shouldOfferFirstBackup(installedApp) && (
                   <DisabledAction disabled={backupDisabled} reason={backupAction?.reason || (backupPending ? 'Autark-OS is already creating the first backup for this app.' : 'Backup is not available for this app right now.')}>
                     <ProjectDarkControlButton disabled={backupDisabled} onClick={() => onCreateBackup(installedApp.id)} size="sm" type="button">
                       {backupPending ? <Loader2 className="size-3.5 animate-spin" /> : <Archive className="size-3.5" />}

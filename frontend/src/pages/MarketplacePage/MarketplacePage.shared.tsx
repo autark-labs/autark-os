@@ -1,3 +1,4 @@
+import { isRecipeSource } from '@/types/discover';
 import { Check } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { AppArtwork } from '@/components/autark-os/AppArtwork';
@@ -8,7 +9,7 @@ import { cn } from '@/lib/utils';
 import type { MarketplaceApp } from '@/types/marketplace';
 
 export function AppImage({ app, className, overlay, presentation = 'icon', size = 'default' }: { app: MarketplaceApp; className?: string; overlay?: ReactNode; presentation?: 'icon' | 'artwork' | 'launcher'; size?: 'default' | 'large' }) {
-  const imageUrl = preferredAppImageUrl(app.image, catalogAppImageUrl(app.id));
+  const imageUrl = preferredAppImageUrl(app.image, isRecipeSource(app.source) ? null : catalogAppImageUrl(app.id));
 
   if (presentation === 'launcher') {
     return <AppArtwork className={cn('h-24 w-full', className)} iconUrl={imageUrl} index={app.name.length} name={app.name} overlay={overlay} />;
@@ -46,6 +47,7 @@ export function SupportBadge({ level }: { level: string }) {
 
 function supportTone(level: string): StatusBadgeTone {
   switch (level) {
+    case 'Community':
     case 'Advanced':
       return 'warning';
     case 'Needs testing':

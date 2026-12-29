@@ -49,7 +49,14 @@ class AppUninstallService {
         this.dockerInventory = dockerInventory;
     }
 
-    InstallModels.UninstallPlan uninstallPlan(InstalledApp app) {
+    InstallModels.UninstallPlan uninstallPlan(InstalledApp app, boolean community) {
+        if (community) {
+            return new InstallModels.UninstallPlan(app.appId(), app.appName(),
+                    "Remove the app and keep its managed folders on disk.", false,
+                    "No automatic checkpoint is available. Export any data you need before removing containers.",
+                    List.of("Stop and remove the app containers"), List.of("Managed folders in " + app.runtimePath()),
+                    List.of("Data stored only inside the container will be lost."));
+        }
         boolean runtimeCheckpointPlanned = hasCheckpointableData(app);
         String checkpointMessage = runtimeCheckpointPlanned
                     ? "Autark-OS will stop the app, create and verify a safety checkpoint, then remove its containers. If the checkpoint fails, the app stays installed and Autark-OS will try to resume it if it was running. Your app data is kept on disk."
@@ -67,15 +74,19 @@ class AppUninstallService {
                 List.of("Confirm you understand that containers will be removed", "Delete data manually later if you no longer need it"));
     }
 
-    AppActionResult uninstall(InstalledApp app, InstallModels.InstallSettings settings, Path composeFile, Map<String, Path> protectedPaths) {
+    AppActionResult uninstall(InstalledApp app, InstallModels.InstallSettings settings, Path composeFile, ManagedStorageContractService.Contract storage) {
         return recoveryOperations.runExclusive(
                 RecoveryOperationCoordinator.Operation.UNINSTALL_CHECKPOINT,
-                () -> uninstallUnlocked(app, settings, composeFile, protectedPaths));
+                () -> uninstallUnlocked(app, settings, composeFile, storage));
     }
 
-    private AppActionResult uninstallUnlocked(InstalledApp app, InstallModels.InstallSettings settings, Path composeFile, Map<String, Path> protectedPaths) {
+    private AppActionResult uninstallUnlocked(InstalledApp app, InstallModels.InstallSettings settings, Path composeFile, ManagedStorageContractService.Contract storage) {
         List<String> logs = new java.util.ArrayList<>();
-        logs.add(createPreUninstallCheckpoint(app, protectedPaths));
+        if (storage.community()) {
+            logs.add("Managed folders are retained without a checkpoint.");
+        } else {
+            logs.add(createPreUninstallCheckpoint(app, storage.protectedPaths()));
+        }
         dockerInventory.requireFresh().requireMutationOwnership(app.appId());
         if (settings.tailscaleEnabled() || settings.privateAccessUrl() != null) {
             TailscaleServeResult disableResult = disablePrivateAccessMapping(app, settings);

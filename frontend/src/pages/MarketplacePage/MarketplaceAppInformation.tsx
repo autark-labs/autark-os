@@ -1,3 +1,4 @@
+import { isRecipeSource } from '@/types/discover';
 import { BookOpen, ChevronDown, ExternalLink, PackageOpen, TriangleAlert } from 'lucide-react';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import {
@@ -10,6 +11,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { downloadSources } from './extensions/MarketplacePage.logic';
 import { cn } from '@/lib/utils';
+import type { CatalogPolicy } from '@/types/discover';
 import type { CatalogCheck, InstallPlan, MarketplaceApp } from '@/types/marketplace';
 
 export function AppPermissions({ app, plan }: { app: MarketplaceApp; plan?: InstallPlan }) {
@@ -29,7 +31,8 @@ export function AppPermissions({ app, plan }: { app: MarketplaceApp; plan?: Inst
       <details>
         <summary className="cursor-pointer font-medium text-foreground">Source and permissions</summary>
         <p>Source · {app.source || 'Unavailable'}</p>
-        {downloadSources(app).map(source => <p key={source}>Download · {source}</p>)}
+        {downloadSources(app).map(source => <p className="break-all" key={source}>Download · {source}</p>)}
+        {isRecipeSource(app.source) && runtime?.image && <p className="break-all">Image · {runtime.image}</p>}
         <p>Privileged mode · {privileged ? 'Requested' : runtime?.privileged === false && services.every(service => service.privileged === false) ? 'Off' : 'Unknown'}</p>
         {!technical && <p>{runtime ? 'Catalog defaults. Installation settings can change these.' : 'Permission details unavailable.'}</p>}
         {network && <p>Network · {network}</p>}
@@ -40,7 +43,44 @@ export function AppPermissions({ app, plan }: { app: MarketplaceApp; plan?: Inst
   );
 }
 
-export function MarketplaceAppDetailsCard({ app, className, compact = false }: { app: MarketplaceApp; className?: string; compact?: boolean }) {
+function qualification(app: MarketplaceApp, policy?: CatalogPolicy) {
+  if (!policy) return checkLabel(app.review?.lastQualification);
+  return policy.checkedOn ? policy.hostArchitecture + ' · ' + policy.checkedOn : 'None recorded';
+}
+
+function CapabilityEvidence({ policy }: { policy: CatalogPolicy }) {
+  return (
+    <>
+      <DetailLine label="Access" value={policy.capabilities.access} />
+      <DetailLine label="Backup" value={policy.capabilities.backup} />
+      <DetailLine label="Restore" value={policy.capabilities.restore} />
+      <DetailLine label="Updates" value={policy.capabilities.updates} />
+      <DetailLine label="Home integration" value={policy.homeIntegration} />
+    </>
+  );
+}
+
+export function CommunityHandoff({ app, policy }: { app: MarketplaceApp; policy?: CatalogPolicy }) {
+  return (
+    <div className="grid min-w-0 gap-1 text-xs leading-5 text-muted-foreground">
+      {policy && <>
+        <p className="break-all font-medium text-foreground">{policy.version} · {policy.hostArchitecture}</p>
+        {!!policy.changes?.length && <div className="break-words text-app-status-warning-text">
+          <p className="font-medium">Changes since the previous recipe</p>
+          <ul className="grid gap-1">{policy.changes.map(change => <li key={change}>{change}</li>)}</ul>
+        </div>}
+        <dl className="grid gap-0.5 border-y border-border py-1">
+          <CapabilityEvidence policy={policy} />
+        </dl>
+      </>}
+      <p>Follow the <a className="text-app-accent underline" href={app.documentationUrl} rel="noreferrer" target="_blank">upstream setup guide</a> for app help.
+        {app.source === 'Custom' ? 'You maintain this private recipe.' : 'Report definition issues to the Community catalog maintainers.'}</p>
+      <a className="break-all text-app-accent underline" href={app.sourceUrl} rel="noreferrer" target="_blank">{app.sourceUrl}</a>
+    </div>
+  );
+}
+
+export function MarketplaceAppDetailsCard({ app, policy, className, compact = false }: { app: MarketplaceApp; policy?: CatalogPolicy; className?: string; compact?: boolean }) {
   return (
     <section className={cn('rounded-xl border border-sky-300/15 bg-slate-950/25 p-3', className)}>
       <div className="flex items-center justify-between gap-2">
@@ -53,7 +93,12 @@ export function MarketplaceAppDetailsCard({ app, className, compact = false }: {
       <dl className={cn('grid gap-x-5 gap-y-2 text-xs', compact ? 'mt-3' : 'mt-3 sm:grid-cols-2')}>
         <DetailLine label="Maintainer" value={app.maintainer || 'Unavailable'} />
         <DetailLine label="Startup tested" value={checkLabel(app.review?.startupCheck)} />
-        <DetailLine label="Last qualification" value={checkLabel(app.review?.lastQualification)} />
+        <DetailLine label="Last qualification" value={qualification(app, policy)} />
+        {policy && <>
+          <DetailLine label="Catalog" value={policy.source === 'bundled' ? 'Bundled' : app.source} />
+          <DetailLine label="Host architecture" value={policy.hostArchitecture} />
+          <CapabilityEvidence policy={policy} />
+        </>}
         {!compact && <>
           <DetailLine label="Type" value={serviceKindLabel(app.usage.kind)} />
           <DetailLine label="Data" value="Managed app storage" />
@@ -65,6 +110,7 @@ export function MarketplaceAppDetailsCard({ app, className, compact = false }: {
       </dl>
 
       <AppPermissions app={app} />
+      {isRecipeSource(policy?.source) && <CommunityHandoff app={app} />}
       <p className="mt-3 text-xs leading-5 text-muted-foreground">{app.supportSummary}</p>
 
       <Collapsible className="mt-3 border-t border-sky-300/10 pt-3">
@@ -89,7 +135,7 @@ function checkLabel(check?: CatalogCheck | null) {
   return check ? `${check.architecture} · ${check.checkedOn}` : 'None recorded';
 }
 
-export function InstallCaution({ app }: { app: MarketplaceApp }) {
+export function InstallCaution({ app, policy }: { app: MarketplaceApp; policy?: CatalogPolicy }) {
   return (
     <section className="rounded-lg border border-orange-400/40 bg-orange-500/10 p-4">
       <div className="flex items-start gap-3">
@@ -97,7 +143,7 @@ export function InstallCaution({ app }: { app: MarketplaceApp }) {
         <div>
           <h4 className="font-bold text-slate-50">Review before installing</h4>
           <p className="mt-1 text-sm leading-6 text-slate-300">{app.supportSummary}</p>
-          <p className="mt-2 text-xs leading-5 text-slate-400">Startup test · {checkLabel(app.review?.startupCheck)}. Last qualification · {checkLabel(app.review?.lastQualification)}.</p>
+          <p className="mt-2 text-xs leading-5 text-slate-400">Startup test · {checkLabel(app.review?.startupCheck)}. Last qualification · {qualification(app, policy)}.</p>
         </div>
       </div>
     </section>

@@ -22,7 +22,7 @@ class DiscoverControllerTests {
     void stalePlanReturnsAnActionableConflict() throws Exception {
         var service = mock(DiscoverService.class);
         when(service.install("homepage", null)).thenThrow(new InstallRevision.PlanChangedException());
-        var mvc = MockMvcBuilders.standaloneSetup(new DiscoverController(service))
+        var mvc = MockMvcBuilders.standaloneSetup(new DiscoverController(service, new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator())))
                 .setControllerAdvice(new MarketplaceExceptionHandler(mock(ActivityLogService.class))).build();
 
         mvc.perform(post("/api/discover/apps/homepage/install"))
@@ -34,7 +34,7 @@ class DiscoverControllerTests {
     @Test
     void excludedAppCannotStartSetupPreviewOrInstallationThroughDirectApi() throws Exception {
         var service = mock(DiscoverService.class);
-        var mvc = MockMvcBuilders.standaloneSetup(new DiscoverController(service))
+        var mvc = MockMvcBuilders.standaloneSetup(new DiscoverController(service, new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator())))
                 .setControllerAdvice(new MarketplaceExceptionHandler(mock(ActivityLogService.class))).build();
         var catalog = new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator());
         var excluded = catalog.findAll().stream().map(app -> app.id()).filter(id -> !BetaScope.allowsInstall(id));
@@ -63,7 +63,7 @@ class DiscoverControllerTests {
         when(includedApplication.id()).thenReturn("freshrss");
         when(excludedApplication.id()).thenReturn("immich");
         when(service.apps()).thenReturn(List.of(included, excluded));
-        var controller = new DiscoverController(service);
+        var controller = new DiscoverController(service, new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator()));
         assertThat(controller.apps()).containsExactly(included);
         for (var app : BetaScope.CURRENT.apps()) {
             controller.install(app.id(), null);

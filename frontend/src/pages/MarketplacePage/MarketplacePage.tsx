@@ -1,3 +1,5 @@
+import { cn } from '@/lib/utils';
+import { isRecipeSource } from '@/types/discover';
 import { BackupReviewDialog } from '@/components/autark-os/BackupReviewDialog';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -22,14 +24,15 @@ import { showActionErrorNotification, showActionNotification, showJobNotificatio
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
 import {
+  useCatalogSourceStatus,
   useDiscoverAppsQuery,
   useDiscoverBackupMutation,
   useDiscoverInstallMutation,
+  usePendingInstallIds,
   useDiscoverInstallPreviewQuery,
 } from '@/repositories/discoverRepository';
 import { terminalJob } from '@/repositories/jobRepository';
-import type { DiscoverAppView } from '@/types/discover';
-import type { AutarkOsJob } from '@/types/jobs';
+import type { CatalogSourceStatus, DiscoverAppView } from '@/types/discover';
 import type { MarketplaceApp } from '@/types/marketplace';
 import { categories, type MarketplaceStatusFilter } from './extensions/MarketplacePage.constants';
 import {
@@ -85,6 +88,7 @@ function MarketplacePage() {
   const explicitDetailAppId = marketplaceDetailId(searchParams);
   const detailAppId = explicitDetailAppId ?? recoveryAppId;
   const appsQuery = useDiscoverAppsQuery(applicationState);
+  const catalogStatus = useCatalogSourceStatus();
   const installMutation = useDiscoverInstallMutation();
   const backupMutation = useDiscoverBackupMutation();
   const { refetch: refetchApps } = appsQuery;
@@ -135,7 +139,7 @@ function MarketplacePage() {
     : appsQuery.error ? apiErrorMessage(appsQuery.error) : '';
 
   function refreshDiscover() {
-    return Promise.all([applicationState.refresh(), refetchApps()]);
+    return Promise.all([applicationState.refresh(), refetchApps(), catalogStatus.refetch()]);
   }
 
   const {
@@ -144,18 +148,25 @@ function MarketplacePage() {
     backupJob,
     installJob,
     setBackupJob,
-    setInstallJob,
-  } = useDiscoverJobTracking({
-    onInstallSubjectRecovered: setSelectedAppId,
-  });
+    activeInstalls,
+  } = useDiscoverJobTracking(selectedApp?.id);
 
-  const activeInstallAppId = installMutation.isPending ? installMutation.variables.appId
-    : installJob && !terminalJob(installJob) ? installJob.subjectId : null;
+  const pendingAppIds = usePendingInstallIds();
+  const selectedAppInstalling = Boolean(selectedApp && (pendingAppIds.has(selectedApp.id) || (installJob && !terminalJob(installJob))));
   const previewEnabled = (standardInstall || secondCopy) && (wideRailLayout || Boolean(detailView))
-    && applicationState.freshness.isCurrent && !activeInstallAppId;
+    && applicationState.freshness.isCurrent && !selectedAppInstalling;
   const installPreviewQuery = useDiscoverInstallPreviewQuery(selectedApp?.id ?? null, setupAnswers, previewEnabled);
-  const installPreview = previewEnabled && installPreviewQuery.isSuccess && !installPreviewQuery.isFetching ? installPreviewQuery.data : null;
-  const previewError = previewEnabled && installPreviewQuery.isError && !installPreviewQuery.isFetching ? apiErrorMessage(installPreviewQuery.error) : '';
+  const candidate = previewEnabled && installPreviewQuery.isSuccess && !installPreviewQuery.isFetching ? installPreviewQuery.data : null;
+  const policy = selectedView?.policy;
+  const policyChanged = candidate && (candidate.policy?.source !== policy?.source
+    || candidate.policy?.definitionDigest !== policy?.definitionDigest
+    || candidate.policy?.hostArchitecture !== policy?.hostArchitecture
+    || candidate.policy?.version !== policy?.version
+    || (policy && (!policy.eligible || !candidate.policy?.eligible || policy.version !== selectedApp?.version))
+    || (isRecipeSource(selectedApp?.source) && policy?.source !== selectedApp.source.toLowerCase()));
+  const installPreview = policyChanged ? null : candidate;
+  const previewError = policyChanged ? 'Catalog permissions changed. Refresh and review this app again.'
+    : previewEnabled && installPreviewQuery.isError && !installPreviewQuery.isFetching ? apiErrorMessage(installPreviewQuery.error) : '';
 
   useEffect(() => {
     if (recoveryAppId && apps.some((view) => view.application.id === recoveryAppId)) {
@@ -205,13 +216,9 @@ function MarketplacePage() {
       showActionNotification({ ok: false, severity: 'warning', title: 'App information needs refreshing', message: 'Refresh app information before reviewing or starting an install.' });
       return false;
     }
-    const app = apps.find((candidate) => candidate.application.id === appId);
+    if (selectedAppInstalling) return false;
     if (appId !== selectedApp?.id || !installPreview?.valid || !installPreview.planId) {
       showActionNotification({ ok: false, severity: 'warning', title: 'Review installation', message: installPreview?.blockingIssues[0]?.message || 'Wait for a successful installation check before confirming.' });
-      return false;
-    }
-    if (installJob && !terminalJob(installJob) && installJob.subjectId !== appId) {
-      showActionNotification({ ok: false, severity: 'info', title: 'An install is already running', message: `${appNameForJob(installJob, apps)} is installing. Finish that install before starting ${app?.application.name || appId}.` });
       return false;
     }
     try {
@@ -221,9 +228,9 @@ function MarketplacePage() {
         options: {
           planId: installPreview.planId,
           duplicateAcknowledged: secondCopy,
+          communityAcknowledged: isRecipeSource(installPreview.policy?.source),
         },
       });
-      setInstallJob(job);
       showJobNotification(job);
       return true;
     } catch (error) {
@@ -244,15 +251,11 @@ function MarketplacePage() {
     }
   }
 
-  const selectedAppInstalling = Boolean(activeInstallAppId && activeInstallAppId === selectedApp?.id);
-  const selectedAppInstallLocked = !applicationState.freshness.isCurrent
-    || Boolean(activeInstallAppId && activeInstallAppId !== selectedApp?.id);
+  const selectedAppInstallLocked = !applicationState.freshness.isCurrent;
   const selectedAppHasSettings = Boolean(selectedView && hasCustomizations(selectedView.setupSchema, setupAnswers));
   const installStatusMessage = !applicationState.freshness.isCurrent
     ? 'Refresh app information before reviewing or starting an install.'
-    : selectedAppInstallLocked && activeInstallAppId
-      ? `${apps.find(view => view.application.id === activeInstallAppId)?.application.name || activeInstallAppId} is installing. Finish that install before starting another app.`
-      : '';
+    : '';
   function openAppDetails(appId: string) {
     detailTriggerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     catalogScrollPositionRef.current = window.scrollY;
@@ -301,9 +304,11 @@ function MarketplacePage() {
     installLocked: selectedAppInstallLocked,
     installStatusMessage,
     installing: selectedAppInstalling,
+    queuedJob: installJob?.status === 'queued' ? installJob : undefined,
+    queueNext: activeInstalls.size > 0,
     installPreview,
     previewError,
-    onRequestPlan: () => { void installPreviewQuery.refetch(); },
+    onRequestPlan: () => { if (policyChanged) void refreshDiscover(); void installPreviewQuery.refetch(); },
     onInstall: () => installApp(selectedView.application.id),
     onOpenSettings: () => setSettingsAppId(selectedView.application.id),
     setupAnswers,
@@ -320,6 +325,7 @@ function MarketplacePage() {
       contentClassName="gap-3 overscroll-auto lg:h-full lg:min-h-0 lg:!overflow-hidden lg:overscroll-contain"
     >
       <DiscoverGuidedHeader
+        source={catalogStatus.data}
         error={discoverError || (progressError ? 'Job progress could not refresh. This does not mean the operation failed.' : '')}
         lastRefreshAt={lastRefreshAt}
         onRefresh={() => void Promise.all([refreshDiscover(), retryProgress()]).catch(() => {})}
@@ -356,7 +362,8 @@ function MarketplacePage() {
           />
           <MarketplaceAppList
             apps={visibleApps}
-            installingAppId={activeInstallAppId}
+            activeInstalls={activeInstalls}
+            pendingAppIds={pendingAppIds}
             onSelect={selectApp}
             selectedAppId={selectedView?.application.id ?? ''}
           />
@@ -426,7 +433,26 @@ function MarketplacePage() {
   );
 }
 
-function DiscoverGuidedHeader({ error, lastRefreshAt, onRefresh, refreshing }: {
+function CatalogFreshness({ source }: { source?: CatalogSourceStatus }) {
+  if (!source || !source.state || source.state === 'disabled') return null;
+  const cached = source.revision ? 'Using signed revision ' + source.revision + '.' : 'Community installs unavailable.';
+  const expire = source.expiresAt ? ' Expires ' + new Date(source.expiresAt).toLocaleDateString() + '.' : '';
+  const messages = {
+    pending: 'Checking for a signed release…',
+    current: 'Signed revision ' + source.revision + '.' + expire,
+    cached: 'Checking for updates. ' + cached + expire,
+    rejected: 'Update rejected. ' + cached + expire,
+    offline: 'Publisher unavailable. ' + cached + expire,
+    expired: 'Saved revision expired. New Community installs are paused.',
+  };
+  const warning = ['offline', 'rejected', 'expired'].includes(source.state);
+  return <p role="status" className={cn('mt-2 text-xs', warning ? 'text-app-status-warning-text' : 'text-slate-300')}>
+    Community catalog · {messages[source.state]}{warning && ' Autark checks again hourly.'}
+  </p>;
+}
+
+function DiscoverGuidedHeader({ error, lastRefreshAt, onRefresh, refreshing, source }: {
+  source?: CatalogSourceStatus;
   error: string;
   lastRefreshAt: Date | null;
   onRefresh: () => void;
@@ -454,11 +480,11 @@ function DiscoverGuidedHeader({ error, lastRefreshAt, onRefresh, refreshing }: {
               <DialogHeader>
                 <DialogTitle>How Autark-OS installs apps</DialogTitle>
                 <DialogDescription className="text-muted-foreground">
-                  Autark-OS checks your settings automatically. Install starts setup right away. Choose Customize first to change the defaults.
+                  Autark-OS checks your settings automatically. You can queue more apps while one installs. Choose Customize first to change the defaults.
                 </DialogDescription>
               </DialogHeader>
               <ol className="grid gap-3 text-sm text-slate-300">
-                {['Pick an app that fits what you want to do.', 'Check who can open the app and how it will be backed up.', 'Choose Install to start. Follow progress in Activity.', 'Open the app from My Apps and create a first restore point.'].map((step, index) => (
+                {['Pick an app that fits what you want to do.', 'Check who can open the app and how it will be backed up.', 'Choose Install or Add to queue. Follow progress or cancel a waiting install in Activity.', 'Open the app from My Apps and create a first restore point.'].map((step, index) => (
                   <li className="grid grid-cols-[28px_1fr] gap-3" key={step}>
                     <span className="grid size-7 place-items-center rounded-full border border-cyan-300/35 bg-cyan-400/10 text-xs font-bold text-cyan-200">{index + 1}</span>
                     <span className="leading-6">{step}</span>
@@ -471,7 +497,7 @@ function DiscoverGuidedHeader({ error, lastRefreshAt, onRefresh, refreshing }: {
           <RefreshStatus error={error} onRefresh={onRefresh} refreshing={refreshing} updatedAt={lastRefreshAt} />
         </div>
       </div>
-
+      <CatalogFreshness source={source} />
     </header>
   );
 }
@@ -523,10 +549,6 @@ function MarketplaceBrowseSidebar({ catalogScope, onCatalogScopeChange, category
 }
 
 export default MarketplacePage;
-
-function appNameForJob(job: AutarkOsJob, apps: DiscoverAppView[]) {
-  return apps.find((view) => view.application.id === job.subjectId)?.application.name || job.subjectId || 'this app';
-}
 
 function useDiscoverRailLayout() {
   const query = '(min-width: 1280px)';

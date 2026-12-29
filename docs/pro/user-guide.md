@@ -15,6 +15,12 @@ manageable. Raspberry Pi/ARM64 and other hosts require separate qualification.
 
 ## What is available and what is planned
 
+The [Community Edition roadmap](../roadmap.md) keeps app choice, queued
+installs and the planned community catalog in CE. Pro will focus on helping a
+household set up selected apps together, manage shared access and maintain
+and recover its data. A verified app will remain available in CE regardless
+of whether Pro integrates it. The table below describes the current prototype.
+
 | Capability | Current owner experience |
 | --- | --- |
 | CE app management, local backup/restore, access, and diagnostics | Independent of Pro, within the current release scope; backup/restore qualification remains pending |
