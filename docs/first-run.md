@@ -47,10 +47,31 @@ You can continue using local access while setup is pending.
 4. If Autark-OS flags a problem, review the available options before continuing.
 5. When the job finishes, check **My Apps** for any setup steps. Choose **Open** when available. Some apps require their own account.
 
-In development builds with the install queue, you can keep browsing and
+Starting with beta.27, you can keep browsing and
 choose **Add to queue** on another app. **Activity** shows each install.
 You can cancel an app while it waits. After a failure, open its entry in
 **History** and choose **Review and retry** to check the plan again.
+
+## Try Community apps
+
+The signed Community catalog is optional in beta.27. On the server, run
+`sudo systemctl edit autark-os.service` and add the following override.
+
+```ini
+[Service]
+Environment=AUTARK_CATALOG_COMMUNITY_ENABLED=true
+```
+
+Save the file and run `sudo systemctl restart autark-os.service`. Leave
+`AUTARK_CATALOG_COMMUNITY_FILE` unset for hosted updates. In **Discover**,
+choose **All apps** and then **Community**. Review the image, storage,
+permissions and upstream setup before accepting the risks. Updates to
+the catalog never install an app automatically.
+
+Community apps bind to the server's loopback address. See the
+[catalog guide](https://github.com/autark-labs/community-catalog/blob/main/OPERATIONS.md#review-in-discover)
+for private access. Keep independent backups. If an app uses generated secrets,
+preserve its private `.autark-secrets.env` file alongside its data.
 
 ## Understand what you see
 

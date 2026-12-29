@@ -8,12 +8,12 @@ including guided setup, shared access, maintenance and recovery.
 
 **Current beta.** Discover allows 35 of 49 bundled definitions. FreshRSS,
 Homepage and Syncthing are starter suggestions. Qualification is pending.
-The [beta scope](beta-scope.md) remains authoritative. The install queue
-and catalog policy are in development review. The beta defaults to bundled apps.
-Development builds can opt into the signed Community channel or use approved
-local snapshots. No new app has earned a Verified label.
+The [beta scope](beta-scope.md) remains authoritative. [Beta.27](https://github.com/autark-labs/autark-os/releases/tag/v0.9.1-beta.27)
+includes the install queue. Discover defaults to bundled apps. Owners can
+[enable the signed Community channel](first-run.md#try-community-apps)
+or approve local snapshots. No new app has earned a Verified label.
 
-## In development
+## Available in beta.27
 
 ### Queue installs and keep browsing
 
@@ -45,9 +45,12 @@ The first scope is a single HTTP container. Recipes can request
 [generated secrets](development.md#generated-recipe-secrets) by name. User-supplied
 environment values remain out of scope. [Homebox PR #1](https://github.com/autark-labs/community-catalog/pull/1)
 exercised the hosted contributor workflow with persistent storage. The first
-live pilot exposed a missing Homebox API key pepper. Test generated secrets
-on a clean install and reinstall before expanding. An independent external
-contribution is still outstanding.
+live pilot exposed a missing Homebox API key pepper.
+[Catalog revision 2](https://github.com/autark-labs/community-catalog/releases/tag/catalog-2)
+requests it from Core. On Debian 12 AMD64, a clean Homebox 0.27.1 install
+retained the inventory and an existing API key through restart, removal
+with data retained, reinstall and a cold guest boot. Backup recovery
+and a contribution from an independent author remain open.
 
 ## What the labels will mean
 
@@ -71,18 +74,18 @@ unless the owner separately chooses deletion.
 
 ## How the catalog will grow
 
-1. **In review.** [Discover policy tests](development.md#community-install-policy)
-   admit a pinned IT-Tools definition without a login integration or recovery
-   proof. Discover shows permissions and unknowns, links upstream and asks for
-   consent again when the plan changes. A live install and removal rehearsal
-   remains open.
-2. **Implemented in the development checkout.** The [hosted release](https://github.com/autark-labs/community-catalog/releases/latest)
+1. Keep testing the [Community install policy](development.md#community-install-policy).
+   Discover shows permissions and unknowns, links upstream and asks for
+   consent again when the plan changes. In the five-app pilot, a port conflict
+   blocked one install. The queue continued and a fresh approval succeeded.
+2. The [hosted release](https://github.com/autark-labs/community-catalog/releases/latest)
    is signed independently of Core. Opted-in hosts verify and cache it,
    refresh hourly, and show freshness and changed permissions in Discover.
    An expired index cannot authorize installs. Installed recipes remain
    pinned. Arrange long-term signing key custody and renew before expiry.
-3. Try a small batch with contributors. Measure first-use success, failures
-   and maintenance effort. Improve the tools before expanding toward
+3. Have an independent contributor submit a recipe. Measure time to
+   submission, first-use success, failures and maintenance effort.
+   Improve the tools before expanding toward
    100–150 useful listings. That number is a planning goal. Only a subset
    will carry verification.
 4. Move private recipe creation from the advanced command-line workflow
