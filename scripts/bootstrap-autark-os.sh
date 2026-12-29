@@ -1564,16 +1564,15 @@ preflight() {
   local bundled_java="${RELEASE_BUNDLE_DIR:+${RELEASE_BUNDLE_DIR}/runtime/bin/java}"
   if [[ -x "${bundled_java:-}" ]]; then
     log "Using bundled Java runtime at ${bundled_java}."
+  elif ! has_command java; then
+    if [[ "${DRY_RUN}" -eq 1 && "${AUTO_INSTALL_DEPS}" -eq 1 && "$(package_manager_status)" == "apt-supported" ]]; then
+      log "Dry run: Java 21 would be installed before service setup."
+    else
+      die "Java 21 is required. Install Java, then rerun this script."
+    fi
   else
-    has_command java || {
-      if [[ "${DRY_RUN}" -eq 1 && "${AUTO_INSTALL_DEPS}" -eq 1 && "$(package_manager_status)" == "apt-supported" ]]; then
-        log "Dry run: Java 21 would be installed before service setup."
-      else
-        die "Java 21 is required. Install Java, then rerun this script."
-      fi
-    }
     local java_major
-    java_major="$(java_major_version java)"
+    java_major="$(java_major_version java)" || java_major=""
     if [[ ! "${java_major}" =~ ^[0-9]+$ || "${java_major}" -lt 21 ]]; then
       if [[ "${DRY_RUN}" -eq 1 && "${AUTO_INSTALL_DEPS}" -eq 1 && "$(package_manager_status)" == "apt-supported" ]]; then
         log "Dry run: Java 21 would replace detected Java major version ${java_major:-unknown} before service setup."

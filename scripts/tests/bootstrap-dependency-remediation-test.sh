@@ -8,6 +8,14 @@ trap 'rm -rf "${tmp_dir}"' EXIT
 fake_bin="${tmp_dir}/bin"
 mkdir -p "${fake_bin}"
 
+# Real sudo can reset PATH and probe the runner's Docker daemon instead of the fixture.
+cat >"${fake_bin}/sudo" <<'SH'
+#!/usr/bin/env bash
+[[ "$*" == "docker info" ]] || exit 1
+exec "$(dirname "$0")/docker" info
+SH
+chmod +x "${fake_bin}/sudo"
+
 # The existing-engine scenarios expect Ubuntu's docker-compose-v2 package.
 export AUTARK_OS_OS_RELEASE_FIXTURE="${tmp_dir}/os-release-2604"
 cat >"${AUTARK_OS_OS_RELEASE_FIXTURE}" <<'EOF'
@@ -82,7 +90,7 @@ grep -q 'Tailscale is optional and is not installed or signed in during base ins
 
 missing_java_bin="${tmp_dir}/missing-java-bin"
 mkdir -p "${missing_java_bin}"
-for command_name in apt-get sudo dpkg-query findmnt df id getent install usermod groupadd useradd systemctl ln tailscale docker; do
+for command_name in java apt-get sudo dpkg-query findmnt df id getent install usermod groupadd useradd systemctl ln tailscale docker; do
   cat >"${missing_java_bin}/${command_name}" <<'SH'
 #!/usr/bin/env bash
 case "$(basename "$0")" in
@@ -93,7 +101,7 @@ case "$(basename "$0")" in
   df) printf 'Filesystem 1K-blocks Used Available Use%% Mounted on\n/dev/vda2 40960000 10000000 25000000 30%% /\n'; exit 0 ;;
   id) exit 1 ;;
   getent) exit 1 ;;
-  docker) exit 127 ;;
+  docker|java) exit 127 ;;
   tailscale) exit 127 ;;
   *) exit 0 ;;
 esac
