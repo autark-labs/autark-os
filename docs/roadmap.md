@@ -83,11 +83,11 @@ unless the owner separately chooses deletion.
    refresh hourly, and show freshness and changed permissions in Discover.
    An expired index cannot authorize installs. Installed recipes remain
    pinned. Arrange long-term signing key custody and renew before expiry.
-3. Have an independent contributor submit a recipe. Measure time to
-   submission, first-use success, failures and maintenance effort.
-   Improve the tools before expanding toward
-   100–150 useful listings. That number is a planning goal. Only a subset
+3. Revision 3 reached 50 Community listings. Track independent contributor
+   effort separately while growing toward 100–150 useful apps. Only a subset
    will carry verification.
-4. Move private recipe creation from the advanced command-line workflow
-   into a guided editor. Add supported inputs, managed identity settings and
-   additional storage targets incrementally, with explicit permission review.
+4. Expand through [shared provider requirements](development.md#provider-requirements)
+   with explicit permission review. Prioritize supported storage and settings
+   from rejected recipes. Keep additional network ports under separate review.
+5. Make Community sources and private access easier to find in Discover.
+   Follow with guided private recipe creation and approval.

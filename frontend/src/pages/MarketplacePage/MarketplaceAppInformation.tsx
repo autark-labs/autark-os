@@ -20,6 +20,11 @@ export function AppPermissions({ app, plan }: { app: MarketplaceApp; plan?: Inst
   const technical = plan?.technical;
   const ports = technical?.ports ?? services.flatMap(service => service.ports ?? []);
   const volumes = technical?.volumes ?? services.flatMap(service => service.volumes ?? []);
+  const recipe = isRecipeSource(app.source);
+  const storage = volumes.map(volume => {
+    const [folder, target] = volume.split(':');
+    return recipe && target ? folder + ' → ' + target : folder;
+  });
   const dockerControl = volumes.some(volume => volume.split(':')[0].endsWith('/docker.sock'));
   const privileged = runtime?.privileged || services.some(service => service.privileged);
   const network = technical?.network || runtime?.network;
@@ -32,12 +37,13 @@ export function AppPermissions({ app, plan }: { app: MarketplaceApp; plan?: Inst
         <summary className="cursor-pointer font-medium text-foreground">Source and permissions</summary>
         <p>Source · {app.source || 'Unavailable'}</p>
         {downloadSources(app).map(source => <p className="break-all" key={source}>Download · {source}</p>)}
-        {isRecipeSource(app.source) && runtime?.image && <p className="break-all">Image · {runtime.image}</p>}
+        {recipe && runtime?.image && <p className="break-all">Image · {runtime.image}</p>}
+        {recipe && runtime?.environment?.length ? <p>Managed settings · {runtime.environment.join(', ')}</p> : null}
         <p>Privileged mode · {privileged ? 'Requested' : runtime?.privileged === false && services.every(service => service.privileged === false) ? 'Off' : 'Unknown'}</p>
         {!technical && <p>{runtime ? 'Catalog defaults. Installation settings can change these.' : 'Permission details unavailable.'}</p>}
         {network && <p>Network · {network}</p>}
         {[...new Set(ports)].map(port => <p key={port} className="break-all">Port · {port}</p>)}
-        {[...new Set(volumes.map(volume => volume.split(':')[0]))].map(path => <p key={path} className="break-all">Storage · {path}</p>)}
+        {[...new Set(storage)].map(path => <p key={path} className="break-all">Storage · {path}</p>)}
       </details>
     </div>
   );

@@ -71,12 +71,49 @@ class CommunityCatalogTests {
         return replace("\"folders\": []", "\"folders\": [{\"name\":\"data\",\"target\":\"/data\"}]");
     }
 
+    private byte[] managed() {
+        return new String(withFolder(), StandardCharsets.UTF_8)
+                .replace("/data\"", "/music\"")
+                .replace("\"repository\":", "\"registry\":\"ghcr.io\", \"repository\":")
+                .replace("\"settings\": []", "\"settings\": [\"PUID\",\"PGID\",\"TZ\"]")
+                .getBytes(StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void providerSettingsAndRegistryAreReviewedAndBoundToThePlan() throws Exception {
+        var recipe = CommunityDefinition.parse(managed());
+        var runtime = recipe.manifest().runtime();
+        assertThat(runtime.image()).startsWith("ghcr.io/corentinth/it-tools@sha256:");
+        assertThat(runtime.environment()).containsExactly("PUID=1000", "PGID=1000", "TZ=Etc/UTC");
+        assertThat(recipe.changesFrom(bytes)).anyMatch(s -> s.contains("ghcr.io/"))
+                .anyMatch(s -> s.contains("TZ=Etc/UTC")).anyMatch(s -> s.contains("/music"));
+        var api = api(approved(managed()));
+        var response = api.perform(post(URL + "/install-preview")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.valid").value(true))
+                .andExpect(jsonPath("$.warnings[1].message").value(org.hamcrest.Matchers.containsString("user ID 1000")))
+                .andReturn().getResponse();
+        api.perform(post(URL + "/install-preview").contentType("application/json")
+                .content("{\"answers\":{\"PUID\":\"0\"}}")).andExpect(status().isBadRequest());
+        String planId = new ObjectMapper().readTree(response.getContentAsByteArray()).get("planId").asText();
+        var changed = new String(managed(), StandardCharsets.UTF_8).replace(",\"TZ\"", "").getBytes(StandardCharsets.UTF_8);
+        api(approved(changed)).perform(post(URL + "/install").contentType("application/json")
+                .content("{\"planId\":\"" + planId + "\",\"communityAcknowledged\":true}"))
+                .andExpect(status().isConflict());
+        verifyNoInteractions(installer);
+    }
+
     @Test
     void rejectsUnsafeDefinitionsEvenWhenPinned() {
         for (var candidate : List.of(
                 replace("\"amd64\", ", ""),
                 replace("\"architectures\"", "\"other\""),
                 replace("sha256:", "mutable:"),
+                replace("\"repository\":", "\"registry\":\"other.test\",\"repository\":"),
+                replace("\"repository\":", "\"registry\":null,\"repository\":"),
+                replace("\"settings\": []", "\"settings\": [\"PUID\"]"),
+                replace("\"settings\": []", "\"settings\": [\"PUID=0\",\"PGID\"]"),
+                replace("\"settings\": []", "\"settings\": [\"PUID\",\"PGID\",\"PATH\"]"),
+                replace("\"folders\": []", "\"folders\": [{\"name\":\"files\",\"target\":\"/downloads/../etc\"}]"),
                 replace("\"probe\":", "\"privileged\": true, \"probe\":"),
                 replace("\"probe\":", "\"verified\": true, \"probe\":"),
                 replace("\"probe\":", "\"network\": \"host\", \"probe\":"),
@@ -195,7 +232,7 @@ class CommunityCatalogTests {
 
     @Test
     void savedReleaseCanProveStorageAfterCatalogWithdrawal() throws Exception {
-        for (var definition : List.of(bytes, withFolder())) {
+        for (var definition : List.of(bytes, withFolder(), managed())) {
             var catalog = approved(definition);
             var app = catalog.findById(ID).orElseThrow();
             var folder = Files.createDirectories(layout.appRoot(ID));
@@ -213,6 +250,13 @@ class CommunityCatalogTests {
                     installed.installedAt(), ManagedStorageContractService.readComposeMounts(compose));
             assertThat(storage.require(installed, metadata, false).protectedPaths().keySet())
                     .containsExactlyElementsOf(app.runtime().backupPaths());
+            String yaml = Files.readString(compose);
+            if (!app.runtime().environment().isEmpty()) {
+                Files.writeString(compose, yaml.replace("PUID=1000", "PUID=0"));
+                assertThatThrownBy(() -> storage.require(installed, metadata, false)).isInstanceOf(InstallationException.class);
+            }
+            Files.writeString(compose, yaml.replace("    image:", "    env_file: ./unreviewed\n    image:"));
+            assertThatThrownBy(() -> storage.require(installed, metadata, false)).isInstanceOf(InstallationException.class);
             Files.writeString(compose, "services: {}");
             assertThatThrownBy(() -> storage.require(installed, metadata, false)).isInstanceOf(InstallationException.class);
         }

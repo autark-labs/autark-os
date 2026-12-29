@@ -35,6 +35,12 @@ public class DiscoverInstallPreviewService {
                 throw new IllegalArgumentException("Recipe installs require server-only access and independent backups.");
             }
             warnings.add(new DiscoverInstallModels.DiscoverInstallIssue("app", "warning", manifest.supportSummary()));
+            if (manifest.usesManagedIdentity()) {
+                String storage = manifest.runtime().volumes().isEmpty() ? ""
+                        : " The server account with user ID 1000 can access new app folders.";
+                warnings.add(new DiscoverInstallModels.DiscoverInstallIssue("app", "warning",
+                        "Autark-OS sets " + String.join(", ", manifest.runtime().environment()) + "." + storage));
+            }
             if (!manifest.runtime().generatedSecrets().isEmpty()) {
                 warnings.add(new DiscoverInstallModels.DiscoverInstallIssue("app", "warning",
                         "Autark-OS generates and keeps these app secrets on removal. Back them up with the app data. "

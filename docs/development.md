@@ -300,6 +300,23 @@ source, requested access and storage, independent backup requirement and
 upstream handoff. A changed definition, permissions or port requires a new
 review before queued execution.
 
+### Provider requirements
+
+Recipes default to Docker Hub. Only an explicit `image.registry` of
+`ghcr.io` selects the GitHub Container Registry. Both use digest pins.
+Older readers skip unsupported entries independently.
+
+The only nonempty `settings` lists are `["PUID","PGID"]` and
+`["PUID","PGID","TZ"]`. They request user and group 1000, optionally with
+`Etc/UTC`, matching bundled LinuxServer defaults. These are hints to the
+image. The image controls how its processes run. Core gives new managed
+folders to 1000 with mode 0700. Retained folders with a different owner
+block installation. No recursive ownership changes are performed by Core.
+As with any writable mount, an app can modify files inside its folders.
+The additional exact container destinations are `/music`, `/books`,
+`/comics`, `/tv`, `/downloads` and `/attachments`. Each app has its own
+storage. Host paths and arbitrary environment values remain unsupported.
+
 ### Generated recipe secrets
 
 For an app that needs a stable random value, declare environment variable names

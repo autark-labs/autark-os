@@ -41,6 +41,12 @@ public record ApplicationManifest(
         Evidence review,
         List<CatalogSmokeTest> smokeTests,
         RuntimeManifest runtime) {
+    public static final int RECIPE_USER_ID = 1000;
+
+    public boolean usesManagedIdentity() {
+        return externalRecipe() && runtime.environment().contains("PUID=" + RECIPE_USER_ID);
+    }
+
     public boolean externalRecipe() {
         return "Community".equals(source) || "Custom".equals(source);
     }

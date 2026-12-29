@@ -25,7 +25,11 @@ record CommunityDefinition(int schemaVersion, String id, String name, String des
         generatedSecrets = generatedSecrets == null ? List.of() : List.copyOf(generatedSecrets);
     }
 
-    record Image(String repository, String version, String digest, List<String> architectures) {}
+    record Image(String repository, String version, String digest, List<String> architectures, String registry) {
+        String location() {
+            return (registry == null ? "docker.io" : registry) + "/" + repository;
+        }
+    }
     record Web(int port, String protocol) {}
     record Folder(String name, String target) {}
 
@@ -51,7 +55,7 @@ record CommunityDefinition(int schemaVersion, String id, String name, String des
         require(bytes != null && bytes.length <= MAX_BYTES);
         try {
             var tree = JSON.readTree(bytes);
-            require(tree != null && !tree.path("generatedSecrets").isNull());
+            require(tree != null && !tree.path("generatedSecrets").isNull() && !tree.at("/image/registry").isNull());
             var app = JSON.treeToValue(tree, CommunityDefinition.class);
             require(app != null && app.schemaVersion == 1 && validId(app.id));
             app.validate();
@@ -66,7 +70,8 @@ record CommunityDefinition(int schemaVersion, String id, String name, String des
         require(text(name) && text(description) && (maintainer == null || text(maintainer)));
         require(source != null && source.length() <= 500 && source.matches(LINK)
                 && setup != null && setup.length() <= 500 && setup.matches(LINK));
-        require(image != null && image.repository != null && image.repository.length() <= 160
+        require(image != null && (image.registry == null || "ghcr.io".equals(image.registry))
+                && image.repository != null && image.repository.length() <= 160
                 && image.repository.matches(REPOSITORY + "/" + REPOSITORY)
                 && image.version != null && image.version.length() <= 128
                 && image.version.matches("[a-zA-Z0-9_][a-zA-Z0-9._-]*[0-9][a-zA-Z0-9._-]*")
@@ -78,7 +83,8 @@ record CommunityDefinition(int schemaVersion, String id, String name, String des
         // Core currently probes HTTP. Do not silently downgrade HTTPS or discard required inputs.
         require(web != null && "http".equals(web.protocol) && web.port > 0 && web.port <= 65535);
         require(probe == null || probe.length() <= 150 && probe.matches("/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]*"));
-        require(settings != null && settings.isEmpty() && secrets != null && secrets.isEmpty());
+        require(settings != null && (settings.isEmpty() || settings.equals(List.of("PUID", "PGID"))
+                || settings.equals(List.of("PUID", "PGID", "TZ"))) && secrets != null && secrets.isEmpty());
         require(generatedSecrets.size() <= 8 && new HashSet<>(generatedSecrets).size() == generatedSecrets.size());
         for (String name : generatedSecrets) {
             require(name.length() <= 64 && name.matches("[A-Z][A-Z0-9_]*_(SECRET|KEY|PEPPER|TOKEN|PASSWORD)"));
@@ -90,7 +96,8 @@ record CommunityDefinition(int schemaVersion, String id, String name, String des
                     && !Set.of("config", "logs", "compose", "metadata").contains(folder.name));
             String path = folder.target;
             require(path != null && path.length() <= 160
-                    && path.matches("/(?:data|config|app/data|var/lib/[a-zA-Z0-9_-]+)(?:/[a-zA-Z0-9_-]+)*")
+                    && (path.matches("/(?:data|config|app/data|var/lib/[a-zA-Z0-9_-]+)(?:/[a-zA-Z0-9_-]+)*")
+                            || Set.of("/music", "/books", "/comics", "/tv", "/downloads", "/attachments").contains(path))
                     && targets.stream().noneMatch(t -> t.startsWith(path + "/") || path.startsWith(t + "/"))
                     && targets.add(path));
         }
@@ -119,8 +126,12 @@ record CommunityDefinition(int schemaVersion, String id, String name, String des
         }
         var changes = new java.util.ArrayList<String>();
         if (!source.equals(before.source)) changes.add("Project link changed from " + before.source + " to " + source + ".");
-        if (!image.repository.equals(before.image.repository)) {
-            changes.add("Source changed from " + before.image.repository + " to " + image.repository + ". Check the project link.");
+        if (!image.location().equals(before.image.location())) {
+            changes.add("Source changed from " + before.image.location() + " to " + image.location() + ". Check the project link.");
+        }
+        if (!settings.equals(before.settings)) {
+            changes.add(settings.isEmpty() ? "No longer requests managed user or timezone settings."
+                    : "App settings changed to " + String.join(", ", environment()) + ". Check retained folder permissions.");
         }
         if (!image.digest.equals(before.image.digest)) changes.add("Container image changed. Review the pinned image.");
         if (!web.equals(before.web)) changes.add("HTTP port changed from " + before.web.port + " to " + web.port + ".");
@@ -136,6 +147,14 @@ record CommunityDefinition(int schemaVersion, String id, String name, String des
         return List.copyOf(changes);
     }
 
+    // Saved definitions also use these stable defaults when rebuilding the runtime.
+    private List<String> environment() {
+        if (settings.isEmpty()) return List.of();
+        String user = "PUID=" + ApplicationManifest.RECIPE_USER_ID;
+        String group = "PGID=" + ApplicationManifest.RECIPE_USER_ID;
+        return settings.contains("TZ") ? List.of(user, group, "TZ=Etc/UTC") : List.of(user, group);
+    }
+
     ApplicationManifest manifest() {
         String root = "/var/lib/autark-os/apps/" + id;
         String origin = id.startsWith("custom-") ? "Custom" : "Community";
@@ -143,10 +162,10 @@ record CommunityDefinition(int schemaVersion, String id, String name, String des
         // Spread previews across stable defaults so a queued batch does not all claim one port.
         // PortAllocator still checks availability and a changed port requires fresh consent.
         int preferredPort = 18080 + Math.floorMod(id.hashCode(), 14000);
-        var runtime = new RuntimeManifest("community-" + id, "autark-os-" + id, "docker.io/" + image.repository + "@" + image.digest,
+        var runtime = new RuntimeManifest("community-" + id, "autark-os-" + id, image.location() + "@" + image.digest,
                 "autark-os-" + id, root, List.of(preferredPort + ":" + web.port),
                 folders.stream().map(f -> root + "/" + f.name + ":" + f.target).toList(),
-                List.of(), List.of("autark-os.managed=true", "autark-os.app-id=" + id, "autark-os.version=" + image.version),
+                environment(), List.of("autark-os.managed=true", "autark-os.app-id=" + id, "autark-os.version=" + image.version),
                 folders.stream().map(Folder::name).toList(), "review_required", 0, false, List.of(), List.of(), generatedSecrets);
         var usage = new UsageManifest("web-app", "open-app", "Open app", "Check app setup", warning,
                 false, List.of("Follow the upstream setup guide at " + setup), List.of(), List.of());

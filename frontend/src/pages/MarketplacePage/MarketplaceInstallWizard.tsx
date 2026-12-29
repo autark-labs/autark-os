@@ -42,6 +42,12 @@ const sectionIcons: Record<string, LucideIcon> = { create: PackageOpen, connect:
 
 type InstallControlsProps = Omit<InstallWizardProps, 'open' | 'onOpenChange'>;
 
+function PlanWarnings({ preview }: { preview: DiscoverInstallPreview | null }) {
+  return preview?.warnings.map(warning => (
+    <p className="text-xs leading-5 text-app-status-warning-text" key={warning.message}>{warning.message}</p>
+  ));
+}
+
 export function InstallControls({ app, queuedJob, queueNext, installLocked, installStatusMessage, installing, installPreview, previewError,
   onRequestPlan, onInstall, onOpenSettings, setupAnswers, setupSchema, hasAppSettings }: InstallControlsProps) {
   const ready = Boolean(installPreview?.valid && installPreview.planId);
@@ -62,9 +68,7 @@ export function InstallControls({ app, queuedJob, queueNext, installLocked, inst
   return (
     <section aria-label="Installation settings" className="grid min-w-0 gap-2">
       {blocked && !installing && (!needsReview || installLocked || !ready) && <div role="status" className="text-sm text-muted-foreground">{reason}</div>}
-      {installPreview?.warnings.map(warning => (
-        <p className="text-xs leading-5 text-app-status-warning-text" key={warning.message}>{warning.message}</p>
-      ))}
+      <PlanWarnings preview={installPreview} />
       {!installing && <AppPermissions app={app} plan={installPreview?.valid ? installPreview.technicalDetails : undefined} />}
       {community && !installing && <>
         <CommunityHandoff app={app} policy={installPreview.policy} />
@@ -138,6 +142,7 @@ export function InstallWizard({ app, hasAppSettings, installLocked, installPrevi
 
         <div className="grid gap-2">
           {installLocked && <InstallBlockedCard message={installStatusMessage} />}
+          {isRecipeSource(installPreview?.policy?.source) && <PlanWarnings preview={installPreview} />}
           <AppPermissions app={app} plan={installPreview?.valid ? installPreview.technicalDetails : undefined} />
           <InstallCaution app={app} policy={installPreview?.policy} />
           {isRecipeSource(installPreview?.policy?.source) && <CommunityHandoff app={app} policy={installPreview.policy} />}

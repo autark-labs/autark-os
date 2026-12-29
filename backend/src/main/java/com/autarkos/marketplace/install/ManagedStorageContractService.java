@@ -229,9 +229,16 @@ public class ManagedStorageContractService {
             var services = composeServices(composeFile);
             if (release != null && (release.runtime().multiService() || release.externalRecipe())) {
                 verifiedServiceImages(release, services);
-                if (release.externalRecipe() && !release.runtime().generatedSecrets().isEmpty()) {
+                if (release.externalRecipe()) {
                     var service = (Map<?, ?>) services.get(release.runtime().containerName());
-                    GeneratedAppSecrets.verify(release, composeFile.getParent(), service.get("env_file"));
+                    var environment = service.containsKey("environment") ? service.get("environment") : List.of();
+                    if (!release.runtime().environment().equals(environment)
+                            || (release.runtime().generatedSecrets().isEmpty() && service.containsKey("env_file"))) {
+                        throw new InstallationException("The saved app settings do not match the approved recipe.");
+                    }
+                    if (!release.runtime().generatedSecrets().isEmpty()) {
+                        GeneratedAppSecrets.verify(release, composeFile.getParent(), service.get("env_file"));
+                    }
                 }
             }
             return readMounts(services);

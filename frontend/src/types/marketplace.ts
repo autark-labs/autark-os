@@ -116,6 +116,7 @@ export type MarketplaceApp = {
     ports?: string[];
     runtimeRoot?: string;
     volumes?: string[];
+    environment?: string[];
     services?: Array<{
       name: string;
       containerName: string;
