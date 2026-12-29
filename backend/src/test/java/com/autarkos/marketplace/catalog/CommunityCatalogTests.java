@@ -276,6 +276,20 @@ class CommunityCatalogTests {
     }
 
     @Test
+    void managedIdentityCannotClaimALinkedFolder() throws Exception {
+        var app = approved(managed()).findById(ID).orElseThrow();
+        var appRoot = Files.createDirectories(layout.appRoot(ID));
+        Files.setPosixFilePermissions(appRoot, java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"));
+        var target = Files.createDirectory(root.resolve("unrelated"));
+        var owner = Files.getOwner(target);
+        Files.createSymbolicLink(appRoot.resolve("data"), target);
+        assertThatThrownBy(() -> new RuntimeDirectoryManager(layout).prepare(app))
+                .isInstanceOf(InstallationException.class).hasMessageContaining("retained folder");
+        assertThat(Files.getOwner(target)).isEqualTo(owner);
+        assertThat(target).isEmptyDirectory();
+    }
+
+    @Test
     void recipeBatchHasStableDistinctPreferredPorts() {
         var ports = new java.util.HashSet<String>();
         for (var name : List.of(ID, "adminer", "drawio", "openspeedtest", "custom-toolbox")) {

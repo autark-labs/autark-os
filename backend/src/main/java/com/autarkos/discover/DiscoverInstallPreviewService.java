@@ -37,7 +37,7 @@ public class DiscoverInstallPreviewService {
             warnings.add(new DiscoverInstallModels.DiscoverInstallIssue("app", "warning", manifest.supportSummary()));
             if (manifest.usesManagedIdentity()) {
                 String storage = manifest.runtime().volumes().isEmpty() ? ""
-                        : " The server account with user ID 1000 can access new app folders.";
+                        : " New app folders use user ID 1000 and group ID 1000. Access from the server also depends on parent folder permissions.";
                 warnings.add(new DiscoverInstallModels.DiscoverInstallIssue("app", "warning",
                         "Autark-OS sets " + String.join(", ", manifest.runtime().environment()) + "." + storage));
             }
