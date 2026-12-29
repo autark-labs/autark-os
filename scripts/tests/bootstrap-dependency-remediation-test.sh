@@ -8,6 +8,15 @@ trap 'rm -rf "${tmp_dir}"' EXIT
 fake_bin="${tmp_dir}/bin"
 mkdir -p "${fake_bin}"
 
+# The existing-engine scenarios expect Ubuntu's docker-compose-v2 package.
+export AUTARK_OS_OS_RELEASE_FIXTURE="${tmp_dir}/os-release-2604"
+cat >"${AUTARK_OS_OS_RELEASE_FIXTURE}" <<'EOF'
+ID=ubuntu
+ID_LIKE=debian
+PRETTY_NAME="Ubuntu 26.04 LTS"
+VERSION_ID="26.04"
+EOF
+
 cat >"${fake_bin}/java" <<'SH'
 #!/usr/bin/env bash
 printf 'openjdk version "17.0.10" 2024-01-16\n' >&2
@@ -92,15 +101,7 @@ SH
   chmod +x "${missing_java_bin}/${command_name}"
 done
 
-os_release_fixture="${tmp_dir}/os-release-2604"
-cat >"${os_release_fixture}" <<'EOF'
-ID=ubuntu
-ID_LIKE=debian
-PRETTY_NAME="Ubuntu 26.04 LTS"
-VERSION_ID="26.04"
-EOF
-
-missing_java_output="$(AUTARK_OS_OS_RELEASE_FIXTURE="${os_release_fixture}" AUTARK_OS_JAVA_BIN="${tmp_dir}/does-not-exist/java" PATH="${missing_java_bin}:/usr/bin:/bin" "${repo_root}/scripts/bootstrap-autark-os.sh" \
+missing_java_output="$(AUTARK_OS_JAVA_BIN="${tmp_dir}/does-not-exist/java" PATH="${missing_java_bin}:/usr/bin:/bin" "${repo_root}/scripts/bootstrap-autark-os.sh" \
   --release-jar "${fake_jar}" \
   --auto-install-deps \
   --dry-run \
@@ -114,3 +115,35 @@ grep -q 'Package manager: apt (supported)' <<<"${missing_java_output}"
 grep -q 'Dry run: service setup assumes Java 21 will be available after dependency installation.' <<<"${missing_java_output}"
 grep -q 'Autark-OS installation preview completed.' <<<"${missing_java_output}"
 grep -q 'LAN URL:' <<<"${missing_java_output}"
+
+# A dry run skips the error reporter. Exercise the live preflight logger with
+# isolated state and no package manager or service changes.
+docker_preflight() (
+  export AUTARK_OS_HOST_MATRIX_FILE="${repo_root}/scripts/supported-host-matrix.env"
+  source <(sed '$d' "${repo_root}/scripts/bootstrap-autark-os.sh")
+  STATE_DIR_OVERRIDE="${tmp_dir}/$1"
+  local installed="$2"
+  apt_package_installed() { [[ "$1" == "${installed}" ]]; }
+  configure_official_docker_repository() { echo 'Configuring Docker repository'; }
+  run_root() { echo "Would run $*"; }
+  initialize_install_session
+  begin_install_stage preflight
+  install_official_docker_engine
+)
+
+docker_preflight clean "" >"${tmp_dir}/clean.log" 2>&1
+grep -q 'Would run systemctl enable --now docker' "${tmp_dir}/clean.log"
+if grep -q 'Failed stage:' "${tmp_dir}/clean/installer.log"; then
+  cat "${tmp_dir}/clean.log" >&2
+  exit 1
+fi
+grep -q '"status":"running"' "${tmp_dir}/clean/installer-state.json"
+
+if docker_preflight conflict docker.io >"${tmp_dir}/conflict.log" 2>&1; then
+  echo 'An existing Docker package must block installation.' >&2
+  exit 1
+fi
+grep -Fq 'conflicting system packages are installed: docker.io.' "${tmp_dir}/conflict.log"
+[[ "$(grep -c 'Failed stage: preflight' "${tmp_dir}/conflict.log")" -eq 1 ]]
+grep -q '"status":"failed"' "${tmp_dir}/conflict/installer-state.json"
+if grep -q 'Configuring Docker repository' "${tmp_dir}/conflict.log"; then exit 1; fi

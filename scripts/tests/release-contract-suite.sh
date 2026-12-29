@@ -14,6 +14,7 @@ contracts=(
   scripts/tests/release-runtime-smoke-test.sh
   scripts/tests/release-artifacts-dry-run-test.sh
   scripts/tests/supported-host-matrix-contract-test.sh
+  scripts/tests/bootstrap-dependency-remediation-test.sh
   scripts/tests/autark-os-update-delivery-test.sh
   scripts/tests/autark-os-unified-update-flow-test.sh
   scripts/tests/autark-os-safe-uninstall-flow-test.sh

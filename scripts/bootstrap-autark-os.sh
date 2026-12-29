@@ -1404,13 +1404,6 @@ docker_repository_codename() {
   esac
 }
 
-installed_docker_conflicts() {
-  local package
-  for package in docker.io docker-compose docker-compose-v2 docker-doc podman-docker containerd runc; do
-    apt_package_installed "${package}" && printf '%s\n' "${package}"
-  done
-}
-
 configure_official_docker_repository() {
   local family codename architecture key_url repository_url source_file key_file temp_key temp_source
   family="$(docker_repository_family)" || die "Could not map this host to Docker's Debian or Ubuntu package repository."
@@ -1452,8 +1445,13 @@ SOURCE
 }
 
 install_official_docker_engine() {
+  local package
   local conflicts=()
-  mapfile -t conflicts < <(installed_docker_conflicts)
+  for package in docker.io docker-compose docker-compose-v2 docker-doc podman-docker containerd runc; do
+    if apt_package_installed "${package}"; then
+      conflicts+=("${package}")
+    fi
+  done
   if [[ "${#conflicts[@]}" -gt 0 ]]; then
     die "Docker is incomplete, but conflicting system packages are installed: ${conflicts[*]}. Autark-OS will not remove or replace an existing container runtime automatically. Remove the conflicts intentionally or restore a working 'docker compose' installation, then retry."
   fi
