@@ -123,6 +123,54 @@ needs its broader coverage. Finish every change with:
 git diff --check
 ```
 
+## Smoke-test a real Debian VM
+
+Run `tools/smoke-vm` locally on a Linux AMD64 KVM host. It creates a new
+guest from a read-only backing image. Use only trusted images, checkouts and
+installers. The guest has outbound network access. Never give untrusted pull
+requests a way to start this command on the lab host.
+
+1. Prepare a Debian 12 genericcloud AMD64 qcow2 image and its trusted
+   `SHA512SUMS` in the same directory. The default image is
+   `~/.local/share/autark-lab/debian-12-genericcloud-amd64.qcow2`.
+   Pass `--base /absolute/path/to/image.qcow2` to use a separate lab directory.
+2. Use a regular account with KVM access, user systemd, Python 3.11+, QEMU,
+   qemu-img, cloud-localds, OpenSSH, Node 22+ and Yarn 1. Install the frontend
+   dependencies and Chromium once. The live scenario uses the browser library
+   directly without starting Vite or the simulated browser suite.
+3. Download and extract the **autark-os-release-amd64** artifact from a
+   trusted rehearsal. Alternatively use a local native build or the combined
+   release directory. Supply the directory containing the AMD64 `.run` and
+   its `autark-os-artifacts.json` or `release-manifest.json`. Verify provenance
+   separately. The tool checks the installer digest against this manifest and
+   checks the running build SHA against the expected commit.
+
+```bash
+(cd frontend && yarn install --frozen-lockfile && yarn playwright install chromium)
+tools/smoke-vm /path/to/extracted-release
+```
+
+The command runs one guest per user with two virtual CPUs and 4 GiB of
+memory. It checks for 16 GiB of available RAM and 48 GiB of free disk before
+creating a sparse 40 GiB overlay. The test and guest share a systemd scope
+limited to two CPUs, 6 GiB and 20 minutes. SSH and both dashboards use
+temporary loopback ports. No host Docker, Tailscale, or root access is needed.
+
+The test installs Core, opts into the live signed Community catalog, claims
+the appliance, finishes setup with backups deferred and approves Homebox
+through Discover. It registers an account and saves a unique inventory item.
+After restart, removal with data retained, reinstall and a cold guest boot,
+it checks the database identity and private secret file. Fresh logins and the
+original API key must retrieve the same item. The test revokes that key and
+checks rejection. This covers retained data. Restore from backup, remote
+access and other host architectures require separate evidence.
+
+The command exits nonzero on failure. After preflight, a timestamped JSON
+report in `smoke-reports/` beside the base image records the build, current
+phase, job times and outcome. Normal exit and handled failures remove the
+temporary guest, credentials and overlay. Check the lab directory for leftover
+`smoke-*` directories after a forced termination.
+
 ## Rehearse a Community release
 
 Record the exact bundle hashes, guest OS, architecture and any test overrides.

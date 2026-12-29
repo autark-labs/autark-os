@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# The fixed scope name also prevents overlapping smoke runs by this user.
+set -euo pipefail
+umask 077
+exec systemd-run --user --quiet --scope --unit=autark-vm-smoke \
+  -p CPUQuota=200% -p MemoryMax=6G -p RuntimeMaxSec=20min \
+  -- nice -n 10 python3 "$(dirname "$0")/vm-smoke/run.py" "$@"
