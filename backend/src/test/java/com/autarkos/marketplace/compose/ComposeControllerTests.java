@@ -66,4 +66,28 @@ class ComposeControllerTests {
         assertThatThrownBy(() -> controller.action("foreign", "remove")).isInstanceOf(ComposePlan.Invalid.class);
         verifyNoInteractions(jobs, projects);
     }
+
+    @Test
+    void redeployIsBoundToItsProjectAndReviewAndCanReuseTheOccupiedPort() throws Exception {
+        var plan = preview("{\"template\":\"it-tools\"}").plan();
+        var saved = new ComposeProjects.Registration("project-a", "instance", plan, "hash", "it-tools", "revision");
+        var view = new ComposeProjects.View(saved.id(), plan.name(), "Running", plan.address(), plan.port(),
+                List.of(), saved.template(), plan.images(), plan.volumes());
+        when(state.snapshot()).thenReturn(new ApplicationState(List.of(), Instant.now(), "idle", null, null,
+                false, "", null, List.of(view)));
+        when(projects.current(saved.id(), "revision")).thenReturn(saved);
+        when(ports.isAvailable(anyInt(), eq("tcp"))).thenReturn(false);
+        var request = new MockHttpServletRequest();
+        request.setContent("""
+                {"revision":"revision","name":"Toolbox"}
+                """.getBytes());
+        var review = controller.previewEdit(saved.id(), request);
+        assertThat(review.plan().port()).isEqualTo(plan.port());
+        var approval = new ComposeController.Approval(review.id(), true);
+        assertThatThrownBy(() -> controller.install(approval)).isInstanceOf(ComposePlan.Invalid.class);
+        assertThatThrownBy(() -> controller.redeploy("project-b", approval)).isInstanceOf(ComposePlan.Invalid.class);
+        controller.redeploy(saved.id(), approval);
+        verify(jobs).startReviewedOnce(eq(review.id()), eq("save_app_settings"), eq(saved.id()), anyList(), any());
+        assertThatThrownBy(() -> controller.redeploy(saved.id(), approval)).isInstanceOf(ComposePlan.Invalid.class);
+    }
 }

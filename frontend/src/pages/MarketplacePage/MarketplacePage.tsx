@@ -36,12 +36,14 @@ export default function MarketplacePage() {
   const installed = new Map(projects.map(project => [project.template, project]));
   const found = new Set(inventory.applications.map(app => app.id));
 
+  const loading = catalog.isLoading || inventory.freshness.phase === 'checking';
+  const grid = 'grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4';
   return <PageShell>
     <PageHeader title="Discover" icon={Sparkles} description="Choose an app or bring your own. Review every installation before it runs.">
       <Control onClick={() => setParams({ source: 'image' })}><Boxes />Use an image</Control>
       <Control onClick={() => setParams({ source: 'compose' })}><FileCode2 />Paste Compose</Control>
     </PageHeader>
-    <ExtensionSlot extensionId="autark-pro" surface="discover.insights" />
+    <ExtensionSlot extensionId="autark-pro" surface="discover.insights" className="data-[extension-state=loading]:hidden" />
     <ExtensionActionTarget actionId="review-app" routeId="discover">
       <div className="grid gap-4">
         <div className="flex flex-wrap items-center gap-3">
@@ -49,22 +51,32 @@ export default function MarketplacePage() {
             <Search className="absolute left-3 top-3 size-4 text-muted-foreground" />
             <Input className="h-10 bg-background/50 pl-10" type="search" placeholder="Search apps" aria-label="Search apps" value={search} onChange={event => setSearch(event.target.value)} />
           </label>
-          <select className="h-10 rounded-lg border border-input bg-popover px-3 text-sm" aria-label="Category" value={category} onChange={event => setCategory(event.target.value)}>
+          <select className="h-10 w-40 rounded-lg border border-input bg-popover px-3 text-sm" aria-label="Category" value={category} onChange={event => setCategory(event.target.value)}>
             <option value="">All categories</option>
             {categories.map(value => <option key={value}>{value}</option>)}
           </select>
-          {catalog.data && <span className="text-sm text-muted-foreground" role="status">{matches.length} {matches.length === 1 ? 'app' : 'apps'}</span>}
+          <span className="w-16 text-right text-sm tabular-nums text-muted-foreground" role="status">
+            {catalog.data && (matches.length + (matches.length === 1 ? ' app' : ' apps'))}
+          </span>
         </div>
-        {catalog.isLoading && <PageLoadingState model={{ title: 'Loading apps', description: 'Reading the catalog.' }} />}
+        {loading && <PageLoadingState className={grid} model={{ title: 'Loading apps', description: 'Reading the catalog.' }}>
+          {Array.from({ length: 12 }, (_, index) => <ProjectPanel key={index} className="grid min-h-56 gap-3" aria-hidden>
+            <div className="flex items-center gap-3">
+              <div className="size-12 rounded-xl bg-muted" /><div className="h-4 w-1/3 rounded bg-muted" />
+            </div>
+            <div className="h-3 rounded bg-muted" /><div className="h-3 w-3/4 rounded bg-muted" />
+            <div className="ml-auto h-8 w-24 rounded-lg bg-muted" />
+          </ProjectPanel>)}
+        </PageLoadingState>}
         {catalog.error && <PageLoadError model={{ title: 'Catalog unavailable', message: apiErrorMessage(catalog.error), actionLabel: 'Retry' }} onRetry={() => void catalog.refetch()} />}
         {catalog.data && !matches.length && <p>No matching apps. Try another search or use an image.</p>}
-        <ApplicationStateContent>
-          {!inventory.freshness.isCurrent && <p role="status">Refresh app information before reviewing or starting an install. <Control onClick={() => void inventory.refresh().catch(() => undefined)}>Refresh</Control></p>}
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+        {!loading && <ApplicationStateContent>
+          {inventory.freshness.phase === 'stale' && <p role="status">Refresh app information before reviewing or starting an install. <Control onClick={() => void inventory.refresh().catch(() => undefined)}>Refresh</Control></p>}
+          <div className={grid}>
             {matches.map(item => {
               const app = installed.get(item.id);
               const conflict = found.has(item.id);
-              return <ProjectPanel as="article" key={item.id} className="relative flex min-w-0 flex-col gap-3 transition-colors hover:border-primary/50">
+              return <ProjectPanel as="article" key={item.id} className="relative flex min-h-56 min-w-0 flex-col gap-3 transition-colors hover:border-primary/50">
                 <div className="flex min-w-0 items-center gap-3">
                   <ProjectIcon template={item} />
                   <div className="min-w-0">
@@ -85,7 +97,7 @@ export default function MarketplacePage() {
           {chosen && catalog.data && !template && <p role="alert">That listing is unavailable.</p>}
           {template && (opened === template.id || (!installed.has(template.id) && !found.has(template.id))) &&
             <ComposeDialog key={template.id} template={template} close={() => { setOpened(undefined); setParams({}, { replace: true }); }} />}
-        </ApplicationStateContent>
+        </ApplicationStateContent>}
         {(source === 'image' || source === 'compose') &&
           <ComposeDialog key={source} source={source} close={() => setParams({}, { replace: true })} />}
       </div>

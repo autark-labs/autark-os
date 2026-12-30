@@ -82,17 +82,21 @@ class ProjectTemplates {
                 continue;
             }
             String value = answers.getOrDefault(field.key(), field.initial() == null ? "" : field.initial());
-            require(value != null && !(field.required() && value.isBlank()) && switch (field.type()) {
-                case "select" -> field.options().contains(value);
-                case "number" -> value.matches("[0-9]{1,9}");
-                case "text" -> true;
-                default -> false;
-            }, "Check “" + field.label() + "”.");
+            validate(field, value);
             fields.put(field.key(), value);
         }
         require(fields.keySet().containsAll(answers.keySet()), "Unknown or protected setting.");
         var plan = ComposePlan.build(template.name(), template.yaml(), fields, secrets, address, ports);
         require(Objects.equals(template.web(), plan.web()), "The project's web service does not match its published port.");
         return plan;
+    }
+
+    static void validate(Field field, String value) {
+        require(value != null && !(field.required() && value.isBlank()) && switch (field.type()) {
+            case "select" -> field.options().contains(value);
+            case "number" -> value.matches("[0-9]{1,9}");
+            case "text" -> true;
+            default -> false;
+        }, "Check “" + field.label() + "”.");
     }
 }

@@ -15,10 +15,12 @@ import com.autarkos.marketplace.install.DockerOwnershipService;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
 import com.autarkos.system.SystemCommandRunner;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PostConstruct;
 import org.springframework.stereotype.Service;
 
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 import static java.nio.file.StandardOpenOption.CREATE_NEW;
+import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 import static com.autarkos.marketplace.compose.ComposePlan.require;
 
 @Service
@@ -31,7 +33,11 @@ public class ComposeProjects {
     private final DockerComposeExecutor docker;
     private final SystemCommandRunner commands;
 
-    record Registration(String id, String instance, ComposePlan plan, String checksum, String template) {}
+    record Registration(String id, String instance, ComposePlan plan, String checksum, String template, String revision) {
+        public String revision() {
+            return revision == null ? checksum : revision;
+        }
+    }
     public record View(String id, String name, String status, String address, int port, List<String> services, String template, List<String> images, Set<String> volumes) {}
 
     public ComposeProjects(RuntimeLayout layout, DockerOwnershipService owner, DockerInventoryService inventory,
@@ -58,14 +64,18 @@ public class ComposeProjects {
         var file = Files.createFile(dir.resolve(".env"), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
         Files.writeString(file, env);
         Files.writeString(dir.resolve("compose.yaml"), yaml, CREATE_NEW);
-        var saved = new Registration(id, owner.currentIdentity().instanceId(), plan, checksum(dir), template);
+        var saved = new Registration(id, owner.currentIdentity().instanceId(), plan, checksum(dir), template, UUID.randomUUID().toString());
         Files.write(dir.resolve("project.json"), JSON.writeValueAsBytes(saved), CREATE_NEW);
     }
 
     private String checksum(Path dir) throws IOException {
+        return checksum(dir, "compose.yaml");
+    }
+
+    private String checksum(Path dir, String source) throws IOException {
         try {
             var hash = java.security.MessageDigest.getInstance("SHA-256");
-            for (String name : List.of("compose.yaml", ".env")) {
+            for (String name : List.of(source, ".env")) {
                 Path file = dir.resolve(name);
                 require(Files.isRegularFile(file, NOFOLLOW_LINKS), "Project files are missing.");
                 hash.update(Files.readAllBytes(file));
@@ -125,10 +135,94 @@ public class ComposeProjects {
         return result;
     }
 
-    boolean apply(String id, String action) throws IOException {
+    // A process exit between the two atomic renames leaves the last committed
+    // document beside the replacement. Only recover a file matching the registration.
+    @PostConstruct
+    void recoverInterruptedEdits() {
+        if (!Files.isDirectory(root, NOFOLLOW_LINKS)) return;
+        try (var dirs = Files.list(root)) {
+            for (Path dir : dirs.toList()) {
+                Path previous = dir.resolve("previous.yaml");
+                if (!Files.isRegularFile(previous, NOFOLLOW_LINKS)) continue;
+                try {
+                    var saved = read(dir.getFileName().toString());
+                    if (saved.checksum().equals(checksum(dir))) Files.delete(previous);
+                    else if (saved.checksum().equals(checksum(dir, "previous.yaml"))) {
+                        Files.move(previous, dir.resolve("compose.yaml"), ATOMIC_MOVE);
+                    }
+                } catch (IOException | IllegalArgumentException invalid) {
+                    // Leave unverifiable files untouched. current() will block further changes.
+                }
+            }
+        } catch (IOException unavailable) {
+            // Inventory reports unavailable storage separately.
+        }
+    }
+
+    Registration current(String id, String revision) throws IOException {
         var saved = read(id);
+        require(saved.checksum().equals(checksum(root.resolve(id))), "Project files changed. Restore the original files before retrying.");
+        require(revision == null || saved.revision().equals(revision), "Settings changed. Reopen the app and review your changes again.");
+        return saved;
+    }
+
+    private boolean prepare(Path compose, String project) {
+        return commands.run("docker", "compose", "-p", project, "-f", compose.toString(), "config", "--quiet").successful()
+                && docker.pull(compose, project).successful();
+    }
+
+    boolean redeploy(String id, String revision, ComposePlan plan) throws IOException {
+        var saved = current(id, revision);
+        ProjectEdit.changes(saved.plan(), plan);
+        String project = owner.composeProject(id);
+        containers(id, inventory.requireFresh());
         Path dir = root.resolve(id);
-        require(saved.checksum().equals(checksum(dir)), "Project files changed. Restore the original files before retrying.");
+        Path compose = dir.resolve("compose.yaml");
+        Path staged = Files.createTempFile(dir, "proposed-", ".yaml");
+        Path backup = dir.resolve("previous.yaml");
+        Path registration = Files.createTempFile(dir, "proposed-", ".json");
+        try {
+            Files.writeString(staged, plan.runtimeYaml(owner.labels(id, id, project)));
+            if (!prepare(staged, project)) return false;
+            current(id, revision);
+            var original = containers(id, inventory.requireFresh());
+            // Keep the canonical file path and Compose project name. Never tear down the volumes.
+            Files.createLink(backup, compose);
+            boolean committed = false;
+            try {
+                Files.move(staged, compose, ATOMIC_MOVE);
+                var next = new Registration(id, saved.instance(), plan, checksum(dir), saved.template(), UUID.randomUUID().toString());
+                Files.write(registration, JSON.writeValueAsBytes(next));
+                if (docker.up(compose, project).successful()) {
+                    Files.move(registration, dir.resolve("project.json"), ATOMIC_MOVE);
+                    committed = true;
+                    return true;
+                }
+            } finally {
+                if (!committed) {
+                    Files.move(backup, compose, ATOMIC_MOVE);
+                    restoreServices(id, original, compose, project);
+                }
+                Files.deleteIfExists(backup);
+            }
+            throw new ComposePlan.Invalid("Redeploy failed. The previous configuration was restored. Check My Apps.");
+        } finally {
+            Files.deleteIfExists(staged);
+            Files.deleteIfExists(registration);
+        }
+    }
+
+    private void restoreServices(String id, List<DockerInventorySnapshot.Container> original, Path compose, String project) {
+        containers(id, inventory.requireFresh());
+        boolean stopped = original.stream().allMatch(container -> "exited".equals(container.runtimeStatus().state()));
+        boolean restored = docker.up(compose, project).successful();
+        if (stopped) restored &= docker.stop(compose, project).successful();
+        require(restored, "Previous settings restored, but services need attention. Check My Apps.");
+    }
+
+    boolean apply(String id, String action) throws IOException {
+        current(id, null);
+        Path dir = root.resolve(id);
         String project = owner.composeProject(id);
         Path compose = dir.resolve("compose.yaml");
         var running = containers(id, inventory.requireFresh());
@@ -137,8 +231,7 @@ public class ComposeProjects {
             case "stop" -> docker.stop(compose, project).successful();
             case "restart" -> docker.restart(compose, project).successful();
             case "remove" -> docker.down(compose, project).successful();
-            case "install", "start" -> commands.run("docker", "compose", "-p", project, "-f", compose.toString(), "config", "--quiet").successful()
-                    && docker.pull(compose, project).successful() && docker.up(compose, project).successful();
+            case "install", "start" -> prepare(compose, project) && docker.up(compose, project).successful();
             default -> throw new ComposePlan.Invalid("Unsupported action.");
         };
     }

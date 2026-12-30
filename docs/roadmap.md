@@ -4,7 +4,13 @@ CE helps an owner run a homelab. A contributor describes a project once. An owne
 
 This is the CE development plan. [The beta manual](first-run.md) describes the released product. Its catalog formats, counts and limits are release facts only. Discover reads [packaged templates](../backend/src/main/resources/projects) and accepts images and pasted YAML through one review. My Apps and Home use the projects in the shared application snapshot. The Community templates are a bundled snapshot. Publishing updates independently remains future work.
 
-The development build supports up to eight services, one optional HTTP endpoint, named volumes and generated credentials. Editing happens before installation. Removing containers retains project files, named volumes and secrets. Apps need independent backups. Server-only access is the default. Only enable LAN access on a trusted network after reviewing upstream authentication needs.
+The development build supports up to eight services, one optional HTTP endpoint, named volumes and generated credentials. Removing containers retains project files, named volumes and secrets. Apps need independent backups. Server-only access is the default. Only enable LAN access on a trusted network after reviewing upstream authentication needs.
+
+## Editing installed apps
+
+Open **My Apps → Manage**. Choose **Edit settings** to change the name, server port or available form fields. Choose **Edit Compose** for direct changes to the installed configuration. Both paths start from the saved project, including any earlier manual edits. Review network access and storage, expand **Technical details** to inspect the proposed Compose file, then choose **Redeploy**.
+
+Redeploy starts the app, even if it was stopped. It keeps the same project, named volumes and generated secrets. Service names, volume bindings and generated key references must stay in place. Back up first. Container-only files can disappear, and switching images may change data formats. If Compose cannot apply the change, Autark restores the previous configuration and attempts to restart the previous services. This cannot undo a database migration.
 
 ## Product boundary
 

@@ -1,4 +1,4 @@
-import type { ProjectAction, ProjectDraft, ProjectReview, ProjectTemplate } from '@/types/compose';
+import type { ProjectAction, ProjectDraft, ProjectReview, ProjectSettings, ProjectTemplate } from '@/types/compose';
 import { httpClient } from './httpClient';
 import type { AutarkOsJob } from '@/types/jobs';
 
@@ -9,13 +9,19 @@ export const DiscoverAPIClient = {
     return (await httpClient.get<ProjectTemplate[]>(projects)).data;
   },
 
-  async reviewProject(draft: ProjectDraft) {
-    return (await httpClient.post<ProjectReview>(projects + '/preview', draft)).data;
+  async projectSettings(id: string) {
+    return (await httpClient.get<ProjectSettings>(projects + '/' + id + '/settings')).data;
+  },
+
+  async reviewProject({ projectId, ...draft }: ProjectDraft) {
+    const base = projectId ? projects + '/' + projectId : projects;
+    return (await httpClient.post<ProjectReview>(base + '/preview', draft)).data;
   },
 
   async runProject(action: ProjectAction) {
     if ('reviewId' in action) {
-      return (await httpClient.post<AutarkOsJob>(projects + '/install', { ...action, approved: true })).data;
+      const path = action.projectId ? '/' + action.projectId + '/redeploy' : '/install';
+      return (await httpClient.post<AutarkOsJob>(projects + path, { reviewId: action.reviewId, approved: true })).data;
     }
     return (await httpClient.post<AutarkOsJob>([projects, action.id, action.action].join('/'), {})).data;
   },

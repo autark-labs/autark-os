@@ -20,7 +20,19 @@ export type ProjectTemplate = {
   icon?: string;
 };
 
+export type ProjectSettings = {
+  revision: string;
+  name: string;
+  fields: ProjectField[];
+  port: number;
+  lan: boolean;
+  yaml: string;
+};
+
 export type ProjectDraft = {
+  projectId?: string;
+  revision?: string;
+  hostPort?: number;
   template?: string;
   values?: Record<string, string>;
   name?: string;
@@ -34,6 +46,7 @@ export type ProjectDraft = {
 
 export type ProjectReview = {
   editableYaml: string;
+  changes: string[];
   id: string;
   plan: {
     name: string;
@@ -58,7 +71,7 @@ export type ProjectView = {
   port: number;
 };
 
-export type ProjectAction = { reviewId: string } | { id: string; action: 'start' | 'stop' | 'restart' | 'remove' };
+export type ProjectAction = { reviewId: string; projectId?: string } | { id: string; action: 'start' | 'stop' | 'restart' | 'remove' };
 
 export function projectUrl(project: Pick<ProjectView, 'address' | 'port'>) {
   if (!project.port || !project.address || project.address === '127.0.0.1') return null;

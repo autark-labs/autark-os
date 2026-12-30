@@ -1,3 +1,4 @@
+import { FileCode2, Settings } from 'lucide-react';
 import { useState } from 'react';
 import { apiErrorMessage } from '@/api/httpClient';
 import { JobProgress } from '@/components/autark-os/JobProgress';
@@ -17,7 +18,7 @@ export function ProjectEndpoint({ project }: { project: Pick<ProjectView, 'addre
   </div>;
 }
 
-export function ProjectControls({ project }: { project: ProjectView }) {
+export function ProjectControls({ project, onEdit }: { project: ProjectView; onEdit: (compose: boolean) => void }) {
   const [confirm, setConfirm] = useState(false);
   const mutation = useProjectAction();
   const jobs = useAutarkOsJobsQuery();
@@ -52,6 +53,10 @@ export function ProjectControls({ project }: { project: ProjectView }) {
         <Control onClick={() => setConfirm(false)}>Cancel</Control>
         <ProjectWarningButton onClick={() => run({ id, action: 'remove' })}>Confirm removal</ProjectWarningButton>
       </> : <>
+        <div className="mb-1 flex w-full flex-wrap gap-2 border-b border-border pb-3">
+          <Control onClick={() => onEdit(false)}><Settings />Edit settings</Control>
+          <Control onClick={() => onEdit(true)}><FileCode2 />Edit Compose</Control>
+        </div>
         {stopped ? <Control onClick={() => run({ id, action: 'start' })}>Start</Control> : <>
           <Control onClick={() => run({ id, action: 'stop' })}>Stop</Control>
           <Control onClick={() => run({ id, action: 'restart' })}>Restart</Control>

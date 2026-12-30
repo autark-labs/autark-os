@@ -40,6 +40,10 @@ class ComposePlanTests {
                     values.put(field.key(), field.options() == null ? "localhost:18081" : field.options().getFirst()));
             var plan = render(template.id(), values);
             assertThat(plan.images()).as(template.id()).isNotEmpty();
+            var installed = new ComposeProjects.Registration("id", "instance", plan, "checksum", template.id(), null);
+            var settings = ProjectEdit.settings(installed, templates);
+            var edit = new ProjectEdit(settings.revision(), settings.name(), Map.of(), null, null, false);
+            assertThat(edit.resolve(installed, templates, "127.0.0.1", i -> i)).as(template.id()).isEqualTo(plan);
             if ("Community".equals(template.source())) {
                 assertThat(plan.images()).allMatch(image -> image.contains("@sha256:"));
             }

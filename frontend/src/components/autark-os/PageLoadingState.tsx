@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Surface } from '@/components/primitives/Surface';
 import { cn } from '@/lib/utils';
@@ -10,11 +11,13 @@ export type PageLoadingStateModel = {
 type PageLoadingStateProps = {
   className?: string;
   fullScreen?: boolean;
+  children?: ReactNode;
   model: PageLoadingStateModel;
 };
 
 /** A calm, keyboard-neutral loading surface for page-level data requests. */
-export function PageLoadingState({ className, fullScreen = false, model }: PageLoadingStateProps) {
+export function PageLoadingState({ className, fullScreen = false, model, children }: PageLoadingStateProps) {
+  if (children) return <div className={className} role="status" aria-label={model.title}>{children}</div>;
   const content = (
     <Surface
       aria-live="polite"

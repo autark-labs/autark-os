@@ -163,7 +163,7 @@ record ComposePlan(String name, String yaml, List<String> images, Set<String> vo
         return path.matches("(/[A-Za-z0-9_.-]+)+") && Arrays.stream(path.split("/")).noneMatch(p -> p.equals(".") || p.equals(".."));
     }
 
-    private static Map<String, Object> environment(Object input) {
+    static Map<String, Object> environment(Object input) {
         if (!(input instanceof List<?> lines)) return mapping(input);
         var env = new LinkedHashMap<String, Object>();
         for (Object line : lines) {
@@ -174,13 +174,13 @@ record ComposePlan(String name, String yaml, List<String> images, Set<String> vo
     }
 
     @SuppressWarnings("unchecked")
-    private static Map<String, Object> mapping(Object value) {
+    static Map<String, Object> mapping(Object value) {
         require(value instanceof Map<?, ?> map && map.keySet().stream().allMatch(String.class::isInstance),
                 "Expected a YAML mapping with text keys. Quote names such as 'on' or 'no'.");
         return (Map<String, Object>) value;
     }
 
-    private static List<?> list(Map<String, Object> service, String key) {
+    static List<?> list(Map<String, Object> service, String key) {
         Object value = service.getOrDefault(key, List.of());
         require(value instanceof List<?>, "Use a list for " + key + ".");
         return (List<?>) value;

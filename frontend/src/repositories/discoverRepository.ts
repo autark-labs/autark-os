@@ -17,6 +17,16 @@ export function invalidateDiscoverQueries(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: discoverAppsOptions.queryKey });
 }
 
+export function useProjectSettings(id: string) {
+  return useQuery({
+    queryKey: ['project-settings', id],
+    queryFn: () => DiscoverAPIClient.projectSettings(id),
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
 export function useProjectPreview() {
   return useMutation({ mutationFn: DiscoverAPIClient.reviewProject });
 }

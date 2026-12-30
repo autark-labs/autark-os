@@ -22,7 +22,8 @@ import static com.autarkos.marketplace.compose.ComposePlan.require;
 @RestController
 @RequestMapping("/api/discover/projects")
 class ComposeController {
-    record Review(String id, String template, ComposePlan plan, String editableYaml, Instant expires) {}
+    record Review(String id, String template, ComposePlan plan, String editableYaml, Instant expires,
+                  String projectId, String revision, List<String> changes) {}
     record Approval(String reviewId, boolean approved) {}
     private final Map<String, Review> pending = new LinkedHashMap<>();
     private final Map<String, Review> installing = new HashMap<>();
@@ -46,32 +47,72 @@ class ComposeController {
         return templates.list();
     }
 
-    @PostMapping(value = "/preview", consumes = "application/json")
-    synchronized Review preview(HttpServletRequest request) {
-        ProjectTemplates.Draft draft;
+    private <T> T body(HttpServletRequest request, Class<T> type) {
         try {
             byte[] bytes = request.getInputStream().readNBytes(65537);
             require(bytes.length <= 65536, "Reduce the size of the project.");
-            draft = new ObjectMapper().readValue(bytes, ProjectTemplates.Draft.class);
+            var draft = new ObjectMapper().readValue(bytes, type);
+            require(draft != null, "Enter project settings.");
+            return draft;
         } catch (IOException e) {
             throw new ComposePlan.Invalid("Check the project settings and port number.");
         }
-        require(draft != null, "Enter project settings.");
-        checkInventory(draft.template());
-        String address = draft.lan() ? HostAddress.lanAddress() : "127.0.0.1";
+    }
+
+    private String address(boolean lan) {
+        String address = lan ? HostAddress.lanAddress() : "127.0.0.1";
         require(!address.equals("localhost"), "No LAN address is available. Select server only.");
-        var plan = templates.resolve(draft, address, this::allocate);
+        return address;
+    }
+
+    @PostMapping(value = "/preview", consumes = "application/json")
+    synchronized Review preview(HttpServletRequest request) {
+        var draft = body(request, ProjectTemplates.Draft.class);
+        checkInventory(draft.template());
+        return remember(draft.template(), templates.resolve(draft, address(draft.lan()), this::allocate), null);
+    }
+
+    private ComposeProjects.Registration editable(String id, String revision) {
+        checkInventory(null);
+        require(state.snapshot().projects().stream().anyMatch(p -> p.id().equals(id)) && !installing.containsKey(id),
+                "Refresh My Apps and wait for any deployment to finish.");
+        try {
+            return projects.current(id, revision);
+        } catch (IOException e) {
+            throw new ComposePlan.Invalid("Could not read the installed settings. Check the project files.");
+        }
+    }
+
+    @GetMapping("/{id}/settings")
+    synchronized ProjectEdit.Settings settings(@PathVariable String id) {
+        return ProjectEdit.settings(editable(id, null), templates);
+    }
+
+    @PostMapping(value = "/{id}/preview", consumes = "application/json")
+    synchronized Review previewEdit(@PathVariable String id, HttpServletRequest request) {
+        var edit = body(request, ProjectEdit.class);
+        require(edit.revision() != null, "Reopen this app to load its current settings.");
+        var saved = editable(id, edit.revision());
+        int existing = saved.plan().port();
+        var plan = edit.resolve(saved, templates, address(edit.lan()),
+                port -> existing != 0 && (port == existing || port == 0) ? existing : allocate(port));
+        return remember(saved.template(), plan, saved);
+    }
+
+    private Review remember(String template, ComposePlan plan, ComposeProjects.Registration saved) {
+        var changes = saved == null ? List.<String>of() : ProjectEdit.changes(saved.plan(), plan);
         pending.values().removeIf(r -> r.expires().isBefore(Instant.now()));
         if (pending.size() >= 32) pending.remove(pending.keySet().iterator().next());
         String id = "project-" + UUID.randomUUID().toString().replace("-", "");
-        var review = new Review(id, draft.template(), plan, plan.editableYaml(), Instant.now().plusSeconds(900));
+        var review = new Review(id, template, plan, plan.editableYaml(), Instant.now().plusSeconds(900),
+                saved == null ? null : saved.id(), saved == null ? null : saved.revision(), changes);
         pending.put(id, review);
         return review;
     }
 
     private void checkInventory(String template) {
         var inventory = state.snapshot();
-        require(inventory.updatedAt() != null && !inventory.stale(), "Refresh app information before installing.");
+        require(inventory.updatedAt() != null && !inventory.stale(), "Refresh app information before continuing.");
         if (!installing.isEmpty()) {
             var active = jobs.activeJobs().stream().map(AutarkOsJob::subjectId).toList();
             installing.keySet().retainAll(active);
@@ -96,16 +137,30 @@ class ComposeController {
 
     @PostMapping("/install")
     synchronized AutarkOsJob install(@RequestBody Approval approval) {
+        return approve(null, approval);
+    }
+
+    @PostMapping("/{id}/redeploy")
+    synchronized AutarkOsJob redeploy(@PathVariable String id, @RequestBody Approval approval) {
+        return approve(id, approval);
+    }
+
+    private AutarkOsJob approve(String target, Approval approval) {
         var review = pending.get(approval.reviewId());
         require(approval.approved() && review != null && review.expires().isAfter(Instant.now()),
-                "Review this project again before installing.");
-        checkInventory(review.template());
+                "Review this project again before continuing.");
+        require(Objects.equals(target, review.projectId()), "Review this action again.");
+        boolean edit = target != null;
+        int existing = 0;
+        if (edit) existing = editable(target, review.revision()).plan().port();
+        else checkInventory(review.template());
         var plan = review.plan();
-        if (plan.port() != 0) allocate(plan.port());
-        String id = review.id();
-        var job = jobs.startReviewedOnce(id, JobType.INSTALL_APP, id, List.of(AutarkOsJobStep.pending("compose", "Install " + plan.name())),
-                () -> execute(id, "install", review));
-        pending.remove(id);
+        if (plan.port() != 0 && plan.port() != existing) allocate(plan.port());
+        String id = edit ? target : review.id();
+        var job = jobs.startReviewedOnce(review.id(), edit ? JobType.SAVE_APP_SETTINGS : JobType.INSTALL_APP, id,
+                List.of(AutarkOsJobStep.pending("compose", (edit ? "Redeploy " : "Install ") + plan.name())),
+                () -> execute(id, edit ? "redeploy" : "install", review));
+        pending.remove(review.id());
         installing.put(id, review);
         return job;
     }
@@ -127,8 +182,8 @@ class ComposeController {
     private AutarkOsJobOutcome execute(String id, String action, Review review) {
         String failure = "Compose could not " + action + " this project. Check the image, settings, storage and port.";
         try {
-            if (review != null) projects.create(id, review.plan(), review.template());
-            if (projects.apply(id, action)) {
+            if ("install".equals(action)) projects.create(id, review.plan(), review.template());
+            if ("redeploy".equals(action) ? projects.redeploy(id, review.revision(), review.plan()) : projects.apply(id, action)) {
                 return AutarkOsJobOutcome.succeeded("Compose finished. Check service status in My Apps.");
             }
         } catch (ComposePlan.Invalid invalid) {

@@ -16,12 +16,14 @@ import { useApplicationStateRepository } from '@/repositories/applicationStateRe
 import { useProjectCatalog } from '@/repositories/discoverRepository';
 import { activeJobs, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
 import { projectUrl } from '@/types/compose';
+import { EditProjectDialog } from '../MarketplacePage/ComposeDialog';
 import { applicationDeepLinkForManagedApp } from './extensions/ApplicationsPage.deepLinks';
 
 export function ApplicationsPage() {
   const state = useApplicationStateRepository();
   const catalog = useProjectCatalog();
   const jobs = useAutarkOsJobsQuery();
+  const [editing, setEditing] = useState<{ id: string; compose: boolean }>();
   const [search, setSearch] = useState('');
   const [params, setParams] = useSearchParams();
   const projects = state.applicationState?.projects ?? [];
@@ -76,14 +78,16 @@ export function ApplicationsPage() {
           </ProjectPanel>;
         })}
       </div>
-      {selected && <Dialog open onOpenChange={open => { if (!open) setParams({}, { replace: true }); }}>
+      {selected && editing?.id === selected.id
+        ? <EditProjectDialog key={selected.id} project={selected} source={editing.compose ? 'compose' : undefined} template={templates.get(selected.template ?? '')} close={() => setEditing(undefined)} />
+        : selected && <Dialog open onOpenChange={open => { if (!open) setParams({}, { replace: true }); }}>
         <DialogContent className="max-h-[90dvh] min-w-0 grid-cols-1 overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle className="break-words">{selected.name}</DialogTitle>
             <DialogDescription>Running services may still need time to start or require setup inside the app.</DialogDescription>
           </DialogHeader>
           {guide && <a className="w-fit text-primary underline" href={guide} target="_blank" rel="noopener noreferrer">Setup guide ↗</a>}
-          {stale ? <p role="alert">App information is out of date. Close this window and refresh status.</p> : <ProjectControls project={selected} />}
+          {stale ? <p role="alert">App information is out of date. Close this window and refresh status.</p> : <ProjectControls project={selected} onEdit={compose => setEditing({ id: selected.id, compose })} />}
         </DialogContent>
       </Dialog>}
     </ApplicationStateContent>
