@@ -124,6 +124,254 @@ class BackupServiceCanonicalAppTests {
         assertThat(service.restorePlan(full.id(), "vaultwarden").executable()).isFalse();
     }
 
+    @Test
+    void missingLibraryAndInsufficientSpaceBlockCheckpointBeforeWritingAnArchive() throws Exception {
+        var layout = runtimeLayout();
+        var installed = JpaTestRepositories.installedAppRepository(layout);
+        var points = JpaTestRepositories.backupRepository(layout);
+        var app = installed("kavita", "Kavita", layout);
+        installed.save(app);
+        saveOwned(installed, app);
+        var owner = installed.ownershipFor(app.appId());
+        var root = layout.appRoot(app.appId());
+        var config = Files.createDirectories(root.resolve("config"));
+        var data = Files.writeString(config.resolve("users"), "reader");
+        var books = root.resolve("books");
+        var paths = java.util.Map.of("config", config, "books", books);
+        var files = new AutarkOsFileOpsService(layout, new LocalAutarkOsFileOperations());
+        var sizes = spy(new RuntimeFileOperations());
+        var archives = new BackupArchiveService(sizes, files, backupDestination(layout, files), points, installed,
+                new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator()),
+                new ActivityLogService(mock(ActivityLogRepository.class)));
+        assertThatThrownBy(() -> archives.createCheckpoint(app, paths, "pre_restore"))
+                .hasMessageContaining("folder is missing: books");
+        assertThat(books).doesNotExist();
+        Files.createDirectory(books);
+        doReturn(Files.getFileStore(books).getTotalSpace()).doCallRealMethod().when(sizes).directorySize(books);
+        assertThatThrownBy(() -> archives.createCheckpoint(app, paths, "pre_restore"))
+                .hasMessageContaining("Not enough free space");
+        assertThat(points.forApp(app.appId(), 10)).isEmpty();
+        assertThat(data).hasContent("reader");
+        assertThat(installed.ownershipFor(app.appId())).isEqualTo(owner);
+        assertThat(archives.createCheckpoint(app, paths, "pre_restore").verificationStatus()).isEqualTo("verified");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"app", "full", "restore", "rollback"})
+    void failedProgressWriteCannotSkipAvailabilityRecovery(String operation) throws Exception {
+        var layout = runtimeLayout();
+        var installed = JpaTestRepositories.installedAppRepository(layout);
+        var points = JpaTestRepositories.backupRepository(layout);
+        var app = installed("homepage", "Homepage", layout);
+        installed.save(app);
+        saveOwned(installed, app);
+        var owner = installed.ownershipFor("homepage");
+        var data = Files.writeString(Files.createDirectories(layout.appRoot("homepage").resolve("config"))
+                .resolve("bookmarks.yaml"), "original");
+        var docker = new ObservedWriterDockerComposeExecutor();
+        var catalog = new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator());
+        var jobs = spy(new com.autarkos.jobs.AutarkOsJobService(JpaTestRepositories.jobRepository(layout), Runnable::run, false));
+        var service = backupService(layout, installed, points, catalog,
+                new AutarkOsFileOpsService(layout, new LocalAutarkOsFileOperations()), docker, "homepage", jobs);
+        var point = service.run("homepage").restorePoint();
+        Files.writeString(data, "current");
+        boolean rollback = operation.equals("rollback");
+        boolean restoring = rollback || operation.equals("restore");
+        var injected = new java.util.concurrent.atomic.AtomicBoolean();
+        org.mockito.Mockito.doAnswer(call -> {
+            List<com.autarkos.jobs.AutarkOsJobStep> steps = call.getArgument(1);
+            if (rollback && steps.stream().anyMatch(step ->
+                    step.id().equals("restore_data:homepage") && step.status().equals("succeeded"))) {
+                assertThat(data).hasContent("original");
+                throw new IllegalStateException("Lost acknowledgement after publication");
+            }
+            boolean target = steps.stream().anyMatch(step -> rollback
+                    ? step.id().equals("rollback:homepage") && step.status().equals("running")
+                    : restoring
+                    ? step.id().equals("stop_apps:homepage") && step.status().equals("failed")
+                    : step.id().equals("resume_apps") && step.status().equals("running"));
+            if (target && injected.compareAndSet(false, true)) throw new IllegalStateException("Progress unavailable");
+            return call.callRealMethod();
+        }).when(jobs).recordProgress(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyList());
+        var plan = service.restorePlan(point.id(), "homepage");
+        var job = jobs.start(restoring ? "backup_restore" : "backup", "homepage", BackupJobs.steps(), () -> {
+            if (restoring) {
+                docker.failNextStoppedObservation = !rollback;
+                var result = service.restore(point.id(), "homepage", plan.planId());
+                return BackupJobs.outcome(result.status(), result.message(), jobs);
+            }
+            return BackupJobs.outcome(operation.equals("full") ? service.runFullBackup("manual") : service.run("homepage"), jobs);
+        });
+        jobs.runQueuedJobsNow();
+        assertThat(injected).isTrue();
+        assertThat(jobs.findById(job.jobId()).orElseThrow().status()).isEqualTo("failed");
+        assertThat(docker.running).as("resume even when recording progress fails").isTrue();
+        assertThat(data).hasContent("current");
+        assertThat(installed.ownershipFor("homepage")).isEqualTo(owner);
+        if (restoring) {
+            assertThat(service.restore(point.id(), "homepage", service.restorePlan(point.id(), "homepage").planId()).status())
+                    .isEqualTo("completed");
+            assertThat(data).hasContent("original");
+        } else {
+            assertThat((operation.equals("full") ? service.runFullBackup("manual") : service.run("homepage"))
+                    .restorePoint().verificationStatus()).isEqualTo("verified");
+        }
+        assertThat(docker.running).isTrue();
+        assertThat(installed.ownershipFor("homepage")).isEqualTo(owner);
+    }
+
+    @Test
+    void lostHealthHistoryCannotDiscardANewWriteAfterSuccessfulRestore() throws Exception {
+        var layout = runtimeLayout();
+        var installed = JpaTestRepositories.installedAppRepository(layout);
+        var points = JpaTestRepositories.backupRepository(layout);
+        var app = installed("homepage", "Homepage", layout);
+        installed.save(app);
+        saveOwned(installed, app);
+        var owner = installed.ownershipFor("homepage");
+        var data = Files.writeString(Files.createDirectories(layout.appRoot("homepage").resolve("config"))
+                .resolve("bookmarks.yaml"), "archive");
+        var docker = new ObservedWriterDockerComposeExecutor();
+        var jobs = spy(new com.autarkos.jobs.AutarkOsJobService(JpaTestRepositories.jobRepository(layout), Runnable::run, false));
+        var service = backupService(layout, installed, points,
+                new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator()),
+                new AutarkOsFileOpsService(layout, new LocalAutarkOsFileOperations()), docker, "homepage", jobs);
+        var point = service.run("homepage").restorePoint();
+        Files.writeString(data, "before restore");
+        var plan = service.restorePlan(point.id(), "homepage");
+        org.mockito.Mockito.doAnswer(call -> {
+            List<com.autarkos.jobs.AutarkOsJobStep> steps = call.getArgument(1);
+            if (steps.stream().anyMatch(step -> step.id().equals("start_apps:homepage")
+                    && step.status().equals("succeeded"))) {
+                assertThat(docker.running).isTrue();
+                assertThat(data).hasContent("archive");
+                Files.writeString(data, "new bookmark");
+                throw new IllegalStateException("Could not record health");
+            }
+            return call.callRealMethod();
+        }).when(jobs).recordProgress(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyList());
+        var job = jobs.start("backup_restore", point.id() + ":homepage", BackupJobs.steps(), () -> {
+            var result = service.restore(point.id(), "homepage", plan.planId());
+            return BackupJobs.outcome(result.status(), result.message(), jobs);
+        });
+        jobs.runQueuedJobsNow();
+        var failed = jobs.findById(job.jobId()).orElseThrow();
+        assertThat(failed.status()).isEqualTo("failed");
+        assertThat(data).hasContent("new bookmark");
+        assertThat(installed.ownershipFor("homepage")).isEqualTo(owner);
+        assertThat(docker.running).isTrue();
+        assertThat(docker.stopCalls).isEqualTo(2);
+        assertThat(failed.error().message()).contains("data").doesNotContain("rolled back");
+        assertThat(service.run("homepage").restorePoint().verificationStatus()).isEqualTo("verified");
+        assertThat(data).hasContent("new bookmark");
+    }
+
+    static java.util.stream.Stream<String> candidates() {
+        return com.autarkos.system.BetaScope.CURRENT.apps().stream().map(app -> app.id());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.MethodSource("candidates")
+    void everyCandidateRestoresOnlyItsDeclaredFolders(String id) throws Exception {
+        var layout = runtimeLayout();
+        var installed = JpaTestRepositories.installedAppRepository(layout);
+        var points = JpaTestRepositories.backupRepository(layout);
+        var catalog = new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator());
+        var app = installed(id, id, layout);
+        installed.save(app);
+        saveOwned(installed, app);
+        var owner = installed.ownershipFor(id).orElseThrow();
+        Path root = layout.appRoot(id);
+        var marker = root.resolve("autark-os-app.json");
+        var original = Files.readString(marker);
+        var untouched = Files.writeString(root.resolve("outside.txt"), "A");
+        var folders = catalog.findById(id).orElseThrow().runtime().backupPaths();
+        for (String key : folders) {
+            Files.createDirectories(root.resolve(key).resolve("empty"));
+            Files.writeString(root.resolve(key).resolve("sample"), id + "/" + key);
+        }
+        var docker = new NoopDockerComposeExecutor();
+        docker.observedRunning = true;
+        var service = backupService(layout, installed, points, catalog,
+                new AutarkOsFileOpsService(layout, new LocalAutarkOsFileOperations()), docker, id);
+        var point = service.run(id).restorePoint();
+        assertThat(point.verificationStatus()).isEqualTo("verified");
+        assertThat(docker.observedRunning).isTrue();
+        Files.writeString(untouched, "B");
+        for (String key : folders) {
+            Files.delete(root.resolve(key).resolve("empty"));
+            Files.writeString(root.resolve(key).resolve("sample"), "B");
+            Files.writeString(root.resolve(key).resolve("later"), "B");
+        }
+        var result = service.restore(point.id(), id, service.restorePlan(point.id(), id).planId());
+        assertThat(result.status()).isEqualTo("completed");
+        assertThat(docker.observedRunning).isTrue();
+        assertThat(docker.startCalls).isEqualTo(2);
+        assertThat(installed.ownershipFor(id)).contains(owner);
+        assertThat(marker).hasContent(original);
+        assertThat(untouched).hasContent("B");
+        for (String key : folders) {
+            assertThat(root.resolve(key).resolve("empty")).isEmptyDirectory();
+            assertThat(root.resolve(key).resolve("sample")).hasContent(id + "/" + key);
+            assertThat(root.resolve(key).resolve("later")).doesNotExist();
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void interruptionAfterPublicationRestoresBothRootsAndAllowsRetry(boolean running) throws Exception {
+        var layout = runtimeLayout();
+        var installed = JpaTestRepositories.installedAppRepository(layout);
+        var points = JpaTestRepositories.backupRepository(layout);
+        var catalog = new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator());
+        String id = "gokapi";
+        var app = installed(id, id, layout);
+        installed.save(app);
+        saveOwned(installed, app);
+        var owner = installed.ownershipFor(id).orElseThrow();
+        Path root = layout.appRoot(id);
+        var marker = root.resolve("autark-os-app.json");
+        var original = Files.readString(marker);
+        var file = Files.writeString(Files.createDirectories(root.resolve("data")).resolve("blob"), "A");
+        var link = Files.writeString(Files.createDirectories(root.resolve("config")).resolve("link"), "link A");
+        var docker = new NoopDockerComposeExecutor();
+        docker.observedRunning = running;
+        var files = new AutarkOsFileOpsService(layout, new LocalAutarkOsFileOperations()) {
+            int writes;
+
+            @Override
+            public void restoreAppData(Path archive, String scope, String appId, Path approved,
+                    java.util.Set<String> folders, String jobId) throws java.io.IOException {
+                super.restoreAppData(archive, scope, appId, approved, folders, jobId);
+                if (++writes == 1) {
+                    assertThat(file).hasContent("A");
+                    assertThat(link).hasContent("link A");
+                    throw new java.io.IOException("Lost acknowledgement after exchange");
+                }
+            }
+        };
+        var service = backupService(layout, installed, points, catalog, files, docker, id);
+        var point = service.run(id).restorePoint();
+        Files.writeString(file, "B");
+        Files.writeString(link, "link B");
+        var plan = service.restorePlan(point.id(), id);
+        assertThatThrownBy(() -> service.restore(point.id(), id, plan.planId()))
+                .hasMessageContaining("Lost acknowledgement").hasMessageContaining("rolled back");
+        assertThat(files.writes).isEqualTo(2);
+        assertThat(file).hasContent("B");
+        assertThat(link).hasContent("link B");
+        assertThat(marker).hasContent(original);
+        assertThat(installed.ownershipFor(id)).contains(owner);
+        assertThat(docker.observedRunning).isEqualTo(running);
+        assertThat(service.restore(point.id(), id, service.restorePlan(point.id(), id).planId()).status())
+                .isEqualTo("completed");
+        assertThat(file).hasContent("A");
+        assertThat(link).hasContent("link A");
+        assertThat(marker).hasContent(original);
+        assertThat(installed.ownershipFor(id)).contains(owner);
+        assertThat(files.writes).isEqualTo(3);
+    }
+
     @TempDir
     Path runtimeRoot;
 

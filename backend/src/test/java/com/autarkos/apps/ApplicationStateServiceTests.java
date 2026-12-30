@@ -511,6 +511,42 @@ class ApplicationStateServiceTests {
     }
 
     @Test
+    void failedFullRestoreRemainsVisibleOnlyOnFailedMemberAfterSuccessfulRollback() {
+        var base = lifecycleJob("restore-1", "backup_restore", "42:all", "failed", "restore_data:vaultwarden");
+        var steps = List.of(
+                AutarkOsJobStep.succeeded("restore_data:homepage", "Restoring", "Done"),
+                AutarkOsJobStep.failed("restore_data:vaultwarden", "Restoring", "Copy failed"),
+                AutarkOsJobStep.succeeded("rollback:vaultwarden", "Rolling back", "Previous data restored"));
+        var failed = new AutarkOsJob(base.jobId(), base.type(), base.subjectId(), base.status(), base.currentStep(),
+                steps, base.createdAt(), base.updatedAt(), base.error());
+        var jobs = new java.util.concurrent.atomic.AtomicReference<>(List.of(failed));
+        var service = createService(
+                () -> List.of(runtimeApp("homepage", "Homepage"), runtimeApp("vaultwarden", "Vaultwarden")),
+                new ObservedServiceService(repository(), noScan()), inventory(),
+                () -> Instant.parse("2026-06-21T12:00:00Z"), jobs::get);
+        var apps = applications(service.refreshNow());
+        assertThat(apps.getFirst().operation().kind()).isEqualTo("idle");
+        assertThat(apps.get(1).operation().label()).isEqualTo("Restore failed");
+        jobs.set(List.of(lifecycleJob("retry", "backup_restore", "42:vaultwarden", "succeeded",
+                "finish", "2026-06-21T12:10:00Z"), failed));
+        assertThat(applications(service.refreshNow()).get(1).operation().kind()).isEqualTo("idle");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"homepage,succeeded,failed", "vaultwarden,failed,idle"})
+    void laterFullRestoreClearsOnlyMembersItActuallyRestored(String member, String status, String expected) {
+        var original = lifecycleJob("original", "backup_restore", "42:vaultwarden", "failed", "restore_data");
+        var base = lifecycleJob("later", "backup_restore", "43:all", status, "finish", "2026-06-21T12:10:00Z");
+        var recorded = AutarkOsJobStep.succeeded("record_result:" + member, "Recording restore result", "Saved");
+        var later = new AutarkOsJob(base.jobId(), base.type(), base.subjectId(), base.status(), base.currentStep(),
+                List.of(recorded), base.createdAt(), base.updatedAt(), base.error());
+        var service = createService(() -> List.of(runtimeApp("vaultwarden", "Vaultwarden")),
+                new ObservedServiceService(repository(), noScan()), inventory(),
+                () -> Instant.parse("2026-06-21T12:00:00Z"), () -> List.of(later, original));
+        assertThat(applications(service.refreshNow()).getFirst().operation().kind()).isEqualTo(expected);
+    }
+
+    @Test
     void snapshotKeepsFailedTargetedRestoreVisibleOnTargetApp() {
         ApplicationStateService service = createService(
                 () -> List.of(runtimeApp("homepage", "Homepage"), runtimeApp("vaultwarden", "Vaultwarden")),

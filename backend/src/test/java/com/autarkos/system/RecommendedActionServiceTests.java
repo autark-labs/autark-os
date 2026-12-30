@@ -41,6 +41,15 @@ class RecommendedActionServiceTests {
     }
 
     @Test
+    void reviewInterruptedRestoreBeforeSuggestingRepairOrAnotherBackup() {
+        var recommendation = service(summary(true, List.of(
+                issue("repair", "warning", "app_needs_attention"),
+                issue("backup", "info", "backup_enabled_no_restore_point"),
+                issue("restore", "warning", "restore_incomplete"))));
+        assertThat(recommendation.current().id()).isEqualTo("restore");
+    }
+
+    @Test
     void backupRestorePointPromptWinsBeforePrivateAccessSetup() {
         RecommendedActionService service = service(
                 summary(true, List.of(

@@ -99,9 +99,8 @@ class AppUninstallService {
         logs.addAll(result.output());
         if (result.successful()) {
             String preserved = "declared app data was kept on disk";
-            repository.recordEvent(app.appId(), "uninstalled", "Removed containers for " + app.appName() + "; " + preserved + ".");
+            repository.completeUninstall(app.appId(), "Removed containers for " + app.appName() + "; " + preserved + ".");
             activitySuccess("uninstalled", "Uninstalled " + app.appName(), "Removed containers; " + preserved + ".", app.appId());
-            repository.deleteApp(app.appId());
             String message = app.appName() + " was removed from Autark-OS. Declared app data was kept on disk.";
             return new AppActionResult(app.appId(), "uninstall", "removed", message, null, logs, Instant.now());
         }

@@ -137,7 +137,7 @@ public class ApplicationInventoryService {
                 catalogService.allowsInstall(manifest.id()) ? "installable" : "unavailable_in_beta",
                 attestation.managed() ? attestation.ownership().appInstanceId() : "",
                 operation,
-                relationship == ApplicationRelationship.MANAGED ? issues(runtime) : List.of(),
+                relationship == ApplicationRelationship.MANAGED ? issues(runtime, operation) : List.of(),
                 installing ? operation.label() : relationshipLabel(relationship),
                 installing ? operation.currentStep() : relationshipDescription(relationship, applicationEvidence, failedRegistration),
                 statusTone(relationship),
@@ -263,11 +263,19 @@ public class ApplicationInventoryService {
         return new ApplicationAction(id, label, "action", href, "POST", disabled, reason);
     }
 
-    private List<AutarkOsIssue> issues(AppRuntimeView runtime) {
+    private List<AutarkOsIssue> issues(AppRuntimeView runtime, AppOperationView operation) {
         if (runtime == null) {
             return List.of();
         }
         List<AutarkOsIssue> issues = new java.util.ArrayList<>();
+        if (AutarkOsStates.OperationKind.FAILED.equals(operation.kind())
+                && AutarkOsStates.JobType.BACKUP_RESTORE.equals(operation.jobType())) {
+            issues.add(AutarkOsIssueFactory.backupIssue(
+                    "restore-incomplete-" + runtime.appId(), runtime.appId(), "warning", "restore_incomplete",
+                    runtime.appName() + " restore needs review",
+                    "The restore job did not finish successfully. Check the app data and safety checkpoint before retrying.",
+                    AutarkOsAction.route("review-restore-" + runtime.appId(), "Review backups", "/backups?app=" + runtime.appId())));
+        }
         if (runtime.state() == ApplicationRuntimeState.MISSING) {
             issues.add(AutarkOsIssueFactory.appIssue(
                     "app-missing-" + runtime.appId(), runtime.appId(), "critical", "app_missing_container",

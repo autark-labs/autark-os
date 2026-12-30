@@ -222,11 +222,20 @@ public class ApplicationStateService {
                         .filter(candidate -> AutarkOsStates.JobStatus.FAILED.equals(candidate.status()))
                         .filter(candidate -> failedLifecycleJobStillRelevant(candidate, app))
                         .filter(candidate -> matchingJobs.stream().noneMatch(later ->
-                                AutarkOsStates.JobStatus.SUCCEEDED.equals(later.status())
-                                        && later.type().equals(candidate.type())
-                                        && later.updatedAt().isAfter(candidate.updatedAt())))
+                                later.type().equals(candidate.type())
+                                        && later.updatedAt().isAfter(candidate.updatedAt())
+                                        && succeededFor(later, app.appId())))
                         .findFirst().orElse(null));
         return operationState(job, app);
+    }
+
+    private boolean succeededFor(AutarkOsJob job, String appId) {
+        if (AutarkOsStates.JobType.BACKUP_RESTORE.equals(job.type()) && "all".equals(restoreTarget(job.subjectId()))) {
+            // The archive may contain only a subset, and a later member can fail.
+            return job.steps().stream().anyMatch(step -> ("record_result:" + appId).equals(step.id())
+                    && AutarkOsStates.JobStatus.SUCCEEDED.equals(step.status()));
+        }
+        return AutarkOsStates.JobStatus.SUCCEEDED.equals(job.status());
     }
 
     private boolean isLifecycleOperationJob(AutarkOsJob job) {
@@ -296,8 +305,10 @@ public class ApplicationStateService {
     }
 
     private boolean failedLifecycleJobStillRelevant(AutarkOsJob job, AppRuntimeView app) {
-        if (isFailedFullRestore(job) && !unresolvedRecoveryTargets(job, app.appId())) {
-            return false;
+        if (isFailedFullRestore(job)) {
+            // A successful rollback resolves availability, not the owner's restore request.
+            return unresolvedRecoveryTargets(job, app.appId()) || job.steps().stream().anyMatch(step ->
+                    AutarkOsStates.JobStatus.FAILED.equals(step.status()) && step.id().endsWith(":" + app.appId()));
         }
         if (job != null && !List.of(AutarkOsStates.JobType.START_APP, AutarkOsStates.JobType.STOP_APP,
                 AutarkOsStates.JobType.RESTART_APP, AutarkOsStates.JobType.REPAIR_APP).contains(job.type())) {

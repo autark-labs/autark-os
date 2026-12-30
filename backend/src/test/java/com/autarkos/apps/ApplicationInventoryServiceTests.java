@@ -114,6 +114,33 @@ class ApplicationInventoryServiceTests {
     }
 
     @Test
+    void readyProcessWithVerifiedCopyStillRecommendsReviewOfFailedRestore() throws Exception {
+        var repository = installedRepository();
+        writeManagedCompose("syncthing");
+        String root = runtimeRoot.resolve("apps/syncthing").toString();
+        String url = "http://localhost:18384";
+        repository.save(new InstalledApp("syncthing", "Syncthing", "Ready", root,
+                "autarkos_autark-os_syncthing", url, Instant.now()));
+        repository.saveOwnershipMetadata(new RuntimeModels.InstalledAppOwnershipMetadata(
+                "syncthing", "instance", "syncthing", "current-instance", root,
+                "installed", "owned", Instant.now(), Instant.now()));
+        var service = new ApplicationInventoryService(catalogService(), repository, managedApps(repository),
+                recovery(), backups(), JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
+        var ready = org.mockito.Mockito.spy(runtime("syncthing", "Syncthing", url));
+        when(ready.backupProtection()).thenReturn("protected_by_restore_point");
+        var operation = com.autarkos.api.AppOperationView.failed("Restore failed", "job", "Review recovery", "backup_restore");
+        var view = service.apps(DockerInventoryTestData.empty(), List.of(), List.of(ready), Map.of("syncthing", operation))
+                .stream().filter(app -> app.id().equals("syncthing")).findFirst().orElseThrow();
+        assertThat(view.runtime().state()).isEqualTo(ApplicationRuntimeState.READY);
+        var summary = mock(com.autarkos.system.SystemSummaryModels.SystemSummary.class, org.mockito.Mockito.RETURNS_DEEP_STUBS);
+        when(summary.setup().complete()).thenReturn(true);
+        when(summary.issues()).thenReturn(view.issues());
+        var recommendation = new com.autarkos.system.RecommendedActionService(() -> summary).current();
+        assertThat(recommendation.title()).contains("Syncthing", "restore");
+        assertThat(recommendation.primaryAction().orElseThrow().route()).contains("/backups?app=syncthing");
+    }
+
+    @Test
     void composeLossAfterAttestationDisablesSettingsWithTheActualPutContract() throws Exception {
         var repository = installedRepository();
         var installed = new InstalledApp("syncthing", "Syncthing", "Ready", runtimeRoot.resolve("apps/syncthing").toString(),

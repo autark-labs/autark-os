@@ -486,6 +486,31 @@ class AppLifecycleServiceTests {
                 assertThat(ownership.appInstanceId()).isEqualTo("appinst_vaultwarden"));
     }
 
+    private void assertOwnershipRetained(RuntimeModels.InstalledAppOwnershipMetadata before) {
+        var after = repository.ownershipFor(before.appId()).orElseThrow();
+        // Re-saving a running app refreshes its timestamp but must preserve its identity.
+        assertThat(after.updatedAt()).isAfterOrEqualTo(before.updatedAt());
+        assertThat(after).usingRecursiveComparison().ignoringFields("updatedAt").isEqualTo(before);
+    }
+
+    @Test
+    void failedRestartLeavesDataAndOwnershipForExplicitRetry() throws Exception {
+        var root = runtimeLayout.appRoot("vaultwarden");
+        var data = Files.writeString(root.resolve("sample"), "unchanged");
+        var owner = repository.ownershipFor("vaultwarden");
+        composeExecutor.failRestart = true;
+        assertThatThrownBy(() -> service.restart("vaultwarden")).hasMessageContaining("Could not restart");
+        assertThat(repository.eventsFor("vaultwarden", 5)).extracting(event -> event.type())
+                .contains("restart_failed").doesNotContain("restart");
+        assertThat(composeExecutor.containers.getFirst().state()).isEqualTo("running");
+        assertThat(data).hasContent("unchanged");
+        assertThat(repository.ownershipFor("vaultwarden")).isEqualTo(owner);
+        composeExecutor.failRestart = false;
+        assertThat(service.restart("vaultwarden").app().state()).isEqualTo(ApplicationRuntimeState.READY);
+        assertOwnershipRetained(owner.orElseThrow());
+        assertThat(data).hasContent("unchanged");
+    }
+
     @Test
     void restartRecordsLifecycleEvent() {
         AppActionResult result = service.restart("vaultwarden");
@@ -1102,6 +1127,30 @@ class AppLifecycleServiceTests {
         assertThat(repository.eventsFor("vaultwarden", 10))
                 .extracting(event -> event.type())
                 .contains("safety_checkpoint_failed");
+    }
+
+    @Test
+    void failedRegistrationRemovalCannotPublishAnUninstallSuccess() throws Exception {
+        var root = runtimeLayout.appRoot("vaultwarden");
+        var data = Files.writeString(root.resolve("sample"), "kept");
+        var owner = repository.ownershipFor("vaultwarden").orElseThrow();
+        try (var db = java.sql.DriverManager.getConnection("jdbc:sqlite:" + runtimeLayout.databasePath());
+                var statement = db.createStatement()) {
+            statement.execute("create trigger reject_remove before delete on installed_apps begin select raise(abort, 'injected removal failure'); end");
+            assertThatThrownBy(() -> service.uninstall("vaultwarden")).isInstanceOf(InstallationException.class);
+            assertThat(composeExecutor.downCalled).isTrue();
+            assertOwnershipRetained(owner);
+            assertThat(composeExecutor.containers.getFirst().state()).isEqualTo("running");
+            assertThat(data).hasContent("kept");
+            assertThat(repository.eventsFor("vaultwarden", 10)).extracting(event -> event.type())
+                    .contains("safety_checkpoint_created").doesNotContain("uninstalled");
+            statement.execute("drop trigger reject_remove");
+        }
+        assertThat(service.uninstall("vaultwarden").status()).isEqualTo("removed");
+        assertThat(repository.ownershipFor("vaultwarden")).isEmpty();
+        assertThat(repository.eventsFor("vaultwarden", 10)).extracting(event -> event.type())
+                .containsOnlyOnce("uninstalled");
+        assertThat(data).hasContent("kept");
     }
 
     @Test
@@ -1969,6 +2018,7 @@ class AppLifecycleServiceTests {
                 "Up 2 minutes (healthy)",
                 "0.0.0.0:8090->80/tcp"));
         boolean restartCalled;
+        boolean failRestart;
         boolean upCalled;
         int upCalls;
         java.util.function.BiFunction<Path, Integer, RuntimeModels.DockerComposeResult> upBehavior;
@@ -2023,6 +2073,7 @@ class AppLifecycleServiceTests {
         @Override
         public RuntimeModels.DockerComposeResult restart(Path composeFile, String projectName) {
             restartCalled = true;
+            if (failRestart) return new RuntimeModels.DockerComposeResult(1, List.of("restart unavailable"));
             if (transitionToStarting) {
                 containers = startingContainer();
             }

@@ -42,7 +42,8 @@ class CommunityRemovalTests {
                 new ManagedStorageContractService.Contract(app, Map.of("data", folder), true));
         assertThat(result.status()).isEqualTo("removed");
         assertThat(Files.readString(data)).isEqualTo("retained");
-        verify(repository).deleteApp(app.appId());
+        verify(repository).completeUninstall(eq(app.appId()), contains("declared app data was kept on disk"));
+        verify(repository, never()).deleteApp(anyString());
         verifyNoInteractions(archives);
     }
 }

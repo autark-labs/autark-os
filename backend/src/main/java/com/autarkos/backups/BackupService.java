@@ -386,13 +386,17 @@ public class BackupService {
     private List<String> restartAppsAfterBackup(List<AppLifecycleService.CheckpointState> checkpoints) {
         List<String> failures = new java.util.ArrayList<>();
         if (checkpoints.isEmpty()) return failures;
-        progress.start("resume_apps", "Resuming apps that were running");
-        for (var state : checkpoints.reversed()) {
-            try {
-                appLifecycleService.resumeAfterCheckpoint(state).ifPresent(failures::add);
-            } catch (RuntimeException recordingFailure) {
-                // A failed recovery write must not prevent recovery of the remaining apps.
-                failures.add(state.app().appName() + " recovery could not be recorded. Review the app in My Apps.");
+        try {
+            progress.start("resume_apps", "Resuming apps that were running");
+        } finally {
+            // Even if the progress store is full, resume every writer we stopped.
+            for (var state : checkpoints.reversed()) {
+                try {
+                    appLifecycleService.resumeAfterCheckpoint(state).ifPresent(failures::add);
+                } catch (RuntimeException recordingFailure) {
+                    // A failed recovery write must not prevent recovery of the remaining apps.
+                    failures.add(state.app().appName() + " recovery could not be recorded. Review the app in My Apps.");
+                }
             }
         }
         if (failures.isEmpty()) progress.complete("resume_apps", "Previous app availability restored.");
