@@ -6,7 +6,10 @@ import java.util.*;
 import java.util.function.IntUnaryOperator;
 import java.util.stream.Collectors;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.stereotype.Component;
@@ -24,33 +27,51 @@ class ProjectTemplates {
     record Draft(String template, Map<String, String> values, String name, String image, Integer webPort,
                  String folder, String environment, String yaml, boolean lan, boolean privateAccess, ImageOptions options) {}
 
-    private final List<Template> packaged = new ArrayList<>();
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private final List<Template> catalog;
 
     ProjectTemplates() throws IOException {
-        var json = new ObjectMapper();
-        var downloads = json.readTree(new ClassPathResource("project-downloads.json").getContentAsByteArray());
-        String arch = ImagePlatform.hostArchitecture();
+        this("");
+    }
+
+    @Autowired
+    ProjectTemplates(@Value("${autark.community.archive:}") String archive) throws IOException {
+        var downloads = JSON.readTree(new ClassPathResource("project-downloads.json").getContentAsByteArray());
+        var entries = new ArrayList<Template>();
         for (var resource : new PathMatchingResourcePatternResolver().getResources("classpath:/projects/*/compose.yaml")) {
             String[] parts = resource.getURL().getPath().split("/");
             String id = parts[parts.length - 2];
             var file = resource.createRelative("autark.yaml");
-            var info = file.exists() ? json.convertValue(ComposePlan.parse(file.getContentAsString(StandardCharsets.UTF_8)), Metadata.class)
-                    : new Metadata(id.substring(0, 1).toUpperCase(Locale.ROOT) + id.substring(1), "", "", null, null, null, null, null);
-            String yaml = resource.getContentAsString(StandardCharsets.UTF_8);
-            // Match exact image references. A recipe change drops the estimate until it is remeasured.
-            String images = ComposePlan.mapping(ComposePlan.parse(yaml).get("services")).values().stream()
-                    .map(service -> String.valueOf(ComposePlan.mapping(service).get("image")))
-                    .distinct().sorted().collect(Collectors.joining(" "));
-            var size = downloads.path(images).path(arch);
-            packaged.add(new Template(id, info.name(), info.description(), Objects.toString(info.web(), ""),
-                    Objects.toString(info.category(), "Other"), info.icon(), info.guide(), info.source(),
-                    info.configuration() == null ? List.of() : info.configuration(), size.isNumber() ? size.longValue() : null, yaml));
+            entries.add(read(id, resource.getContentAsString(StandardCharsets.UTF_8),
+                    file.exists() ? file.getContentAsString(StandardCharsets.UTF_8) : null, downloads, false));
         }
-        packaged.sort(Comparator.comparing(Template::name));
+        if (!archive.isBlank()) CommunityArchive.apply(archive, entries, downloads);
+        entries.sort(Comparator.comparing(Template::name));
+        catalog = List.copyOf(entries);
+    }
+
+    static Template read(String id, String yaml, String metadata, JsonNode downloads, boolean community) {
+        var services = ComposePlan.mapping(ComposePlan.parse(yaml).get("services"));
+        var info = metadata == null ? new Metadata(null, null, null, null, null, null, null, null)
+                : JSON.convertValue(ComposePlan.parse(metadata), Metadata.class);
+        require(info.configuration() == null || info.configuration().stream().noneMatch(Objects::isNull),
+                "Remove empty configuration entries.");
+        String name = info.name() == null ? id.substring(0, 1).toUpperCase(Locale.ROOT) + id.substring(1) : info.name();
+        String web = info.web() == null ? services.entrySet().stream()
+                .filter(e -> !ComposePlan.list(ComposePlan.mapping(e.getValue()), "ports").isEmpty())
+                .map(Map.Entry::getKey).findFirst().orElse("") : info.web();
+        // Match exact image references. A recipe change drops the estimate until it is remeasured.
+        String images = services.values().stream().map(service -> String.valueOf(ComposePlan.mapping(service).get("image")))
+                .distinct().sorted().collect(Collectors.joining(" "));
+        var size = downloads.path(images).path(ImagePlatform.hostArchitecture());
+        return new Template(id, name, Objects.toString(info.description(), ""), web,
+                Objects.toString(info.category(), "Other"), community ? null : info.icon(), info.guide(),
+                community ? "Community" : info.source(), info.configuration() == null ? List.of() : List.copyOf(info.configuration()),
+                size.isNumber() ? size.longValue() : null, yaml);
     }
 
     List<Template> list() {
-        return List.copyOf(packaged);
+        return catalog;
     }
 
     private String single(Draft draft) {
@@ -102,7 +123,10 @@ class ProjectTemplates {
         require(draft.yaml() == null && draft.image() == null, "Switch to the editor before changing the source.");
         Template template = list().stream().filter(t -> t.id().equals(draft.template())).findFirst()
                 .orElseThrow(() -> new ComposePlan.Invalid("Reopen Discover to select an available project."));
-        var answers = draft.values() == null ? Map.<String, String>of() : draft.values();
+        return render(template, draft.values() == null ? Map.of() : draft.values(), address, ports);
+    }
+
+    static ComposePlan render(Template template, Map<String, String> answers, String address, IntUnaryOperator ports) {
         var fields = new HashMap<String, String>();
         var secrets = new HashSet<String>();
         for (var field : template.fields()) {

@@ -2,9 +2,17 @@
 
 CE helps an owner run a homelab. A contributor describes a project once. An owner can answer a few questions, review the effects and deploy without writing YAML. Experienced owners can start with an image or bring a Compose project. The same project model drives all three paths.
 
-This is the CE development plan. [The beta manual](first-run.md) describes the released product. Its catalog formats, counts and limits are release facts only. Discover reads [packaged templates](../backend/src/main/resources/projects) and accepts images and pasted YAML through one review. My Apps and Home use the projects in the shared application snapshot. The Community templates are a bundled snapshot. Publishing updates independently remains future work.
+This is the CE development plan. [The beta manual](first-run.md) describes the released product. Its catalog formats, counts and limits are release facts only. Discover reads [packaged templates](../backend/src/main/resources/projects) and accepts images and pasted YAML through one review. My Apps and Home use the projects in the shared application snapshot. Community projects ship as a bundled snapshot. An operator can also supply a reviewed snapshot independently of the Core build.
 
 The development build supports up to eight services, one optional HTTP endpoint, named volumes and generated credentials. Removing containers retains project files, named volumes and secrets. Apps need independent backups. Server-only access is the default. Only enable LAN access on a trusted network after reviewing upstream authentication needs.
+
+## Community publishing
+
+The [Community development channel](https://github.com/autark-labs/community-catalog/tree/development/projects) uses one folder per project. Contributors supply `compose.yaml` and optional `autark.yaml`. Discover infers the web service from the single published port when omitted. Omit ports for a background service.
+
+For the test channel, review the exact catalog commit and run `git archive --format=zip -o community.zip <commit> projects/` in that checkout. Set `AUTARK_COMMUNITY_ARCHIVE` to the absolute path of this trusted local ZIP for the backend process and restart Autark. Check the startup log for the Community count and look up the new listing in Discover. This is a manual, unsigned channel. There is no automatic download or update.
+
+The ZIP replaces the complete Community selection. It cannot override other bundled projects. Core checks the form and renders every project without running Docker. If any project is incompatible, the startup log reports the rejected IDs and Core uses its packaged catalog. Unset the variable and restart to restore the packaged selection. Changing the catalog never redeploys installed apps or changes their saved Compose, access or data. Removing a listing only affects new installs.
 
 ## Installing an image
 
