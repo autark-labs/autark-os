@@ -11,7 +11,6 @@ import {
   ProjectPrimaryButton as Primary,
 } from '@/components/primitives/ProjectButtons';
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { showActionNotification } from '@/lib/actionNotifications';
 import {
   useImagePlatform,
   useProjectAction,
@@ -60,7 +59,7 @@ export function ComposeDialog(props: Props) {
         if (!open) props.close();
       }}
     >
-      <ProjectDialogContent>
+      <ProjectDialogContent compact>
         <ProjectWorkflow {...props} />
       </ProjectDialogContent>
     </Dialog>
@@ -90,10 +89,11 @@ function ProjectWorkflow(props: Props) {
   const install = useProjectAction();
   const [draft, setDraft] = useState(() => initialDraft(props));
   const [review, setReview] = useState<Review>();
-  const [trusted, setTrusted] = useState(false);
+  const [acceptMismatch, setAcceptMismatch] = useState(false);
   const plan = review?.plan;
   const platform = useImagePlatform(draft.image, review?.id);
   const checkingImage = !!draft.image && !!review && platform.isPending;
+  const incompatible = !!draft.image && platform.data?.status === 'mismatch';
   const fields = installed?.fields ?? template?.fields.filter(f => f.type !== 'secret') ?? [];
   const direct = !!draft.template && !fields.length;
   const automaticTemplate = direct ? draft.template : undefined;
@@ -122,7 +122,7 @@ function ProjectWorkflow(props: Props) {
   }, [stage]);
 
   function edit(next: ProjectDraft) {
-    setTrusted(false);
+    setAcceptMismatch(false);
     setDraft(next);
     setReview(undefined);
     preview.reset();
@@ -162,8 +162,8 @@ function ProjectWorkflow(props: Props) {
         ? 'Wait for the current request.'
         : preview.error
           ? 'Review the network setting again before continuing.'
-          : !trusted
-            ? 'Confirm that you trust the images first.'
+          : incompatible && !acceptMismatch
+            ? 'Confirm that you want to try this incompatible image.'
             : '';
   const error = preview.error || install.error;
   const alert = useRef<HTMLDivElement>(null);
@@ -293,21 +293,15 @@ function ProjectWorkflow(props: Props) {
         )}
       </ProjectDialogBody>
       <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-current/10">
-        {review && (
+        {review && incompatible && (
           <label className="mb-2 flex w-full cursor-pointer items-start gap-3 text-[13px]">
             <Checkbox
               className="mt-0.5 border-app-accent/60"
               disabled={pending || checkingImage}
-              checked={trusted}
-              onCheckedChange={v => setTrusted(v === true)}
+              checked={acceptMismatch}
+              onCheckedChange={v => setAcceptMismatch(v === true)}
             />
-            <span>
-              {platform.data?.status === 'mismatch'
-                ? 'I trust this image and understand it may not run on this server.'
-                : plan?.ownerManaged
-                  ? 'I trust this software and will manage its Compose file and backups.'
-                  : 'I trust this software and will handle setup and backups.'}
-            </span>
+            <span>I understand this image may not run on this server. Install it anyway.</span>
           </label>
         )}
         {review && plan ? (
@@ -323,17 +317,7 @@ function ProjectWorkflow(props: Props) {
                 onClick={() =>
                   install.mutate(
                     { reviewId: review.id, projectId: draft.projectId, manageYaml: plan.ownerManaged },
-                    {
-                      onSuccess: () => {
-                        close();
-                        if (installed)
-                          showActionNotification({
-                            ok: true,
-                            title: plan.name + ' queued',
-                            message: 'Follow progress in Activity.',
-                          });
-                      },
-                    },
+                    { onSuccess: close },
                   )
                 }
               >

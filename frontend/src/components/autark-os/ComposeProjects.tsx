@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react';
 import { apiErrorMessage } from '@/api/httpClient';
 import { JobProgress } from '@/components/autark-os/JobProgress';
 import { Button } from '@/components/ui/button';
-import { showActionNotification } from '@/lib/actionNotifications';
 import { useProjectAction } from '@/repositories/discoverRepository';
 import { terminalJob, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
 import { projectAudience, projectStopped, projectUrl, type ProjectView } from '@/types/compose';
@@ -27,18 +26,7 @@ export function StartProject({ start }: { start: () => void }) {
 export function useLifecycleAction() {
   const mutation = useProjectAction();
   function run(project: ProjectView, action: Lifecycle) {
-    mutation.mutate(
-      { id: project.id, action },
-      {
-        onSuccess: () => {
-          showActionNotification({
-            ok: true,
-            title: project.name,
-            message: 'Project action queued. Follow progress in Activity.',
-          });
-        },
-      },
-    );
+    mutation.mutate({ id: project.id, action });
   }
   return { mutation, run };
 }
@@ -109,7 +97,7 @@ export function ProjectControls({
   const [title, hint] = connection();
   return (
     <>
-      {job && <JobProgress job={job} subjectLabel={project.name} compact className="bg-slate-900" />}
+      {job && <JobProgress job={job} subjectLabel={project.name} compact />}
       {mutation.error && (
         <p ref={error} role="alert" className="text-red-800">
           {apiErrorMessage(mutation.error)}

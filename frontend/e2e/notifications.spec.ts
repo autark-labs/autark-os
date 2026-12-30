@@ -4,6 +4,7 @@ import type { AutarkOsJob } from '../src/types/jobs';
 import { installMockApi, expectNoHorizontalOverflow } from './support/mockApi';
 
 async function historyServer(page: Page) {
+  await page.route('**/api/discover/projects', route => route.fulfill({ json: [] }));
   const records: ActivityLog[] = [];
   const server = { offline: false, records, writes: 0 };
   await page.route('**/api/activity**', async (route) => {
@@ -22,6 +23,15 @@ async function historyServer(page: Page) {
     return route.fulfill({ json: records });
   });
   return server;
+}
+
+async function openLauncher(page: Page) {
+  await page.route('**/api/application-state*', route => route.fulfill({ json: {
+    updatedAt: new Date().toISOString(), applications: [],
+    projects: [{ id: 'project-vault', name: 'Vaultwarden', status: 'Running', port: 0, services: ['vault'] }],
+  } }));
+  await page.goto('/home');
+  await expect(page.getByRole('button', { name: 'Copy Vaultwarden' })).toBeAttached();
 }
 
 async function copyAppName(page: Page) {
@@ -81,14 +91,14 @@ test('one compact popup, dismissible without losing history across reload or a n
   const server = await historyServer(page);
   // Plain HTTP on the Pi has getRandomValues, but not randomUUID.
   await page.addInitScript(() => Object.defineProperty(crypto, 'randomUUID', { value: undefined }));
-  await page.goto('/apps');
-  const before = await page.getByRole('heading', { name: 'My Apps', exact: true }).boundingBox();
+  await openLauncher(page);
+  const before = await page.getByRole('heading', { name: 'Your Apps', exact: true }).boundingBox();
   await copyAppName(page);
   const popup = page.locator('[data-sonner-toast]');
   await expect(popup).toContainText('App name copied');
   await expect.poll(() => server.records.length).toBe(1);
   expect(server.records[0].message).toBe('Ready to paste.');
-  expect(await page.getByRole('heading', { name: 'My Apps', exact: true }).boundingBox()).toEqual(before);
+  expect(await page.getByRole('heading', { name: 'Your Apps', exact: true }).boundingBox()).toEqual(before);
   await copyAppName(page);
   await expect.poll(() => server.records.length).toBe(2);
   await expect(popup).toHaveCount(1);
@@ -127,7 +137,7 @@ test('unsaved feedback is honest, retryable and compact on mobile', async ({ pag
   await installMockApi(page, 'idle');
   const server = await historyServer(page);
   server.offline = true;
-  await page.goto('/apps');
+  await openLauncher(page);
   await copyAppName(page);
   const details = page.locator('[data-sonner-toast]').getByRole('button', { name: 'Details', exact: true });
   await details.focus();
@@ -360,7 +370,7 @@ test('history interleaves jobs and receipts by actual time, newest first without
   const panel = page.getByRole('tabpanel');
   const summaries = panel.locator('summary');
   await expect(summaries).toHaveCount(5);
-  expect(await summaries.locator('span').allTextContents()).toEqual([
+  expect(await summaries.locator(':scope > span:not([role])').allTextContents()).toEqual([
     'Result 2', 'Install completed', 'Result 1', 'Result 0', 'Result 3',
   ]);
   await expect(panel.getByRole('heading')).toHaveCount(0);

@@ -149,3 +149,14 @@ test('terminal jobs never describe an operation as still running', () => {
   assert.equal(actionNotificationFromJob({ type: 'install_app', status: 'cancelled' }).title, 'Install cancelled');
   assert.equal(actionNotificationFromJob({ type: 'install_app', status: 'succeeded', subjectId: 'syncthing' }).message, 'Install for syncthing completed.');
 });
+
+test('project jobs use the same readable app name across phases and keep opaque IDs out of messages', () => {
+  const job = { subjectId: 'project-abcdef', type: 'install_app', steps: [{ label: 'Install Family Photos' }] };
+  assert.equal(actionNotificationFromJob({ ...job, status: 'running' }).title, 'Installing Family Photos');
+  assert.equal(actionNotificationFromJob({ ...job, status: 'succeeded' }).title, 'Family Photos installed');
+  const failed = actionNotificationFromJob({ ...job, steps: [{ label: 'Compose' }], status: 'failed', error: { message: 'Port already in use.' } });
+  assert.equal(failed.message, 'Port already in use.');
+  assert.equal(failed.sticky, true);
+  assert.doesNotMatch(failed.title, /project-|Compose/);
+  assert.equal(actionNotificationFromJob({ ...job, type: 'stop_app', steps: [{ label: 'stop Family Photos' }], status: 'succeeded' }).title, 'Family Photos stopped');
+});

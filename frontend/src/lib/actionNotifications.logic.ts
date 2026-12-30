@@ -59,7 +59,54 @@ export function actionNotificationFromError(error: unknown, fallbackTitle = 'Act
   };
 }
 
-export function actionNotificationFromJob(job: ActionNotificationJob = {}) {
+// Project IDs are opaque. Compose supplies an owner-facing action label in its first step.
+export function projectJobName(job: ActionNotificationJob) {
+  const label = job.steps?.[0]?.label ?? '';
+  return label.match(/^(?:Install|Redeploy|start|stop|restart|remove|Back up) (.+)$/i)?.[1];
+}
+
+const projectActions: Record<string, [string, string, string]> = {
+  install_app: ['Install', 'Installing', 'installed'],
+  save_app_settings: ['Redeploy', 'Redeploying', 'redeployed'],
+  start_app: ['Start', 'Starting', 'started'],
+  stop_app: ['Stop', 'Stopping', 'stopped'],
+  restart_app: ['Restart', 'Restarting', 'restarted'],
+  uninstall_app: ['Remove containers for', 'Removing containers for', 'containers removed'],
+  backup: ['Back up', 'Backing up', 'backed up'],
+  backup_restore: ['Restore', 'Restoring', 'restored'],
+};
+
+function projectFeedback(job: ActionNotificationJob, subject?: string) {
+  const name = subject || projectJobName(job);
+  const app = name || 'the app';
+  const [action, running, done] = projectActions[job.type ?? ''] ?? ['Update', 'Updating', 'updated'];
+  const task = name ? action + ' ' + name : jobOperationLabel(job.type);
+  switch (job.status) {
+    case 'failed':
+      return {
+        title: 'Couldn’t ' + action.toLowerCase() + ' ' + app,
+        message: job.error?.message || 'Open Activity for details.',
+        severity: 'error', sticky: true,
+      };
+    case 'succeeded':
+      return {
+        title: (name || 'App') + ' ' + done,
+        message: job.type === 'backup' ? 'Download your encrypted copy in My Apps.'
+          : job.type === 'backup_restore' ? 'The restored app is stopped. Review it in My Apps.'
+          : job.type === 'install_app' ? 'Check My Apps for status and setup.' : '',
+        severity: 'success', sticky: false,
+      };
+    case 'cancelled':
+      return { title: task + ' cancelled', message: '', severity: 'info', sticky: false };
+    case 'queued':
+      return { title: task + ' queued', message: 'Waiting to start.', severity: 'info', sticky: false };
+    default:
+      return { title: running + ' ' + app, message: '', severity: 'info', sticky: false };
+  }
+}
+
+export function actionNotificationFromJob(job: ActionNotificationJob = {}, subject?: string) {
+  if (job.subjectId?.startsWith('project-')) return projectFeedback(job, subject);
   const type = job.type || '';
   const status = String(job.status || '').toLowerCase();
   const failed = status === 'failed';

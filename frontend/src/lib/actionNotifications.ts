@@ -1,7 +1,9 @@
+import { createElement } from 'react';
+import { FeedbackIcon, ProgressDescription } from '@/components/autark-os/JobFeedback';
 import { toast } from 'sonner';
 import type { AutarkOsJob } from '@/types/jobs';
 import type { AutarkOsAction } from '@/types/app';
-import { actionNotificationFromError, actionNotificationFromJob, actionNotificationFromResult, notificationToastMethod } from './actionNotifications.logic';
+import { actionNotificationFromError, actionNotificationFromJob, actionNotificationFromResult, notificationToastMethod, projectJobName } from './actionNotifications.logic';
 import { setAutarkOsJobCache, terminalJob } from '@/repositories/jobRepository';
 import { queryClient } from '@/repositories/queryClient';
 import { adminSessionEnded } from './adminSecuritySession';
@@ -44,6 +46,19 @@ export function showJobNotification(job: AutarkOsJob) {
   return showNotification(actionNotificationFromJob(job), job.jobId, !terminalJob(job));
 }
 
+export function showProjectProgress(job: AutarkOsJob, queued: number, paused: boolean) {
+  const running = job.status === 'running' && !paused;
+  const result = actionNotificationFromJob(job);
+  const label = job.type === 'install_app' ? 'Installation of ' + (projectJobName(job) || 'app') : result.title;
+  return showNotification(paused
+    ? { ...result, title: 'Progress unavailable', message: 'Waiting for a status update.' }
+    : result, job.jobId, true, {
+    tone: paused ? 'info' : job.status,
+    label: running ? label : undefined,
+    queued,
+  });
+}
+
 export function dismissActionPopup() { toast.dismiss(resultToastId); }
 
 export function createNotificationReceipt(notification: ActionNotification, jobId?: string): NotificationReceipt {
@@ -57,15 +72,19 @@ export function createNotificationReceipt(notification: ActionNotification, jobI
   };
 }
 
-function showNotification(notification: ActionNotification, jobId?: string, activeJob = false) {
+function showNotification(notification: ActionNotification, jobId?: string, activeJob = false,
+  progress?: { tone: string; label?: string; queued: number }) {
   // Late completions from the previous session must not expose app details on
   // the login screen. Session feedback itself explicitly opts out of history.
   if (adminSessionEnded() && notification.persist !== false) return notification;
   const method = notificationToastMethod(notification.severity);
   toast[method](notification.title, {
     id: resultToastId,
-    description: notification.message || undefined,
-    duration: notification.sticky ? Infinity : undefined,
+    icon: progress ? createElement(FeedbackIcon, { tone: progress.tone }) : undefined,
+    description: progress
+      ? createElement(ProgressDescription, { ...progress, message: notification.message })
+      : notification.message ? createElement('span', { className: 'line-clamp-2' }, notification.message) : undefined,
+    duration: notification.sticky || progress ? Infinity : undefined,
     action: notification.persist === false ? undefined : {
       label: 'Details',
       onClick: (event) => {

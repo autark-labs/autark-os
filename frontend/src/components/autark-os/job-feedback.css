@@ -1,0 +1,74 @@
+.feedback-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2.375rem;
+  height: 2.375rem;
+  border-radius: 0.75rem;
+  background: #cfeaf4;
+  color: #11647f;
+}
+.feedback-icon svg {
+  width: 55%;
+  height: 55%;
+}
+.feedback-icon[data-tone='success'] {
+  background: #cdeee3;
+  color: #086144;
+}
+.feedback-icon[data-tone='warning'] {
+  background: #ffedbf;
+  color: #894800;
+}
+.feedback-icon:is([data-tone='error'], [data-tone='critical']) {
+  background: #fee1de;
+  color: #ae2e28;
+}
+.activity-panel .feedback-icon {
+  width: 1.625rem;
+  height: 1.625rem;
+  border-radius: 0.5rem;
+}
+.feedback-card {
+  background: #edf9ff;
+  color: #11283c;
+  border: 1px solid #c9e0eb;
+  border-radius: 1rem;
+  padding: 0.875rem;
+  box-shadow: 0 4px 16px #01081518;
+}
+.job-track {
+  display: block;
+  margin-top: 0.5rem;
+  height: 6px;
+  border-radius: 6px;
+  background: #c9e0eb;
+  overflow: hidden;
+}
+.job-track::after {
+  content: '';
+  display: block;
+  width: 40%;
+  height: 100%;
+  background: #0e7490;
+  border-radius: inherit;
+  animation: job-progress 1.4s ease-in-out infinite alternate;
+}
+@keyframes job-progress {
+  from { transform: translateX(0); }
+  to { transform: translateX(150%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .job-track::after {
+    animation: none;
+    width: 100%;
+    background: repeating-linear-gradient(120deg, #077089 0 6px, #c9e0eb 6px 12px);
+  }
+}
+
+/* Background progress must not cover another app’s form or its footer. */
+@media (max-width: 86rem) {
+  .project-dialog [data-sonner-toast]:has(.feedback-icon:is([data-tone='running'], [data-tone='queued'])) {
+    visibility: hidden;
+  }
+}

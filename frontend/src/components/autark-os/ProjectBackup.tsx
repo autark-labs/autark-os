@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { ProjectDarkControlButton as Control } from '@/components/primitives/ProjectButtons';
-import { showActionNotification } from '@/lib/actionNotifications';
 import { useBackupInfo, useProjectTransfer } from '@/repositories/discoverRepository';
 import { formatBackupBytes } from '@/pages/BackupsPage/BackupsPage.logic';
 import { projectStopped, type ProjectView } from '@/types/compose';
@@ -31,11 +30,6 @@ function TransferForm({ id, close }: { id?: string; close?: () => void }) {
       {
         onSuccess: () => {
           form.reset();
-          showActionNotification({
-            ok: true,
-            title: id ? 'Backup queued' : 'Restore queued',
-            message: id ? 'When finished, download your copy here.' : 'Follow progress in Activity. The restored app starts out stopped.',
-          });
           close?.();
         },
         onError: e => setError(apiErrorMessage(e)),

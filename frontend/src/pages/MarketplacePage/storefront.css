@@ -103,56 +103,6 @@
     transform: scale(1.035);
   }
 }
-.install-progress {
-  display: flex;
-  align-items: center;
-  gap: 0.875rem;
-  position: sticky;
-  bottom: 1rem;
-  z-index: 12;
-  align-self: center;
-  cursor: pointer;
-  max-width: 100%;
-  width: 27rem;
-  padding: 1rem;
-  background: #edf9ff;
-  color: #11283c;
-  box-shadow:
-    0 14px 44px #01081588,
-    0 2px 8px #0003;
-  border-radius: 1rem;
-  border: 1px solid white;
-}
-.install-track {
-  height: 7px;
-  border-radius: 6px;
-  background: #c9e0eb;
-  overflow: hidden;
-}
-.install-track:after {
-  content: '';
-  display: block;
-  width: 40%;
-  height: 100%;
-  background: var(--color-cyan-700);
-  border-radius: inherit;
-  animation: installing 1.4s ease-in-out infinite alternate;
-}
-@keyframes installing {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(150%);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .install-track:after {
-    animation: none;
-    width: 100%;
-    background: repeating-linear-gradient(120deg, #077089 0 6px, #c9e0eb 6px 12px);
-  }
-}
 @media (max-width: 1270px) {
   .store-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -7,7 +7,8 @@ import { Activity, ArrowUpRight, ExternalLink, HardDrive, Settings, ShieldCheck,
 import { Button } from '@/components/ui/button';
 import { useCurrentActivity } from '@/components/autark-os/NotificationCenter';
 import { OPEN_ACTIVITY_EVENT } from '@/lib/actionNotifications';
-import { currentJobStepText, jobTypeLabel } from '@/repositories/jobRepository';
+import { FeedbackIcon } from '@/components/autark-os/JobFeedback';
+import { actionNotificationFromJob } from '@/lib/actionNotifications.logic';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import type { HomeSystemMetric } from '../extensions/OverviewPage.systemStatus';
@@ -81,16 +82,15 @@ export function HomeActivity() {
   const job = active[0];
   if (checking || (!unavailable && !job && !current)) return null;
   const action = current?.primaryAction;
-  const title = unavailable ? 'Activity unavailable' : job ? jobTypeLabel(job.type) : current?.title;
-  const detail = unavailable ? 'Open Activity to try again.' : job
-    ? job.status === 'queued' ? 'Queued' : currentJobStepText(job, 'Working')
-    : current?.body;
+  const notice = job && actionNotificationFromJob(job);
+  const title = unavailable ? 'Activity unavailable' : notice?.title ?? current?.title;
+  const detail = unavailable ? 'Open Activity to try again.' : notice?.message ?? current?.body;
   return (
     <section aria-label="Home activity" className="flex flex-wrap items-center gap-4 rounded-2xl border border-sky-300/20 bg-slate-950/80 p-5">
-      <Activity className="size-5 text-cyan-200" />
+      {job && !unavailable ? <FeedbackIcon tone={job.status} /> : <Activity className="size-5 text-cyan-200" />}
       <div className="min-w-0 flex-1 basis-48 break-words">
         <h2 className="text-base font-semibold">{title}</h2>
-        <p className="mt-1 text-sm text-slate-300">{detail}</p>
+        {detail && <p className="mt-1 text-sm text-slate-300">{detail}</p>}
       </div>
       {!unavailable && !job && action?.route && !action.disabled ? (
         <Button asChild><Link to={action.route}>{action.label}</Link></Button>

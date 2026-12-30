@@ -1,5 +1,5 @@
-import { CircleCheckIcon, InfoIcon, Loader2Icon, OctagonXIcon, TriangleAlertIcon } from 'lucide-react';
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { FeedbackIcon } from '@/components/autark-os/JobFeedback';
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Toaster as Sonner, type ToasterProps } from 'sonner';
 
@@ -49,26 +49,21 @@ const Toaster = ({ ...props }: ToasterProps) => {
     offset={16}
     mobileOffset={16}
     icons={{
-      success: <CircleCheckIcon className="size-4" />,
-      info: <InfoIcon className="size-4" />,
-      warning: <TriangleAlertIcon className="size-4" />,
-      error: <OctagonXIcon className="size-4" />,
-      loading: <Loader2Icon className="size-4 animate-spin" />,
+      success: <FeedbackIcon tone="success" />,
+      info: <FeedbackIcon tone="info" />,
+      warning: <FeedbackIcon tone="warning" />,
+      error: <FeedbackIcon tone="error" />,
     }}
-    style={{
-      '--normal-bg': 'var(--popover)',
-      '--normal-text': 'var(--popover-foreground)',
-      '--normal-border': 'var(--border)',
-      '--border-radius': 'var(--radius)',
-    } as CSSProperties}
-    theme="dark"
+    theme="light"
     toastOptions={{
       classNames: {
-        toast: '!w-full !gap-2 !p-3 !text-xs',
+        toast: 'feedback-card !w-full !gap-3 !rounded-2xl !border-sky-100 !bg-[#edf9ff] !p-3.5 !text-[#11283c]',
+        icon: '!m-0 !size-auto !shrink-0',
         content: 'min-w-0 flex-1',
-        title: 'line-clamp-2 !font-medium',
-        description: 'line-clamp-2 !text-xs !text-muted-foreground',
-        actionButton: '!m-0 !shrink-0 !bg-secondary !text-secondary-foreground',
+        title: 'line-clamp-2 !text-sm !font-semibold',
+        description: '!text-[13px] !text-[#425e72]',
+        actionButton: '!m-0 !shrink-0 !bg-transparent !px-1 !text-[13px] !font-semibold !text-cyan-800',
+        closeButton: '!bg-white !text-slate-800',
       },
     }}
     {...props}

@@ -4,6 +4,12 @@ import { ProjectDisclosure } from '@/components/autark-os/ProjectDialogContent';
 import { useTailscaleStatusQuery } from '@/repositories/networkRepository';
 import type { ProjectAudience, ProjectReview as Review } from '@/types/compose';
 
+const accessOptions = {
+  server: { label: 'This server', icon: Server, hint: 'Only this server can open it. You won’t have access from your laptop or phone.' },
+  lan: { label: 'Home network', icon: Wifi, hint: 'Anyone on your home network can reach the setup page. The connection is unencrypted.' },
+  private: { label: 'Tailscale', icon: LockKeyhole, hint: 'Only devices allowed by your Tailscale rules can open it, including during setup.' },
+};
+
 type Props = {
   review: Review;
   editing: boolean;
@@ -33,69 +39,43 @@ export function ProjectReview({ review, editing, audience, pending, updating, se
         </div>
       )}
       {plan.port ? (
-        <fieldset className="project-decision grid gap-2" aria-busy={updating}>
-          <legend className="sr-only">Access</legend>
-          <h3 className="mb-1 text-lg font-semibold">Where will you use {plan.name}?</h3>
-          {(
-            [
-              {
-                allow: 'server',
-                icon: Server,
-                label: 'Only on this server',
-                hint: 'You can’t open it from your laptop or phone.',
-              },
-              {
-                allow: 'lan',
-                icon: Wifi,
-                label: 'On my home network',
-                hint: 'Everyone on this network can open the app, even during setup. The connection isn’t encrypted.',
-              },
-              {
-                allow: 'private',
-                icon: LockKeyhole,
-                label: 'Privately with Tailscale',
-                hint: ready
-                  ? 'Devices allowed by your Tailscale network can open this app over HTTPS, even during setup.'
-                  : 'Connect this server and enable MagicDNS and HTTPS in Tailscale first.',
-              },
-            ] as const
-          ).map(({ allow, icon: Icon, label, hint }) => (
-            <label
-              key={label}
-              className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-300 bg-white/50 p-3 has-checked:border-cyan-700 has-checked:bg-white"
-            >
-              <input
-                className="size-4 shrink-0 accent-cyan-700 [color-scheme:light]"
-                type="radio"
-                name="access"
-                checked={audience === allow}
-                disabled={allow === 'private' && !ready}
-                aria-disabled={pending}
-                onChange={() => {
-                  if (!pending) setAccess(allow);
-                }}
-              />
-              <span className="grid gap-1">
-                <b>{label}</b>
-                <span className="text-xs text-slate-600">{hint}</span>
-              </span>
-              <Icon className="ml-auto hidden size-5 shrink-0 text-slate-600 sm:block" />
-            </label>
-          ))}
+        <fieldset className="project-decision project-access" aria-busy={updating}>
+          <legend className="sr-only">Who can open {plan.name}?</legend>
+          <h3 aria-hidden className="font-semibold">Who can open {plan.name}?</h3>
+          <div className="access-options">
+            {(Object.keys(accessOptions) as ProjectAudience[]).map(value => {
+              const { label, icon: Icon } = accessOptions[value];
+              const disabled = value === 'private' && !ready;
+              return (
+                <label key={value}>
+                  <input
+                    type="radio"
+                    name="access"
+                    checked={audience === value}
+                    disabled={disabled}
+                    aria-disabled={disabled || pending}
+                    aria-describedby="access-hint"
+                    onChange={() => {
+                      if (!pending) setAccess(value);
+                    }}
+                  />
+                  <Icon aria-hidden />
+                  {label}
+                </label>
+              );
+            })}
+          </div>
+          <p id="access-hint" role="status" className="text-[13px] leading-5 text-slate-700">
+            {audience === 'private' && !ready
+              ? 'Tailscale needs a connection, MagicDNS and HTTPS on this server.'
+              : accessOptions[audience].hint}
+            {updating && <span className="sr-only"> Checking access…</span>}
+          </p>
           {!ready && (
-            <a className="w-fit text-xs underline" href="/access?tab=advanced" target="_blank" rel="noopener noreferrer">
+            <a className="text-xs font-medium underline underline-offset-2" href="/access?tab=advanced" target="_blank" rel="noopener noreferrer">
               Set up Tailscale in Access ↗
             </a>
           )}
-          <span role="status" className="sr-only">
-            {updating
-              ? 'Checking access…'
-              : audience === 'private'
-                ? 'Tailscale'
-                : audience === 'lan'
-                  ? 'Home network'
-                  : 'Server only'}
-          </span>
         </fieldset>
       ) : (
         <div className="project-decision">This app has no web page. No port will be shared outside the project.</div>
@@ -103,8 +83,8 @@ export function ProjectReview({ review, editing, audience, pending, updating, se
       <p className="flex gap-2 text-[13px]">
         <Database aria-hidden className="mt-0.5 size-4 shrink-0" />
         {persistent
-          ? 'Updates keep files in saved folders. Keep a separate backup too.'
-          : 'This app has no saved folder. Updating it may erase files stored inside it.'}
+          ? 'Updates keep your saved folders. You can make an encrypted backup in My Apps.'
+          : 'This app has no saved folders. Updating it can erase files stored inside the app.'}
       </p>
       <ProjectDisclosure icon={Code2} title="Technical details">
         <div className="grid min-w-0 grid-cols-1 gap-3 text-xs">

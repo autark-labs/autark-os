@@ -12,6 +12,7 @@ for (const width of [320, 390, 1440]) {
     await page.setViewportSize({ width, height: 960 });
     let load!: () => void;
     let approve!: () => void;
+    await page.route('**/api/network/tailscale/status', route => route.fulfill({ json: { connected: false } }));
     const catalog = new Promise<void>(resolve => { load = resolve; });
     const access = new Promise<void>(resolve => { approve = resolve; });
     await page.route('**/api/discover/projects', async route => {
@@ -35,23 +36,31 @@ for (const width of [320, 390, 1440]) {
     await setup.click();
     const dialog = page.getByRole('dialog');
     const install = dialog.getByRole('button', { name: 'Install', exact: true });
-    const lan = dialog.getByRole('radio', { name: /home network/ });
+    const lan = dialog.getByRole('radio', { name: /Home network/ });
     await expect(lan).toBeVisible();
     const bounds = await dialog.boundingBox();
-    const checkbox = await lan.boundingBox();
-    await dialog.getByRole('checkbox', { name: /trust/ }).click();
+    const positionBefore = await lan.boundingBox();
+    await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+    await expect(dialog.getByRole('radio', { name: 'This server' })).toBeChecked();
+    await expect(dialog.getByText(/Only this server/)).toBeVisible();
+    await expect(dialog.getByText(/unencrypted/)).toHaveCount(0);
+    await expect(dialog.getByRole('radio', { name: 'Tailscale' })).toBeDisabled();
+    await expect(dialog.getByRole('link', { name: /Set up Tailscale/ })).toBeVisible();
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await expect(install).toBeEnabled();
     expect(await dialog.boundingBox()).toEqual(bounds);
     await lan.focus();
     await page.keyboard.press('Space');
     await expect(install).toBeDisabled();
     expect(await dialog.boundingBox()).toEqual(bounds);
-    expect(await lan.boundingBox()).toEqual(checkbox);
+    expect(await lan.boundingBox()).toEqual(positionBefore);
     approve();
     await expect(dialog).toContainText('192.168.1.10');
+    await expect(dialog.getByText(/unencrypted/)).toBeVisible();
+    await expect(dialog.getByText(/Only this server/)).toHaveCount(0);
     await expect(install).toBeEnabled();
     expect(await dialog.boundingBox()).toEqual(bounds);
-    expect(await lan.boundingBox()).toEqual(checkbox);
+    expect(await lan.boundingBox()).toEqual(positionBefore);
     await expect(lan).toBeFocused();
     await expect(dialog.getByText('example/test', { exact: true })).toBeHidden();
     await dialog.getByText('Technical details').click();
@@ -83,8 +92,9 @@ test('My Apps opens the installed Compose and approves only the reviewed project
   await page.getByLabel('Compose YAML').fill(next);
   await page.getByRole('button', { name: 'Review', exact: true }).click();
   await expect(page.getByText('web · image changed')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Redeploy' })).toBeDisabled();
-  await page.getByRole('checkbox', { name: /manage its Compose file/ }).click();
+  await expect(page.getByRole('button', { name: 'Redeploy' })).toBeEnabled();
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await expect(page.getByText(/guided settings form will be unavailable/)).toBeVisible();
   const request = page.waitForRequest('**/project-test/redeploy');
   await page.getByRole('button', { name: 'Redeploy' }).click();
   expect((await request).postDataJSON()).toEqual({ reviewId: 'revision-review', approved: true, manageYaml: true });
@@ -146,7 +156,7 @@ test('install hands off to the running job and keeps Discover usable with a queu
     return route.fulfill({ json: job });
   });
   await page.goto('/discover?app=test');
-  await page.getByRole('checkbox', { name: /trust/ }).click();
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
   await page.getByRole('button', { name: 'Install', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('progressbar', { name: 'Installation of Test app' })).toBeInViewport();
@@ -175,11 +185,11 @@ test('Tailscale review keeps the app off the LAN and My Apps opens only its veri
   await page.getByRole('button', { name: 'Set up Test app' }).click();
   const dialog = page.getByRole('dialog');
   const bounds = await dialog.boundingBox();
-  const privateAccess = dialog.getByRole('radio', { name: /Privately with Tailscale/ });
+  const privateAccess = dialog.getByRole('radio', { name: /Tailscale/ });
   await privateAccess.click();
   await expect(privateAccess).toBeChecked();
   await expect(dialog).toContainText(privateUrl);
-  await expect(dialog.getByRole('radio', { name: /home network/ })).not.toBeChecked();
+  await expect(dialog.getByRole('radio', { name: /Home network/ })).not.toBeChecked();
   expect(await dialog.boundingBox()).toEqual(bounds);
   const project = { ...plan, id: 'project-web', status: 'Running', services: ['web'], privateAccess: true, privateUrl };
   const projects = [project,
@@ -279,11 +289,15 @@ test('image review keeps advanced settings and asks about a platform mismatch be
   expect(checks).toBe(0);
   const bounds = await dialog.boundingBox();
   await dialog.getByRole('button', { name: 'Review' }).click();
-  await expect(dialog.getByRole('checkbox')).toBeDisabled();
+  const install = dialog.getByRole('button', { name: 'Install', exact: true });
+  await expect(install).toBeDisabled();
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
   await expect(dialog.getByText('Checking image compatibility…', { exact: true }).first()).toBeVisible();
   finish();
   await expect(dialog.getByText(/doesn’t list a build for linux/)).toBeVisible();
-  await expect(dialog.getByRole('checkbox', { name: /may not run/ })).toBeEnabled();
+  await expect(install).toBeDisabled();
+  await dialog.getByRole('checkbox', { name: /may not run/ }).click();
+  await expect(install).toBeEnabled();
   expect(drafts).toEqual([{ name: 'Web', image, webPort: 80, folder: '/data\n/config', environment: 'TZ=UTC',
     options: { hostPort: 19080, restart: 'on-failure', cpus: '0.5', memoryMiB: 256 } }]);
   expect(await dialog.boundingBox()).toEqual(bounds);
@@ -294,6 +308,7 @@ test('image review keeps advanced settings and asks about a platform mismatch be
   await expect(dialog.getByLabel('Server port')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Review' }).click();
   await expect(dialog.getByText(/doesn’t list a build for linux/)).toBeVisible();
+  await expect(install).toBeDisabled();
   expect(drafts[1]).not.toHaveProperty('webPort');
   expect(drafts[1]).not.toHaveProperty('options.hostPort');
   expect(checks).toBe(1);
@@ -318,7 +333,7 @@ test('a headless image can be queued with unknown platform metadata without crea
   await expect(dialog.getByText(/Platform support is unknown/)).toBeVisible();
   await expect(dialog.getByText(/no web page/)).toBeVisible();
   await expect(dialog.getByRole('radio')).toHaveCount(0);
-  await dialog.getByRole('checkbox', { name: /trust/ }).click();
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
   const request = page.waitForRequest('**/api/discover/projects/install');
   await dialog.getByRole('button', { name: 'Install', exact: true }).click();
   expect((await request).postDataJSON()).toEqual({ reviewId: 'local', approved: true, manageYaml: false });
@@ -364,4 +379,34 @@ test('My Apps separates redacted export, stopped-app backup and restore to a new
   await dialog.getByRole('button', { name: 'Restore as a separate app' }).click();
   expect((await upload).headers()['x-autark-restore']).toBe('copy');
   await expect(dialog).toHaveCount(0);
+});
+
+test('one project popup follows the job through queue, progress and completion without a duplicate history record', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  const job = {
+    jobId: 'one', subjectId: 'project-example', status: 'queued', type: 'install_app',
+    steps: [{ id: 'compose:test', status: 'pending', label: 'Install Test app' }],
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+  };
+  let receipts = 0;
+  await page.route('**/api/activity**', route => {
+    if (route.request().method() === 'POST') receipts++;
+    return route.fulfill({ json: [] });
+  });
+  await page.route('**/api/jobs', route => route.fulfill({ json: [job] }));
+  await page.route('**/api/discover/projects', route => route.fulfill({ json: [template] }));
+  await page.goto('/discover');
+  const popup = page.locator('[data-sonner-toast]');
+  await expect(popup).toContainText('Test app queued');
+  await expect(popup.getByRole('progressbar')).toHaveCount(0);
+  job.status = 'running';
+  await expect(popup).toContainText('Installing Test app');
+  await expect(popup.getByRole('progressbar')).toBeVisible();
+  job.status = 'succeeded';
+  await expect(popup).toContainText('Test app installed');
+  await expect(popup.getByRole('progressbar')).toHaveCount(0);
+  await expect(popup.locator('[data-tone="success"]')).toHaveCount(1);
+  await popup.getByRole('button', { name: 'Details' }).click();
+  await expect(page.locator('summary').filter({ hasText: 'Test app installed' })).toHaveCount(1);
+  expect(receipts).toBe(0);
 });

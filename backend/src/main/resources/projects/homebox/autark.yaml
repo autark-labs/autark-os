@@ -1,7 +1,7 @@
 name: Homebox
 category: Home
-description: Keep a household inventory with photos and receipts. Register your first account on the server. Registration
-  is open by default. Back up the inventory folder and the generated secret together.
+description: Keep track of belongings, photos and receipts. Create your first account after installation.
+  Anyone who can reach the app can register by default.
 guide: https://homebox.software/en/quick-start/install/
 source: Community
 web: inventory

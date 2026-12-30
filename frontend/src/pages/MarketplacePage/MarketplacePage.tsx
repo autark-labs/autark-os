@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Boxes, ChevronDown, FileCode2, LoaderCircle, Plus } from 'lucide-react';
+import { Boxes, ChevronDown, FileCode2, Plus } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { apiErrorMessage } from '@/api/httpClient';
 import { PageLoadingState } from '@/components/autark-os/PageLoadingState';
@@ -38,36 +38,6 @@ function openInstallActivity() {
 function installationTemplate(job: AutarkOsJob) {
   const step = job.steps[0]?.id;
   return step?.startsWith('compose:') ? step.slice('compose:'.length) : undefined;
-}
-
-function InstallationProgress({
-  jobs,
-  templates,
-  paused,
-}: {
-  jobs: AutarkOsJob[];
-  templates: ProjectTemplate[];
-  paused: boolean;
-}) {
-  const active = jobs.find(job => job.status === 'running') ?? jobs.at(-1);
-  if (!active) return null;
-  const template = templates.find(t => t.id === installationTemplate(active));
-  const name = template?.name ?? active.steps[0]?.label.replace(/^Install /, '') ?? 'app';
-  return (
-    <button className="install-progress" onClick={openInstallActivity} title="See installation activity">
-      <ProjectIcon template={template} name={name} className="size-10" />
-      <span className="grid min-w-0 flex-1 gap-2">
-        <span className="flex items-center gap-2">
-          {!paused && <LoaderCircle className="size-4 shrink-0 animate-spin text-cyan-700 motion-reduce:animate-none" />}
-          <b role="status" className="truncate">
-            {paused ? 'Progress unavailable' : active.status === 'queued' ? 'Queued' : 'Installing'} · {name}
-          </b>
-          {jobs.length > 1 && <span className="ml-auto shrink-0 text-xs text-cyan-800">+{jobs.length - 1} queued</span>}
-        </span>
-        {!paused && <span role="progressbar" aria-label={'Installation of ' + name} className="install-track" />}
-      </span>
-    </button>
-  );
 }
 
 export default function MarketplacePage() {
@@ -261,7 +231,6 @@ export default function MarketplacePage() {
               )}
             </ApplicationStateContent>
           )}
-          <InstallationProgress jobs={queue} templates={templates} paused={jobs.isError} />
         </div>
       </ExtensionActionTarget>
     </PageShell>

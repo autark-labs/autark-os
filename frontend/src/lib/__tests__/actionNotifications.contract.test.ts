@@ -11,8 +11,6 @@ function source(relativePath) {
 
 test('story 9 pages route mutation feedback through shared action notification helper', () => {
   const mutationSurfaces = [
-    'src/components/autark-os/ComposeProjects.tsx',
-    'src/pages/MarketplacePage/ComposeDialog.tsx',
     'src/pages/NetworkPage/NetworkPage.tsx',
     'src/pages/SettingsPage/useSettingsPageController.ts',
     'src/pages/StoragePage/StoragePage.tsx',
@@ -25,6 +23,18 @@ test('story 9 pages route mutation feedback through shared action notification h
     assert.doesNotMatch(fileSource, /from 'sonner'/, `${relativePath} should not directly import sonner`);
     assert.doesNotMatch(fileSource, /toast\.(success|info|warning|error)\(/, `${relativePath} should not call sonner directly`);
   }
+});
+
+test('project actions share the job observer instead of writing duplicate queued receipts', () => {
+  for (const file of [
+    'src/components/autark-os/ComposeProjects.tsx',
+    'src/components/autark-os/ProjectBackup.tsx',
+    'src/pages/MarketplacePage/ComposeDialog.tsx',
+  ]) {
+    assert.match(source(file), /useProject(Action|Transfer)/);
+    assert.doesNotMatch(source(file), /showActionNotification/);
+  }
+  assert.match(source('src/components/autark-os/NotificationCenter.tsx'), /showProjectProgress/);
 });
 
 test('recovery completion feedback belongs to the global job observer', () => {

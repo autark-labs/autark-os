@@ -1,12 +1,13 @@
 import { dismissedRecommendationsKey } from '@/lib/adminSecuritySession';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Bell, Check, ChevronRight, CircleAlert, Info, Loader2, X } from 'lucide-react';
+import { Bell, Check, ChevronRight, CircleAlert, Loader2, X } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { invalidateNetworkQueries } from '@/repositories/networkRepository';
 import { systemQueryKeys } from '@/repositories/systemRepository';
 import { ActivityAPIClient } from '@/api/ActivityAPIClient';
 import { httpClient } from '@/api/httpClient';
+import { FeedbackIcon } from './JobFeedback';
 import { CancelQueuedInstall } from './CancelQueuedInstall';
 import { invalidateApplicationState } from '@/repositories/applicationStateRepository';
 import { invalidateDiscoverQueries, usageKey } from '@/repositories/discoverRepository';
@@ -15,7 +16,7 @@ import { Button } from '@/components/ui/button';
 import { NotificationModalHost } from '@/components/ui/sonner';
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { ACTION_NOTIFICATION_EVENT, OPEN_ACTIVITY_EVENT, createNotificationReceipt, dismissActionPopup, showActionErrorNotification, showActionNotification, showJobNotification, type NotificationReceipt } from '@/lib/actionNotifications';
+import { ACTION_NOTIFICATION_EVENT, OPEN_ACTIVITY_EVENT, createNotificationReceipt, dismissActionPopup, showActionErrorNotification, showActionNotification, showJobNotification, showProjectProgress, type NotificationReceipt } from '@/lib/actionNotifications';
 import { actionNotificationFromJob } from '@/lib/actionNotifications.logic';
 import { appBrowserAccessReason } from '@/lib/appBrowserAccess';
 import { formatLocalizedDateTime } from '@/lib/dateTime';
@@ -70,6 +71,19 @@ function useNotificationState() {
     return () => window.removeEventListener(ACTION_NOTIFICATION_EVENT, receive);
   }, [saveReceipt]);
 
+  const active = (jobs.data ?? []).filter(job => !terminalJob(job)).sort((a, b) =>
+    Number(a.status === 'queued') - Number(b.status === 'queued') || Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  const project = active.find(job => job.subjectId?.startsWith('project-'));
+  const waiting = active.filter(job => job !== project && job.status === 'queued' && job.subjectId?.startsWith('project-')).length;
+  const lastProgress = useRef('');
+  useEffect(() => {
+    // Use the existing popup slot and update only on transitions, so polling respects dismissal.
+    const key = project ? [project.jobId, project.status, waiting, jobs.isError].join(':') : '';
+    if (key === lastProgress.current) return;
+    lastProgress.current = key;
+    if (project) showProjectProgress(project, waiting, jobs.isError);
+  }, [project, waiting, jobs.isError]);
+
   useEffect(() => {
     let installsChanged = false;
     let projectsChanged = false;
@@ -84,7 +98,8 @@ function useNotificationState() {
           void queryClient.invalidateQueries({ queryKey: systemQueryKeys.all });
         }
         if (job.type === 'storage_cleanup' || job.type === 'app_drive') void invalidateStorageCleanupQueries(queryClient);
-        showJobNotification(job);
+        // As the queue advances, keep the next job visible. Every result remains in History.
+        if (!project || !job.subjectId?.startsWith('project-') || job.status === 'failed') showJobNotification(job);
       }
     }
     if (projectsChanged || installsChanged) void invalidateApplicationState(queryClient);
@@ -93,7 +108,7 @@ function useNotificationState() {
       void invalidateDiscoverQueries(queryClient);
       void invalidateStorageQueries(queryClient);
     }
-  }, [jobs.data, queryClient]);
+  }, [jobs.data, queryClient, project]);
 
   function dismissRecommendation() {
     const current = recommendation.data;
@@ -112,8 +127,6 @@ function useNotificationState() {
 
   const current = recommendation.data?.id !== 'no-action-needed'
     && dismissed[recommendation.data?.id ?? ''] !== JSON.stringify(recommendation.data) ? recommendation.data : null;
-  const active = (jobs.data ?? []).filter(job => !terminalJob(job)).sort((a, b) =>
-    Number(a.status === 'queued') - Number(b.status === 'queued') || Date.parse(a.createdAt) - Date.parse(b.createdAt));
   const unavailable = jobs.isError || recommendation.isError;
   const checking = jobs.isPending || recommendation.isPending;
   return { current, active, unavailable, checking, jobs, recommendation, unsaved, saveReceipt, dismissRecommendation, dismissalSessionOnly };
@@ -220,7 +233,7 @@ export function NotificationCenterPopover({ compact = false }: { compact?: boole
         returnFocus.current.focus();
       }
       returnFocus.current = null;
-    }} className="flex h-[min(332px,var(--radix-popover-content-available-height))] w-[min(380px,calc(100vw-24px))] gap-1 overflow-hidden p-3">
+    }} className="activity-panel flex h-[min(332px,var(--radix-popover-content-available-height))] w-[min(380px,calc(100vw-24px))] gap-1 overflow-hidden rounded-2xl border-slate-700 bg-slate-900 p-3 text-slate-50">
       <NotificationModalHost />
       <div className="flex shrink-0 items-center justify-between"><PopoverTitle>Activity</PopoverTitle><Button aria-label="Close activity" variant="ghost" size="icon-sm" onClick={() => setOpen(false)}><X /></Button></div>
       <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
@@ -243,7 +256,24 @@ export function NotificationCenterPopover({ compact = false }: { compact?: boole
             </div>
           </section>}
           {dismissalSessionOnly && <p role="status" className="py-2 text-xs text-muted-foreground">Browser storage is unavailable. Dismissals last until you reload.</p>}
-          {active.map((job) => <div key={job.jobId} className="flex gap-2 border-t border-border py-3"><Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" /><div className="min-w-0"><p className="text-xs font-medium">{jobTypeLabel(job.type)}{job.subjectId && !job.subjectId.startsWith('project-') ? ` · ${job.subjectId}` : ''}</p><p className="mt-1 text-xs text-muted-foreground">{job.status === 'queued' ? 'Queued' : currentJobStepText(job, 'Working')}</p><CancelQueuedInstall job={job} /><JobSteps job={job} /></div></div>)}
+          {active.map(job => {
+            const feedback = job.subjectId?.startsWith('project-') ? actionNotificationFromJob(job) : null;
+            return (
+              <div key={job.jobId} className="flex gap-3 border-t border-border py-3">
+                <FeedbackIcon tone={job.status} />
+                <div className="min-w-0">
+                  <p className="break-words text-sm font-semibold">
+                    {feedback?.title ?? [jobTypeLabel(job.type), job.subjectId].filter(Boolean).join(' · ')}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {feedback?.message ?? (job.status === 'queued' ? 'Queued' : currentJobStepText(job, 'Working'))}
+                  </p>
+                  <CancelQueuedInstall job={job} />
+                  <JobSteps job={job} />
+                </div>
+              </div>
+            );
+          })}
           {!checking && !unavailable && !current && active.length === 0 && <p className="flex items-center gap-2 py-5 text-xs text-muted-foreground"><Check className="size-4" />{recommendation.data?.id === 'no-action-needed' ? 'Nothing needs your attention.' : 'No new notices. Dismissed notices are in History.'}</p>}
         </TabsContent>
         <TabsContent value="history" className="min-h-0 overflow-y-auto overscroll-contain">
@@ -272,8 +302,7 @@ export function NotificationCenterPopover({ compact = false }: { compact?: boole
 }
 
 function ResultIcon({ severity }: { severity: string }) {
-  const Icon = severity === 'success' ? Check : severity === 'info' ? Info : CircleAlert;
-  return <Icon role="img" aria-label={severity} className={cn('size-3.5 shrink-0', severity === 'success' ? 'text-emerald-600 dark:text-emerald-300' : severity === 'info' ? 'text-muted-foreground' : 'text-amber-600 dark:text-amber-200')} />;
+  return <span role="img" aria-label={severity} className="flex"><FeedbackIcon tone={severity} /></span>;
 }
 
 function RecoveryLinks({ job, onNavigate }: { job: AutarkOsJob; onNavigate: () => void }) {
