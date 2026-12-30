@@ -2515,7 +2515,8 @@ in the guided terminal flow. External Docker volumes and backup drives remain.
   --yes                  Run the selected plan non-interactively.
   --remove-config        Also remove Autark-OS config.
   --remove-logs          Also remove Autark-OS logs.
-  --remove-data          Purge managed apps and the entire runtime folder,
+  --remove-data          Delete Compose apps permanently in My Apps first.
+                         Purge remaining managed apps and the runtime folder,
                          including app data, local backups, database, and identity.
                          Also removes config and logs. This cannot be undone.
   --confirm-delete-data DELETE-AUTARK-OS-DATA
@@ -2651,8 +2652,8 @@ UNINSTALL_USAGE
     inactive|failed) ;;
     *) die "Service stop could not be verified. Files and runtime data are retained." ;;
   esac
-  # The stopped database closes the gap between the final API read and shutdown:
-  # a concurrently submitted install must not escape the empty-inventory check.
+  # Recheck both the database and Compose registrations after shutdown to
+  # catch installs submitted after the last API read.
   [[ "${remove_data}" -eq 0 ]] || layout_args+=(--require-idle-runtime)
   python3 "${SCRIPT_DIR}/validate-install-layout.py" "${layout_args[@]}" "${report_args[@]}" || return 1
   local method

@@ -82,6 +82,25 @@ class ComposeControllerTests {
     }
 
     @Test
+    void permanentDeletionNeedsExplicitConfirmationOfTheCurrentApp() throws Exception {
+        var plan = preview("{\"template\":\"it-tools\"}").plan();
+        var saved = new ComposeProjects.Registration("project-a", "instance", plan, "hash", "it-tools", "revision");
+        var view = new ComposeProjects.View(saved.id(), plan.name(), "Running", plan.address(), plan.port(),
+                List.of(), saved.template(), plan.images(), plan.volumes(), false, null, null, List.of(), false, List.of());
+        when(state.snapshot()).thenReturn(new ApplicationState(List.of(), Instant.now(), "idle", null, null,
+                false, "", null, List.of(view)));
+        when(projects.current(saved.id(), null)).thenReturn(saved);
+        assertThatThrownBy(() -> controller.delete(saved.id(), new ComposeController.Deletion(false, plan.name())))
+                .hasMessageContaining("permanent deletion");
+        assertThatThrownBy(() -> controller.delete(saved.id(), new ComposeController.Deletion(true, "Different app")))
+                .hasMessageContaining("permanent deletion");
+        assertThatThrownBy(() -> controller.action(saved.id(), "delete")).hasMessageContaining("Unsupported");
+        verify(jobs, never()).start(any(), any(), any(), any());
+        controller.delete(saved.id(), new ComposeController.Deletion(true, plan.name()));
+        verify(jobs).start(eq("uninstall_app"), eq(saved.id()), any(), any());
+    }
+
+    @Test
     void redeployIsBoundToItsProjectAndReviewAndCanReuseTheOccupiedPort() throws Exception {
         var plan = preview("{\"template\":\"it-tools\"}").plan();
         var saved = new ComposeProjects.Registration("project-a", "instance", plan, "hash", "it-tools", "revision");

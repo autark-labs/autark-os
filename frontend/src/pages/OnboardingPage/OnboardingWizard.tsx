@@ -1,6 +1,5 @@
-import { appDrive, type DriveChoice } from '@/api/appDrive';
-import { AppDrivePicker, useAppDrives } from '@/components/autark-os/AppDrivePicker';
-import { formatStorageBytes } from '@/pages/StoragePage/StoragePage.presentation';
+import { appDrive } from '@/api/appDrive';
+import { useAppDrives } from '@/repositories/systemRepository';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SetupProgress } from './SetupProgress';
 import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
@@ -25,7 +24,6 @@ import {
   draftFromState,
   completedOnboardingSteps,
   validateServer,
-  type BackupPosture,
   type OnboardingDraft,
   type PrivateAccessChoice,
 } from './OnboardingWizard.logic';
@@ -39,7 +37,6 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
   const [state, setState] = useState<OnboardingState | null>(null);
   const [setupStatus, setSetupStatus] = useState<SystemSetupStatus | null>(null);
   const [draft, setDraft] = useState<OnboardingDraft>(emptyDraft());
-  const [drive, setDrive] = useState<DriveChoice>();
   const drives = useAppDrives(!!state);
   const { refetch: checkDrives } = drives;
   const missingDrive = drives.data?.connected === false;
@@ -106,27 +103,13 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
     setError(null);
     setAdvancedFinish(false);
     try {
-      const destination = draft.backupDestination.trim();
-      if (review && drive) {
-        if (draft.backupPosture === 'external' && state.backupDrives?.some(d => d.path === destination && d.identity === drive.id)) {
-          setError('Choose a separate drive for backups.');
-          return;
-        }
-        const saved = await appDrive.setup(drive.id);
-        setState({ ...state, backupDrives: state.backupDrives?.filter(d => d.identity !== drive.id), appDrive: saved.current + ' · ' + formatStorageBytes(saved.free) + ' free' });
-        setDrive(undefined);
-        void drives.refetch();
-      }
       const next = await SystemAPIClient.updateOnboarding({
         status: 'in_progress',
         currentStep: review ? REVIEW_STEP : 0,
         ...(review && {
           deviceName: draft.deviceName.trim(),
-          backupDestination: draft.backupPosture === 'external' ? destination : undefined,
-          backupDriveIdentity: draft.backupPosture === 'external'
-            ? state.backupDrives?.find(drive => drive.path === destination)?.identity : undefined,
-          backupPosture: draft.backupPosture,
-          automaticBackupsEnabled: draft.backupPosture !== 'later' && draft.automaticBackups,
+          backupPosture: 'later',
+          automaticBackupsEnabled: false,
           privateAccessChoice: draft.privateAccessChoice,
           recommendedApps: [],
           completedSteps: completedOnboardingSteps(state.tailscaleConnected),
@@ -199,7 +182,7 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
 
         <WizardCard icon={isReviewStep ? ShieldCheck : ServerCog}
           title={isReviewStep ? 'Review your choices' : 'Make it yours'}
-          text={isReviewStep ? 'Your settings are saved. Add apps in Discover after setup.' : 'Choose how this server stores your data.'}>
+          text={isReviewStep ? 'Your settings are saved. Add apps in Discover after setup.' : 'Name your server and choose how to connect.'}>
           <fieldset className="grid min-w-0 gap-5" disabled={saving}>
             {(existing.length > 0 || setupStatus?.existingInstall?.resources?.length || setupStatus?.existingInstall?.conflict) ? (
               <aside className="rounded-xl border border-amber-300/30 bg-amber-500/10 p-4 text-sm text-amber-100">
@@ -219,15 +202,10 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
             ) : (
               <>
                 <DeviceStep deviceName={draft.deviceName} onDeviceNameChange={deviceName => updateDraft({ deviceName })} />
-                <div>
-                  <h3 className="flex items-center gap-2 font-semibold"><HardDrive className="size-5 text-cyan-300" />Apps and data</h3>
-                  <p className="mt-1 break-words text-sm text-slate-300">{drive ? drive.label + ' · ' + formatStorageBytes(drive.free) + ' free' : state.appDrive || state.runtimePath}</p>
-                  <p className="my-2 text-sm text-slate-300">Server settings stay on the system drive. Keep your app drive connected.</p>
-                  {inventory.applications.some(app => app.relationship === 'managed')
-                    ? <p>To move existing apps, finish setup and open Storage.</p>
-                    : <AppDrivePicker drives={drives} selected={drive?.id} onSelect={setDrive} setup />}
+                <div className="text-sm leading-6 text-slate-300">
+                  <h3 className="flex items-center gap-2 font-semibold text-white"><HardDrive className="size-5 text-cyan-300" />App storage and backups</h3>
+                  Docker stores saved folders on this server. Backups are manual. After setup, use My Apps to create and download an encrypted copy of each app.
                 </div>
-                <BackupsStep state={drive ? { ...state, backupDrives: state.backupDrives?.filter(d => d.identity !== drive.id) } : state} draft={draft} onChange={updateDraft} />
                 <details className="rounded-xl border border-sky-400/25 p-4">
                   <summary className="cursor-pointer font-semibold text-cyan-200">Access options</summary>
                   <div className="mt-4 grid gap-4">
@@ -323,50 +301,16 @@ function AccessStep({ draft, onChange, state }: { draft: OnboardingDraft; onChan
   );
 }
 
-function BackupsStep({ state, draft, onChange }: { state: OnboardingState; draft: OnboardingDraft; onChange: (updates: Partial<OnboardingDraft>) => void }) {
-  const { backupFrequency, backupDrives = [] } = state;
-  return (
-    <div className="grid gap-3">
-      <h3 className="font-semibold">Routine backups</h3>
-      <div className="grid gap-3 md:grid-cols-3">
-        <ChoiceCard active={draft.backupPosture === 'routine'} detail="Keep restore points on this device for routine recovery." label="Same-device backups" onClick={() => onChange({ automaticBackups: true, backupPosture: 'routine' })} />
-        <ChoiceCard active={draft.backupPosture === 'external'} detail="Use a mounted external drive or off-device folder." label="External backup location" onClick={() => onChange({ automaticBackups: true, backupPosture: 'external' })} />
-        <ChoiceCard active={draft.backupPosture === 'later'} detail="Skip routine backups for now; manual backups remain available." label="Configure backups later" onClick={() => onChange({ automaticBackups: false, backupPosture: 'later' })} />
-      </div>
-      {draft.backupPosture === 'external' && <>
-        {backupDrives.map(drive => <ChoiceCard key={drive.path} label={drive.label}
-          detail={Math.floor(drive.usableBytes / 1e9) + ' GB free · ' + drive.path}
-          active={drive.path === draft.backupDestination} onClick={() => onChange({ backupDestination: drive.path })} />)}
-        {!backupDrives.length && <p className="text-sm text-slate-300">No eligible mounted drives found. Connect a backup drive before setup or choose Configure backups later.</p>}
-        <details open={draft.backupDestination && !backupDrives.some(d => d.path === draft.backupDestination) ? true : undefined}>
-          <summary className="cursor-pointer text-sm text-cyan-200">Advanced · Enter a mounted folder</summary>
-          <label className="mt-3 grid gap-2 text-sm font-semibold text-white">Backup destination
-            <Input className="border-sky-400/25 bg-slate-800" onChange={event => onChange({ backupDestination: event.target.value })} value={draft.backupDestination} />
-          </label>
-        </details>
-      </>}
-      {draft.backupPosture !== 'later' && <label className="flex items-center gap-3 rounded-xl border border-sky-400/25 bg-slate-800 p-4"><Checkbox checked={draft.automaticBackups} onCheckedChange={(checked) => onChange({ automaticBackups: Boolean(checked) })} /><span><span className="block font-semibold text-white">Run routine backups</span><span className="text-sm text-slate-400">{draft.backupPosture === 'external' ? draft.backupDestination || 'Choose a destination above.' : 'Save restore points on the system drive.'}</span></span></label>}
-      {draft.backupPosture !== 'later' && <p className="text-sm leading-6 text-slate-400">
-        {draft.automaticBackups && <>Backups run {backupFrequency || 'as scheduled'} and pause participating apps while copying data. </>}
-        {draft.backupPosture === 'external'
-          ? 'Backups pause if this drive disconnects.'
-          : 'Same-device backups cannot protect against drive failure.'}
-      </p>}
-    </div>
-  );
-}
-
 function ReviewStep({ advancedFinish, draft, onAdvancedFinishChange, readiness, state }: { advancedFinish: boolean; draft: OnboardingDraft; onAdvancedFinishChange: (value: boolean) => void; readiness: OnboardingState['doctor']['readiness'] | undefined; state: OnboardingState }) {
   return (
     <div className="grid gap-4">
       <div className="grid gap-3 rounded-xl border border-sky-400/25 bg-slate-800 p-4 text-sm">
         <SummaryLine label="Server" value={draft.deviceName} />
-        <SummaryLine label="Apps and data" value={state.appDrive || state.runtimePath} />
+        <SummaryLine label="Saved folders" value="Docker storage on this server" />
         <SummaryLine label="Access" value={privateAccessSummary(draft.privateAccessChoice, state.tailscaleConnected)} />
-        <SummaryLine label="Backups" value={backupSummary(draft.backupPosture, draft.automaticBackups)} />
-        {draft.backupPosture === 'external' && <SummaryLine label="Folder" value={draft.backupDestination} />}
+        <SummaryLine label="Backups" value="Manual in My Apps" />
       </div>
-      <p className="text-sm text-slate-300">Choosing a backup schedule does not create a backup. Check Backups for verified restore points.</p>
+      <p className="text-sm text-slate-300">To back up an app, open My Apps, choose Manage, stop the app and select Backup &amp; export. Download the copy to another device.</p>
       {readiness?.finishAnywayRequiresAdvanced && readiness.canCompleteOnboarding && <label className="flex gap-3 rounded-xl border border-amber-300/25 bg-amber-500/10 p-4 text-sm text-amber-100"><Checkbox checked={advancedFinish} onCheckedChange={(checked) => onAdvancedFinishChange(Boolean(checked))} /><span><span className="block font-semibold">Finish with optional work remaining</span><span className="mt-1 block leading-6">You can return to Access or Diagnostics after setup to finish the remaining optional checks.</span></span></label>}
       {!readiness?.canCompleteOnboarding && <div className="rounded-xl border border-amber-300/25 bg-amber-500/10 p-4 text-sm text-amber-100">{readiness?.summary || 'Autark-OS is still checking whether setup can finish.'}</div>}
     </div>
@@ -404,7 +348,7 @@ function OnboardingLoadError({ message, onRetry }: { message: string; onRetry: (
 }
 
 function emptyDraft(): OnboardingDraft {
-  return { automaticBackups: true, backupDestination: '', backupPosture: 'routine', deviceName: 'Autark-OS', privateAccessChoice: 'local-only', selectedApps: [] };
+  return { deviceName: 'Autark-OS', privateAccessChoice: 'local-only' };
 }
 
 function privateAccessSummary(choice: PrivateAccessChoice, connected: boolean) {
@@ -412,13 +356,6 @@ function privateAccessSummary(choice: PrivateAccessChoice, connected: boolean) {
   if (choice === 'setup-now') return 'Set up now';
   if (choice === 'already-connected') return 'Reconnect';
   return 'Local only';
-}
-
-function backupSummary(posture: BackupPosture, automaticBackups: boolean) {
-  if (posture === 'later') return 'Later';
-  if (!automaticBackups) return posture === 'external' ? 'External folder · manual only' : 'Same device · manual only';
-  if (posture === 'external') return 'External folder';
-  return 'Same device';
 }
 
 export default OnboardingWizard;

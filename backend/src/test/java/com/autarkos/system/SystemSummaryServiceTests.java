@@ -1,6 +1,13 @@
 package com.autarkos.system;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import com.autarkos.apps.ApplicationState;
+import com.autarkos.apps.ApplicationStateService;
+import com.autarkos.backups.BackupDestinationService;
+import com.autarkos.marketplace.compose.ComposeProjects;
 
 import java.time.Instant;
 import java.util.List;
@@ -20,6 +27,29 @@ import com.autarkos.marketplace.install.AppRuntimeView;
 import com.autarkos.marketplace.install.models.AccessModels;
 
 class SystemSummaryServiceTests {
+
+    @Test
+    void composeAppsCountOnHomeAndNeverInheritScheduledBackupCoverage() {
+        var inventory = mock(ApplicationStateService.class);
+        var settings = mock(ProjectSettingsService.class);
+        var identity = mock(InstanceIdentityService.class);
+        var setup = mock(SystemSetupService.class);
+        var project = new ComposeProjects.View("project-example", "Example", "Running", "192.168.1.5", 18080,
+                List.of(), null, List.of(), java.util.Set.of("data"), false, null, null, List.of(), false, List.of());
+        when(inventory.snapshot()).thenReturn(new ApplicationState(List.of(), Instant.now(), "idle", null, null,
+                false, "", null, List.of(project)));
+        when(settings.current()).thenReturn(ProjectSettings.defaults("test"));
+        when(identity.current()).thenReturn(new AutarkOsIdentity("test", "test", "/runtime", "hash", Instant.now(), 1));
+        when(setup.status()).thenReturn(setupStatus("ready", "Docker"));
+        var service = new SystemSummaryService(inventory, settings, identity, setup, mock(SetupProgressService.class),
+                mock(BackupDestinationService.class), "8082");
+        var summary = service.summary();
+        assertThat(summary.apps().installed()).isOne();
+        assertThat(summary.apps().running()).isOne();
+        assertThat(summary.backups().state()).isEqualTo("manual");
+        assertThat(summary.backups().summary()).contains("My Apps", "download");
+        assertThat(summary.access().mode()).isEqualTo("local_only");
+    }
 
     @Test
     void aggregatesAppCountsAndIssuesForHome() {

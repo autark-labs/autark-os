@@ -23,6 +23,29 @@ def overlaps(a, b):
     return a == b or a in b.parents or b in a.parents
 
 
+def require_no_compose_apps(runtime, stopped):
+    # Compose registrations live outside installed_apps. Check the files even
+    # if Docker is offline or a damaged project is missing from My Apps.
+    projects = runtime / "projects"
+    try:
+        projects.lstat()
+    except FileNotFoundError:
+        return
+    if projects.is_symlink():
+        raise ValueError("Cannot verify Compose registrations in a linked projects directory")
+    for project in projects.iterdir():
+        if project.is_symlink():
+            raise ValueError("Cannot verify a linked Compose project")
+        try:
+            (project / "project.json").lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        restart = "Restart Autark-OS first. " if stopped else ""
+        sys.exit("Data deletion blocked because Compose apps remain. " + restart +
+                 "Keep the runtime data or download backups and use My Apps → Manage → "
+                 "Delete app permanently for each app before retrying.")
+
+
 def validate(args):
     roots = dict(zip(("install", "runtime", "config", "logs"), args.roots))
     paths = {name: resolved(value) for name, value in roots.items()}
@@ -87,6 +110,8 @@ def validate(args):
         if value in (args.service_file, args.cli_link) else resolved(value)
         for value in args.remove
     ]
+    if paths["runtime"] in removals or args.require_idle_runtime:
+        require_no_compose_apps(paths["runtime"], args.require_idle_runtime)
     # rm -rf traverses mount points, including bind mounts on the same device.
     # Never let a purge's promise to preserve external drives depend on st_dev.
     if removals:

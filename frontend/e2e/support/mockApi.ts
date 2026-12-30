@@ -302,7 +302,8 @@ const backupReport = {
 };
 
 const storageReport = {
-  appDriveLabel: "System drive", appDriveConnected: true, externalAppDrive: false, appDriveFree: 430_000_000_000,
+  appDriveLabel: "System drive", appDriveConnected: true, projectsStale: false,
+  dockerDisk: { label: "Docker volume drive", path: "/var/lib/docker/volumes", totalBytes: 1_000_000_000_000, usableBytes: 430_000_000_000, usedBytes: 570_000_000_000, usedPercent: 57 },
   status: 'warning',
   headline: 'Storage has room to grow',
   summary: 'There is enough space for new apps and backups. One unused folder can be reviewed.',
@@ -373,6 +374,8 @@ const discoverApps = [
 ];
 
 const appState = {
+  projects: [{ id: 'project-example', name: managedApp.name, status: 'Running', services: ['web'], images: ['example'],
+    volumes: ['data'], privateAccess: true, privateUrl: managedApp.privateUrl, address: '127.0.0.1', port: 18080 }],
   applications: [managedApplication, immichApplication],
   updatedAt: fixedAt,
   stale: false,
@@ -385,6 +388,7 @@ const appState = {
 
 const emptyAppState = {
   ...appState,
+  projects: [],
   applications: [],
 };
 
@@ -525,6 +529,8 @@ function defaultResponse(pathname: string, method: string, scenario: FixtureScen
   if (/^\/api\/backups\/restore-points\/\d+$/.test(pathname)) return backupReport.recentRestorePoints.find(point => point.id === Number(pathname.split('/').at(-1))) ?? null;
   if (pathname.includes('/api/backups/restore-points/') && pathname.endsWith('/plan')) return restorePlan;
   if (pathname.startsWith('/api/backups/')) return activeJob;
+  if (pathname === '/api/discover/projects') return [{ id: 'immich', name: 'Immich', category: 'Photos', description: 'Private photos.', fields: [] }];
+  if (pathname === '/api/discover/projects/usage') return {};
   if (pathname === '/api/discover/starters') return { revision: 'initial', phase: 'empty', pending: [], installed: [], jobId: null };
   if (pathname === '/api/discover/apps/catalog/status') return { state: 'disabled' };
   if (pathname === '/api/discover/apps') return discoverApps;

@@ -1,4 +1,8 @@
 import axios from 'axios';
+import { Link } from 'react-router-dom';
+import { DatabaseBackup } from 'lucide-react';
+import { PageHeader } from '@/components/layout/PageHeader';
+import { RestoreProject } from '@/components/autark-os/ProjectBackup';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiErrorMessage } from '@/api/httpClient';
@@ -99,7 +103,7 @@ function BackupsPage() {
     applicationState.applications,
   ), [applicationState.applications, report?.apps]);
   const destinationUnavailableReason = report && report.destination.status !== 'ready'
-    ? `${report.destination.message} Update the backup destination in Settings before creating a new backup.`
+    ? `${report.destination.message} Reconnect the backup drive before creating a new copy.`
     : '';
   const fullBackupAvailability = destinationUnavailableReason
     ? { disabled: true, reason: destinationUnavailableReason }
@@ -268,6 +272,20 @@ function BackupsPage() {
   if (backupReport.isLoading) {
     return (
       <BackupsLoadingState />
+    );
+  }
+
+  if (report && !report.apps.length && !report.recentRestorePoints.length) {
+    return (
+      <PageShell>
+        <ExtensionActionTarget actionId="review-backups" routeId="backups">
+          <PageHeader icon={DatabaseBackup} title="Backups"
+            description="App backups are manual. In My Apps, open Manage, stop the app and choose Backup & export. Download the encrypted copy and keep it off this server.">
+            <RestoreProject />
+            <Button asChild><Link to="/apps">Go to My Apps</Link></Button>
+          </PageHeader>
+        </ExtensionActionTarget>
+      </PageShell>
     );
   }
 

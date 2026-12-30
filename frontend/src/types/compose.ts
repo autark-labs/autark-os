@@ -96,7 +96,9 @@ export type ProjectView = {
 };
 
 export type ProjectAction =
-  { reviewId: string; projectId?: string; manageYaml?: boolean } | { id: string; action: 'start' | 'stop' | 'restart' | 'remove' };
+  | { reviewId: string; projectId?: string; manageYaml?: boolean }
+  | { id: string; action: 'delete'; name: string; confirmed: true }
+  | { id: string; action: 'start' | 'stop' | 'restart' | 'remove' };
 
 export function projectAudience(project: ProjectView) {
   if (!project.port) return 'No web page';

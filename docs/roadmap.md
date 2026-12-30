@@ -28,7 +28,7 @@ Choose who can open the app during install or in **My Apps → Manage → Edit s
 
 - **Only on this server** keeps the web port on loopback. A browser on another device must change access first.
 - **On my home network** publishes HTTP on the server’s LAN address. Anyone who can reach it may see the setup screen. When the dashboard uses a different address, Manage shows a link to try from the home network. A VM or reverse proxy may have a different route.
-- **Privately with Tailscale** keeps HTTP on loopback and requests a Tailscale Serve HTTPS link on the same port. Connect the server in Access and enable MagicDNS and HTTPS first. Devices allowed by the tailnet policy can reach the setup screen. Stopping or removing the app withdraws its managed link. Starting it requests the link again.
+- **Privately with Tailscale** keeps HTTP on loopback and requests a Tailscale Serve HTTPS link on the same port. Connect the server in Access and enable MagicDNS and HTTPS first. Devices allowed by the tailnet policy can reach the setup screen. Stopping the app withdraws its managed link when possible. If Tailscale is offline, the app still stops and you can back it up. The port stays reserved. Reconnect Tailscale and use **Retry link removal** in Manage. Removal requires verified link cleanup. Starting the app requests the link again.
 
 Autark checks Docker port bindings and private links. A working route still depends on the client network, permissions and app readiness. Apps without a web port show internal ports reported by Docker. These are hints for services in the same project, not public endpoints.
 
@@ -37,6 +37,12 @@ Autark checks Docker port bindings and private links. A working route still depe
 Open **My Apps → Manage**. Choose **Edit settings** to change the name, server port or available form fields. Choose **Edit Compose** for direct changes to the installed configuration. Both paths start from the saved project. Opening the editor and cancelling leaves the form available. Approving a Compose install or a switch to YAML makes you responsible for future edits once the configuration is saved. Autark stops generating a settings form for that app. It still manages access, lifecycle, named volumes and generated keys. Review network access and storage, expand **Technical details** to inspect the proposed Compose file, then choose **Redeploy**.
 
 Redeploy starts the app, even if it was stopped. It keeps the same project, named volumes and generated secrets. Service names, volume bindings and generated key references must stay in place. Back up first. Container-only files can disappear, and switching images may change data formats. If Compose cannot apply the change, Autark restores the previous configuration and attempts to restart the previous services. This cannot undo a database migration.
+
+## Storage and removal
+
+**Storage** shows the capacity of the drive that holds Docker volumes. Other files and images can also occupy this drive. Each app’s saved folder total covers its named volumes. An unavailable measurement means Autark could not verify the folders or read their contents. App backups are manual in **My Apps → Manage → Backup & export**.
+
+**Remove containers** keeps the app in My Apps with its saved folders, keys and port reserved. **Delete app permanently** also removes its saved folders, settings, generated keys and server backup. Download a backup first. After deletion you can install a fresh copy from Discover. This action is available even if the initial download failed.
 
 ## Troubleshooting a project
 
@@ -72,6 +78,7 @@ An image reference never grants host permissions. Review storage and access befo
 | CE-F | Community publishing | Prove one independent contribution through a test channel without a Core change. Migrate compatible projects and report exceptions. |
 | CE-H | Backup and recovery | Export a redacted project and restore its configuration, secrets and named volumes on a replacement server. Verify a saved item and existing key. Explain retention versus deletion. |
 | CE-G | Pilot decision | [Five-project results](ce-pilot.md) are ready for owner review. Stop expanding the generic workflow unless a shared blocker or safety issue emerges. |
+| CE-I | Release stabilization | Show manual backup guidance and Docker storage. Block unsafe server removal, allow confirmed permanent app deletion, and let private apps stop offline. |
 
 ## Five-project stopping rule
 

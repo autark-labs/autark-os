@@ -30,7 +30,7 @@ test('a failed first snapshot never renders the My Apps empty state as current',
   await page.goto('/apps', { waitUntil: 'domcontentloaded' });
 
   await expect(page.getByText('Current app information is unavailable', { exact: true })).toBeVisible();
-  await expect(page.getByText('No managed apps or linked services', { exact: true })).toBeHidden();
+  await expect(page.getByText('No apps installed yet', { exact: true })).toBeHidden();
   await expect(page.getByRole('button', { name: 'Try again', exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
@@ -121,7 +121,7 @@ test('Settings does not invent app counts before inventory is available', async 
   await installMockApi(page, 'app-state-unavailable');
   await page.goto('/settings');
   const dialog = page.getByRole('dialog', { name: 'Autark-OS settings' });
-  for (const [group, label] of [[/Apps.*Managed app defaults/, 'Repair coverage'], [/Backups.*Backup schedule/, 'Apps with verified copies'], [/Network.*Local links/, 'Private apps']] as const) {
+  for (const [group, label] of [[/Apps.*Managed app defaults/, 'Repair coverage'], [/Network.*Local links/, 'Private apps']] as const) {
     await dialog.getByRole('button', { name: group }).click();
     await expect(dialog.getByText(label, { exact: true }).locator('../..')).toContainText('App information unavailable');
   }
@@ -182,20 +182,21 @@ test('one inventory keeps foreign evidence separate from managed controls, prote
   await page.goto('/apps');
   await expect(page.getByText(managed.name, { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('button', { name: found.name + ' actions' })).toHaveCount(0);
-  await page.goto('/discover?detail=immich');
-  await expect(page.getByRole('link', { name: 'Recover app', exact: true }).first()).toHaveAttribute('href', found.primaryAction.href!);
+  await page.goto('/discover');
+  await expect(page.getByRole('link', { name: 'Review Immich', exact: true }).first()).toHaveAttribute('href', /immich/);
+  await expect(page.getByRole('button', { name: 'Set up Immich' })).toHaveCount(0);
   await page.goto('/access');
   await expect(page.getByRole('button', { name: /^Review Vaultwarden/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Review Immich/ })).toHaveCount(0);
 
   await page.goto('/settings');
   const dialog = page.getByRole('dialog', { name: 'Autark-OS settings' });
-  await dialog.getByRole('button', { name: /Backups.*Backup schedule/i }).click();
-  await expect(dialog.getByText('1/1', { exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: /^Backups/ }).click();
+  await expect(dialog.getByText(/App backups are manual/)).toBeVisible();
   await page.goto('/backups');
   await expect(page.getByText('1/1', { exact: true }).first()).toBeVisible();
   await page.goto('/storage?tab=apps&app=vaultwarden');
-  await expect(page.getByText('Verified copy of earlier data', { exact: true })).toBeVisible();
+  await expect(page.getByText('Legacy app folder', { exact: true })).toBeVisible();
   await page.goto('/activity');
   await page.getByRole('tab', { name: 'System metrics' }).click();
   await expect(page.getByText('Latest confirmed samples')).toBeVisible();
@@ -206,34 +207,24 @@ test('one inventory keeps foreign evidence separate from managed controls, prote
   await expect(page.getByText(managed.relationshipDescription, { exact: true })).toHaveCount(0);
 });
 
-test('shared Home shortcuts follow one managed service through refresh and removal', async ({ page }) => {
-  await installMockApi(page, 'ready');
+test('Home opens a private app, then offers management after stopping and clears it after deletion', async ({ page }) => {
+  await installMockApi(page, 'idle');
   await page.goto('/home');
   const snapshot: ApplicationState = await page.evaluate(async () => (await fetch('/api/application-state')).json());
-  const app = snapshot.applications.find(candidate => candidate.id === 'vaultwarden')!;
-  const reason = 'Uninstall is unavailable while Home shortcuts depend on this app.';
-  app.availableActions.push({ id: 'uninstall', label: 'Uninstall', kind: 'disabled', href: null, method: null, disabled: true, reason });
-  app.launchers = [{ id: 'first', name: 'Personal vault' }, { id: 'second', name: 'Work vault' }];
-  const url = app.availableActions.find(action => action.id === 'open')!.href!;
+  const project = snapshot.projects![0];
   await page.route('**/api/application-state*', route => route.fulfill({ json: snapshot }));
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.reload();
-  const first = page.getByRole('link', { name: 'Open Personal vault', exact: true }).first();
-  const second = page.getByRole('link', { name: 'Open Work vault', exact: true }).first();
-  await expect(first).toHaveAttribute('href', url);
-  await expect(second).toHaveAttribute('href', url);
+  await expect(page.getByRole('link', { name: 'Open ' + project.name })).toHaveAttribute('href', project.privateUrl!);
   await expectNoHorizontalOverflow(page);
-  app.launchers.shift();
+  project.status = 'Stopped';
+  project.privateUrl = null;
   await page.reload();
-  await expect(second).toHaveAttribute('href', url);
-  await expect(first).toHaveCount(0);
-  app.availableActions = app.availableActions.filter(action => action.id !== 'open');
-  await page.reload();
-  await expect(page.getByRole('link', { name: 'Manage Work vault', exact: true }).first()).toHaveAttribute('href', /managed%3Avaultwarden/);
-  await expect(second).toHaveCount(0);
-  await page.getByRole('link', { name: 'Manage Work vault' }).click();
-  await page.getByRole('button', { name: 'App actions', exact: true }).click();
-  const uninstall = page.getByRole('menuitem', { name: /Uninstall app/ });
-  await expect(uninstall).toBeDisabled();
-  await expect(uninstall).toContainText(reason);
+  await expect(page.getByRole('link', { name: 'Open ' + project.name })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Manage ' + project.name }).click();
+  await expect(page.getByRole('dialog')).toContainText('Delete app permanently');
+  await expect(page.getByRole('dialog')).toContainText('Remove containers');
+  snapshot.projects = [];
+  await page.goto('/home');
+  await expect(page.getByRole('region', { name: 'Your Apps' })).toContainText('No apps installed yet');
+  await expect(page.getByRole('link', { name: 'Manage ' + project.name })).toHaveCount(0);
 });

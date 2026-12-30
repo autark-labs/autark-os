@@ -25,6 +25,10 @@ class ProjectVolumes {
     }
 
     Map<String, Path> open(String id, Set<String> volumes, String restoreToken) throws IOException {
+        return inspect(id, volumes, restoreToken, false);
+    }
+
+    private Map<String, Path> inspect(String id, Set<String> volumes, String restoreToken, boolean deleting) throws IOException {
         var result = new LinkedHashMap<String, Path>();
         if (volumes.isEmpty()) return result;
         var info = commands.run("docker", "info", "--format", "{{.DockerRootDir}}");
@@ -52,7 +56,7 @@ class ProjectVolumes {
                     && (restoreToken == null || restoreToken.equals(labels.path("autark-os.restore").asText()))
                     && Files.isDirectory(path) && path.toRealPath().equals(path),
                     "Cannot confirm ownership of local volume “" + volume + "”.");
-            var consumers = commands.run("docker", "ps", "-q", "--filter", "volume=" + name);
+            var consumers = commands.run("docker", "ps", deleting ? "-aq" : "-q", "--filter", "volume=" + name);
             require(consumers.successful() && consumers.output().isBlank(), "A saved folder may still be in use.");
             if (restoreToken != null) {
                 try (var files = Files.list(path)) {
@@ -62,6 +66,24 @@ class ProjectVolumes {
             result.put(volume, path);
         }
         return result;
+    }
+
+    void delete(String id, Set<String> volumes) throws IOException {
+        if (volumes.isEmpty()) return;
+        String prefix = owner.composeProject(id) + "_";
+        var listed = commands.run("docker", "volume", "ls", "-q", "--filter", "name=" + prefix);
+        require(listed.successful(), "Could not check saved folders. Check Docker and try again.");
+        var names = listed.outputLines();
+        var existing = new LinkedHashSet<String>();
+        for (String volume : volumes) {
+            if (names.contains(prefix + volume)) existing.add(volume);
+        }
+        // Validate the entire set, including stopped consumers, before removing any volume.
+        inspect(id, existing, null, true);
+        for (String volume : existing) {
+            require(commands.run("docker", "volume", "rm", prefix + volume).successful(),
+                    "Could not delete all saved folders. Check Docker and retry deletion.");
+        }
     }
 
     void discardNew(String id, Set<String> volumes, String token) {

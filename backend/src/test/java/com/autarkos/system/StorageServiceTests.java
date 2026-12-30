@@ -32,8 +32,52 @@ import com.autarkos.marketplace.runtime.RuntimeLayout;
 import com.autarkos.testsupport.JpaTestRepositories;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
+import com.autarkos.marketplace.compose.ComposeProjects;
+import com.autarkos.marketplace.install.DockerOwnershipService;
+import com.autarkos.apps.ApplicationStateService;
+import com.autarkos.apps.ApplicationState;
 
 class StorageServiceTests {
+
+    @Test
+    void countsOnlyVerifiedNamedVolumesInTheMyAppsInventory() throws Exception {
+        var state = mock(ApplicationStateService.class);
+        var owner = mock(DockerOwnershipService.class);
+        var commands = mock(SystemCommandRunner.class);
+        var volumeStorage = new DockerStorage(state, owner, commands, new RuntimeFileOperations());
+        var project = new ComposeProjects.View("project-1", "Homebox", "Running", "", 0, List.of(), "homebox",
+                List.of(), Set.of("inventory"), false, null, null, List.of(), false, List.of());
+        when(state.snapshot()).thenReturn(new ApplicationState(List.of(), Instant.now(), "idle", null, null,
+                false, "", null, List.of(project)));
+        when(owner.composeProject("project-1")).thenReturn("local");
+        var folder = Files.createDirectories(tempDir.resolve("volumes/local_inventory/_data"));
+        Files.writeString(folder.resolve("item"), "saved");
+        when(commands.run("docker", "info", "--format", "{{.DockerRootDir}}"))
+                .thenReturn(new SystemCommandRunner.CommandExecutionResult(0, tempDir.toString()));
+        String row = "local_inventory|" + folder + "|local||local|inventory";
+        when(commands.run(org.mockito.ArgumentMatchers.anyList())).thenReturn(
+                new SystemCommandRunner.CommandExecutionResult(0, row),
+                new SystemCommandRunner.CommandExecutionResult(0, row.replace("local|inventory", "other|inventory")));
+        var snapshot = volumeStorage.snapshot();
+        var service = storageService(runtimeLayout(tempDir.resolve("autark")));
+        var untrusted = volumeStorage.snapshot();
+        when(docker.snapshot()).thenReturn(snapshot, untrusted, new DockerStorage.Snapshot(null, true, List.of()));
+        var report = service.report();
+        assertThat(report.apps()).singleElement().satisfies(app -> {
+            assertThat(app.usedBytes()).isEqualTo(5);
+            assertThat(app.appId()).isEqualTo(project.id());
+            assertThat(app.volumes()).containsExactly("inventory");
+            assertThat(app.backupEnabled()).isFalse();
+        });
+        assertThat(report.dockerDisk().path()).isEqualTo(tempDir.resolve("volumes").toString());
+        assertThat(report.dockerDisk().usableBytes()).isPositive();
+        assertThat(service.report().apps().getFirst().usedBytes()).isEqualTo(-1);
+        var unknown = service.report();
+        assertThat(unknown.dockerDisk().usableBytes()).isEqualTo(-1);
+        assertThat(unknown.installSafety().installAllowed()).isFalse();
+        assertThat(unknown.projectsStale()).isTrue();
+    }
 
     @Test
     void backupUsageMeasuresOnlyBackupFilesAndReportsMissingMeasurement() throws Exception {
@@ -52,6 +96,7 @@ class StorageServiceTests {
 
     @TempDir
     Path tempDir;
+    private final DockerStorage docker = mock(DockerStorage.class);
 
     @Test
     void failedDiskMeasurementIsUnavailableRatherThanHealthyOrFull() throws Exception {
@@ -140,6 +185,7 @@ class StorageServiceTests {
                     }
                     return assessments;
                 });
+        when(docker.snapshot()).thenReturn(new DockerStorage.Snapshot(tempDir, false, List.of()));
         return new StorageService(layout,
                 repository,
                 new ActivityLogService(mock(ActivityLogRepository.class)),
@@ -154,7 +200,7 @@ class StorageServiceTests {
                 new RecoveryOperationCoordinator(),
                 storageContracts,
                 fileOps,
-                com.autarkos.testsupport.JpaTestRepositories.defaultProjectSettings());
+                com.autarkos.testsupport.JpaTestRepositories.defaultProjectSettings(), docker);
     }
 
     @Test

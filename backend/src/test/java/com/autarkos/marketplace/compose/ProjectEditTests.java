@@ -19,6 +19,7 @@ import com.autarkos.marketplace.install.models.RuntimeModels.DockerComposeResult
 import com.autarkos.marketplace.runtime.RuntimeLayout;
 import com.autarkos.system.AutarkOsIdentity;
 import com.autarkos.system.SystemCommandRunner;
+import com.autarkos.system.SystemCommandRunner.CommandExecutionResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -51,7 +52,7 @@ class ProjectEditTests {
         owner = new DockerOwnershipService(() -> new AutarkOsIdentity("instance", "test", root.toString(),
                 "hash", Instant.now(), 1), () -> "test", false);
         project = owner.composeProject(ID);
-        projects = new ComposeProjects(layout, owner, inventory, docker, commands, tailscale);
+        projects = new ComposeProjects(layout, owner, inventory, docker, commands, tailscale, new ProjectVolumes(commands, owner));
         var draft = new ProjectTemplates.Draft("homebox", null, null, null, null, null, null, null, false, false, null);
         projects.create(ID, templates.resolve(draft, "127.0.0.1", i -> 18080), "homebox");
         dir = root.resolve("projects").resolve(ID);
@@ -160,6 +161,76 @@ class ProjectEditTests {
         projects.redeploy(ID, installed.revision(), saved.plan());
         assertThat(projects.views(live).getFirst().privateAccess()).isFalse();
         assertThat(dir.resolve("private-link")).doesNotExist();
+    }
+
+    @Test
+    void disconnectedPrivateAppCanStopAndBackUpButKeepsItsRouteUntilVerified() throws Exception {
+        routes();
+        var plan = projects.access.preview(saved.plan(), null);
+        var live = running("127.0.0.1:18080->7745/tcp");
+        when(inventory.requireFresh()).thenReturn(live);
+        when(docker.up(any(), eq(project))).thenReturn(OK);
+        when(docker.stop(any(), eq(project))).thenReturn(OK);
+        var success = new TailscaleServeResult(true, URL, "", List.of());
+        when(tailscale.serveHttps(18080)).thenReturn(success);
+        projects.redeploy(ID, saved.revision(), plan);
+
+        when(tailscale.privateUrlForPort(18080)).thenReturn(null);
+        assertThat(projects.apply(ID, "stop")).contains("App stopped", "reserved");
+        verify(docker).stop(any(), eq(project));
+        var stopped = DockerInventorySnapshot.available(Instant.now(), "instance",
+                List.of(container("inventory", "Exited (0) 2 seconds ago", DockerResourceOwnership.OWNED)));
+        when(inventory.requireFresh()).thenReturn(stopped);
+        var current = projects.stopped(ID);
+        assertThat(projects.views(stopped).getFirst().accessIssue()).contains("retry link removal");
+        assertThatThrownBy(() -> projects.delete(ID, current.revision())).hasMessageContaining("private link");
+        assertThat(dir.resolve("private-link")).exists();
+        verify(docker, never()).down(any(), any());
+        routes(LINK);
+        when(tailscale.disableHttps(18080, 18080)).thenReturn(success);
+        projects.apply(ID, "stop");
+        assertThat(dir.resolve("private-link")).doesNotExist();
+        assertThat(projects.views(stopped).getFirst().accessIssue()).isNull();
+    }
+
+    @Test
+    void failedInstallCanBeForgottenWithoutAnExistingContainerOrVolume() throws Exception {
+        when(docker.pull(any(), eq(project))).thenReturn(FAILURE);
+        assertThatThrownBy(() -> projects.apply(ID, "install")).hasMessageContaining("download");
+        assertThatThrownBy(() -> projects.delete(ID, "stale")).hasMessageContaining("Settings changed");
+        projects.delete(ID, saved.revision());
+        assertThat(dir).doesNotExist();
+        assertThat(projects.views(inventory.requireFresh())).isEmpty();
+        verify(docker, never()).down(any(), any());
+    }
+
+    @Test
+    void deleteChecksConsumersAndRetainsBackupAndKeysUntilStorageRemovalSucceeds() throws Exception {
+        var live = running("127.0.0.1:18080->7745/tcp");
+        var empty = inventory.requireFresh();
+        when(inventory.requireFresh()).thenReturn(live, live, empty);
+        when(docker.down(any(), eq(project))).thenReturn(OK);
+        Files.writeString(dir.resolve("backup.autark"), "backup");
+        String name = project + "_inventory";
+        var mount = Files.createDirectories(root.resolve("volumes/" + name + "/_data"));
+        when(commands.run("docker", "volume", "ls", "-q", "--filter", "name=" + project + "_"))
+                .thenReturn(new CommandExecutionResult(0, List.of(name, name + "_other"), false));
+        when(commands.run("docker", "info", "--format", "{{.DockerRootDir}}")).thenReturn(new CommandExecutionResult(0, root.toString()));
+        when(commands.run("docker", "volume", "inspect", "--format", "{{json .}}", name)).thenReturn(new CommandExecutionResult(0, """
+                {"Name":"%s","Driver":"local","Options":null,"Mountpoint":"%s",
+                 "Labels":{"com.docker.compose.project":"%s","com.docker.compose.volume":"inventory"}}
+                """.formatted(name, mount, project)));
+        when(commands.run("docker", "ps", "-aq", "--filter", "volume=" + name))
+                .thenReturn(new CommandExecutionResult(0, "another-container"), new CommandExecutionResult(0, ""));
+        assertThatThrownBy(() -> projects.delete(ID, saved.revision())).hasMessageContaining("still be in use");
+        verify(docker).down(dir.resolve("compose.yaml"), project);
+        verify(commands, never()).run("docker", "volume", "rm", name);
+        assertThat(dir.resolve("backup.autark")).exists();
+        assertThat(projects.current(ID, null)).isEqualTo(saved);
+        projects.delete(ID, saved.revision());
+        verify(commands).run("docker", "volume", "rm", name);
+        verify(commands, never()).run("docker", "volume", "rm", name + "_other");
+        assertThat(dir).doesNotExist();
     }
 
     private void inspect(String containerId, String service) throws Exception {

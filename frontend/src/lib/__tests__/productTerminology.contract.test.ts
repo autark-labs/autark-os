@@ -29,5 +29,7 @@ test('the product only describes backup protection after a restore point exists'
   const settingsPanels = source('src/pages/SettingsPage/SettingsPage.panels.tsx');
 
   assert.match(firstRunGuide, /\*\*Protected by a restore point\*\*/);
-  assert.match(settingsPanels, /Apps with verified copies.*Later changes need a new backup\./);
+  assert.match(settingsPanels, /App backups are manual/);
+  assert.match(settingsPanels, /Backup &amp; export/);
+  assert.doesNotMatch(settingsPanels, /Automatic backups|Backup frequency|Next scheduled backup|Manage location/);
 });

@@ -90,7 +90,12 @@ because other software on the server may use them. Managed app containers are
 not silently deleted; remove an app from **My Apps** first when you also want
 its containers stopped and removed.
 
-Only use the following command when you intend to permanently delete all app data and backups:
+To purge runtime data, first download any backups you want to keep. For each
+Compose app, choose **My Apps → Manage → Delete app permanently**. Removing
+containers alone keeps the app registered and blocks the purge. This guard also
+applies to `uninstall --plan --remove-data`.
+
+Only run this command when you intend to delete the remaining runtime data and local backups.
 
 ```bash
 autark-os uninstall --remove-data --confirm-delete-data DELETE-AUTARK-OS-DATA

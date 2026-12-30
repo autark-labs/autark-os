@@ -2,9 +2,9 @@
 
 ## Compose apps in My Apps
 
-Use **My Apps** for Compose projects. The **Backups** page and routine restore points below cover the older managed-app format. They exclude Compose apps.
+Compose backups are manual. Use **My Apps** to create and download an encrypted copy. The **Backups** page also offers restore on a new server. Routine restore points from older installations exclude Compose apps.
 
-1. Open **My Apps → Manage → Stop**. Wait for the app to stop. This avoids copying a database while it is being written.
+1. Open **My Apps → Manage → Stop**. Wait for the app to stop. You can back it up even if Tailscale is offline. Reconnect later and choose **Retry link removal** if prompted.
 2. Open **Backup & export**, choose a unique password of at least 12 characters and select **Create encrypted backup**. Use a trusted HTTPS connection or the local server. The password cannot be reset.
 3. Wait for Activity to report success. Download the encrypted `.autark` file from the same panel, save it off the server and keep its password separately. The next successful backup replaces the server copy. Start the app when ready.
 4. On the replacement server, open **My Apps → Restore app**, select your trusted backup, enter its password and choose **Restore as a separate app**. Autark checks the file, key references and volumes. Existing apps are left alone. Check Activity if the restore fails.
@@ -14,7 +14,7 @@ The encrypted file includes the saved Compose settings, generated keys and regul
 
 **Export redacted Compose** gives you a YAML reference with environment values hidden and generated key placeholders intact. Review image references and paths before sharing. This file cannot restore data or keys.
 
-**Remove containers** keeps settings, keys and named volumes. Container-only changes disappear. Permanent deletion of the volumes destroys the saved files. Deleting project keys can invalidate credentials or make those files unusable. Keep an independent backup before deleting either.
+**Remove containers** keeps settings, keys and named volumes. Container-only changes disappear. **Delete app permanently** also removes saved folders, settings, keys and the server’s encrypted copy. Download your backup before confirming. Files already downloaded to another device are safe.
 
 ## Earlier managed apps
 
@@ -24,17 +24,11 @@ Autark checks the selected drive, archive and manifest before counting a verifie
 
 These earlier restore points are unencrypted. The separate portable copy workflow below does not change the dashboard status or confirm that a drive is stored offsite.
 
-## Choose where backups are stored
+### Existing backup destinations
 
-By default, Autark-OS stores restore points on the same drive as the appliance. This is useful for recovering from an app mistake, but it cannot protect against failure of that drive.
+If an older installation has a configured backup drive, reconnect the original drive at the same mount location before reviewing legacy restore points. Wait for active jobs to finish before unmounting it. Compose backups use the project folder on the server. Save the downloaded copy on a separate device.
 
-For drive-failure protection, connect and mount an external drive first, then open **Settings → Backups** and enter a dedicated folder such as `/mnt/backup-drive/autark-os-backups`. Autark-OS checks that the folder is absolute, writable, has enough free space, is not a symbolic link or system folder, and is on a different mounted filesystem from Autark-OS.
-
-Keep the drive connected while backups run. If it is disconnected, Autark-OS marks the destination as needing attention and pauses new backups. It never silently falls back to internal storage. Reconnect the same drive at the same mount location, then open **Backups** or **Settings → Backups** to confirm it is ready again.
-
-Before safely removing an external drive, wait for any active backup or restore job to finish. Use the operating system’s normal unmount/eject action; do not unplug it while the drive is being written.
-
-## Create a backup
+### Create a backup for an earlier managed app
 
 1. Open **Backups**.
 2. Under **Create a manual backup**, choose the smallest scope that covers the change you are about to make.

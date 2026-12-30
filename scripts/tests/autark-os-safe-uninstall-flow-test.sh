@@ -22,6 +22,10 @@ with tempfile.TemporaryDirectory(prefix='autark-uninstall-test-') as directory:
 printf '%s\\n' "$*" >> "$TEST_SERVICE_CALLS"
 [ "$TEST_SCENARIO" != missing-unit-bus-failure ] || exit 1
 [ "$1" != show ] || { [ "$TEST_SCENARIO" != still-active ] && echo inactive || echo active; exit 0; }
+if [ "$1" = disable ] && [ "$TEST_SCENARIO" = late-compose ]; then
+  mkdir -p "$TEST_STATE/runtime/projects/project-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  echo '{}' > "$TEST_STATE/runtime/projects/project-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/project.json"
+fi
 if [ "$1" = disable ] && { [ "$TEST_SCENARIO" = late-install ] || [ "$TEST_SCENARIO" = late-job ]; }; then
   python3 - <<'DB'
 import os, sqlite3
@@ -134,6 +138,28 @@ else:
     assert (dirs['runtime'] / 'db/database').read_text() == 'keep exactly this'
     run(env, '--yes', '--support-report', str(dirs['install'] / 'lost.tar.gz'), ok=False)
     assert not (base / 'service-calls').exists()
+
+    base, dirs, env, config = fixture('compose')
+    project = dirs['runtime'] / 'projects' / ('project-' + 'a' * 32)
+    project.mkdir(parents=True)
+    (project / 'project.json').write_text('{}')
+    (project / '.env').write_text('keep exactly this')
+    run(env, '--plan', '--remove-data', ok=False)
+    run(env, '--dry-run', *purge, ok=False)
+    result = run(env, *purge, ok=False)
+    assert 'My Apps' in result.stderr and 'Delete app permanently' in result.stderr
+    assert not (base / 'service-calls').exists() and not (base / 'api').exists()
+    run(env, '--yes')
+    assert (project / '.env').read_text() == 'keep exactly this'
+
+    base, dirs, env, config = fixture('late-compose')
+    env['TEST_SCENARIO'] = 'late-compose'
+    env['AUTARK_OS_UNINSTALL_JOB_TIMEOUT'] = '10'
+    result = run(env, *purge, ok=False)
+    assert 'disable --now' in (base / 'service-calls').read_text()
+    assert 'My Apps' in result.stderr
+    assert (dirs['runtime'] / 'projects' / ('project-' + 'a' * 32) / 'project.json').is_file()
+    assert dirs['install'].exists() and dirs['config'].exists()
 
     for name in ('equal', 'nested', 'parent', 'dotdot', 'trailing', 'symlink', 'dangling', 'root', 'backup-alias', 'service-directory', 'backup-destination', 'backup-history'):
         base, dirs, env, config = fixture(name)

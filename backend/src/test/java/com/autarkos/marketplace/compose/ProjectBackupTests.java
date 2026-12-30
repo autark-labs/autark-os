@@ -46,7 +46,7 @@ class ProjectBackupTests {
         var owner = new DockerOwnershipService(() -> identity, () -> "test", false);
         var inventory = mock(DockerInventoryService.class);
         when(inventory.requireFresh()).thenReturn(DockerInventorySnapshot.available(Instant.now(), machine, List.of()));
-        return new ComposeProjects(layout(machine), owner, inventory, docker, mock(SystemCommandRunner.class), null);
+        return new ComposeProjects(layout(machine), owner, inventory, docker, mock(SystemCommandRunner.class), null, volumes);
     }
 
     private Map<String, Path> folders(String base) throws IOException {

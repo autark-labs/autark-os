@@ -52,6 +52,7 @@ export const DiscoverAPIClient = {
       const path = action.projectId ? '/' + action.projectId + '/redeploy' : '/install';
       return (await httpClient.post<AutarkOsJob>(projects + path, { reviewId: action.reviewId, approved: true, manageYaml: action.manageYaml })).data;
     }
-    return (await httpClient.post<AutarkOsJob>([projects, action.id, action.action].join('/'), {})).data;
+    const body = action.action === 'delete' ? { confirmed: action.confirmed, name: action.name } : {};
+    return (await httpClient.post<AutarkOsJob>([projects, action.id, action.action].join('/'), body)).data;
   },
 };

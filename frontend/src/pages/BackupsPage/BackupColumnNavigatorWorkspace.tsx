@@ -136,7 +136,7 @@ export function BackupColumnNavigatorWorkspace({
   const routineDisabled = routineBackupAvailability.disabled || !report.settings.automaticBackupsEnabled;
   const routineReason = routineBackupAvailability.disabled
     ? routineBackupAvailability.reason
-    : 'Turn on routine backups in Settings first.';
+    : 'Routine backups are off for these older apps.';
 
   function chooseDirectory(nextDirectory: DirectoryKey) {
     setSearchParams(backupNavigatorSearchWithSelection(searchParams, { directory: nextDirectory }), { replace: true });
@@ -264,7 +264,7 @@ function BackupsHeader({
   updatedAt: string | null;
 }) {
   return (
-    <PageHeader icon={DatabaseBackup} title="Backups" description="These restore points exclude Compose apps. Use My Apps to back up or restore a Compose app." metrics={[{ label: 'Apps with verified copies', value: protectedApps === null ? 'Unknown' : `${protectedApps}/${totalApps}` }]}>
+    <PageHeader icon={DatabaseBackup} title="Backups" description="These restore points cover older apps only. For Discover apps, create and download manual backups in My Apps." metrics={[{ label: 'Apps with verified copies', value: protectedApps === null ? 'Unknown' : `${protectedApps}/${totalApps}` }]}>
       <div className="w-44">{context}<p className="mt-1 text-right text-xs text-muted-foreground">Checked {formatUpdatedAt(updatedAt)}</p></div>
       <DisabledAction disabled={refreshing} reason="Backup status is already refreshing."><ProjectDarkControlButton aria-label="Refresh backup status" disabled={refreshing} onClick={onRefresh} type="button"><RefreshCw aria-hidden="true" className={cn('size-4', refreshing && 'animate-spin')} />Refresh</ProjectDarkControlButton></DisabledAction>
       <ProjectDarkControlButton aria-label="Backup settings" onClick={onOpenSettings} type="button"><Settings2 aria-hidden="true" className="size-4" />Settings</ProjectDarkControlButton>
@@ -304,7 +304,7 @@ function BackupActions({
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-sky-100/70">
         <span className="flex items-center gap-2"><ShieldCheck className={cn('size-4', routineEnabled ? 'text-emerald-300' : 'text-amber-300')} />{routineEnabled ? `Routine backups on · ${nextRunLabel}` : 'Routine backups are off'}</span>
         {attentionMessage && <span className="flex items-center gap-1.5 text-amber-200"><CircleAlert className="size-3.5" />{attentionMessage}</span>}
-        <DisabledAction disabled={routineDisabled} reason={routineReason}><button className="text-xs font-medium text-cyan-200 hover:text-white disabled:cursor-not-allowed disabled:opacity-50" disabled={routineDisabled} onClick={onRunRoutineBackup} type="button">{running === 'routine' ? 'Running scheduled backup…' : 'Run scheduled backup now'}</button></DisabledAction>
+        {routineEnabled && <DisabledAction disabled={routineDisabled} reason={routineReason}><button className="text-xs font-medium text-cyan-200 hover:text-white disabled:cursor-not-allowed disabled:opacity-50" disabled={routineDisabled} onClick={onRunRoutineBackup} type="button">{running === 'routine' ? 'Running scheduled backup…' : 'Run scheduled backup now'}</button></DisabledAction>}
       </div>
       <div className="flex shrink-0 flex-wrap gap-2">
         <DisabledAction disabled={fullBackupAvailability.disabled} reason={fullBackupAvailability.reason}><ProjectPrimaryButton disabled={fullBackupAvailability.disabled} onClick={onCreateFullBackup} size="sm" type="button">{running === 'full' ? <Loader2 className="size-3.5 animate-spin" /> : <Layers3 className="size-3.5" />}{running === 'full' ? 'Creating backup' : 'Review full backup'}</ProjectPrimaryButton></DisabledAction>

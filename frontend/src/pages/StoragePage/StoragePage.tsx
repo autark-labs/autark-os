@@ -54,7 +54,8 @@ function StoragePage() {
   const appIconUrlById = useMemo(() => storageAppIconUrls(
     report?.apps ?? [],
     applicationState.applications,
-  ), [applicationState.applications, report?.apps]);
+    applicationState.applicationState?.projects ?? [],
+  ), [applicationState.applications, applicationState.applicationState?.projects, report?.apps]);
   const error = storage.error ? apiErrorMessage(storage.error, 'Storage data could not be loaded.') : null;
   function refreshStorage() {
     void storage.refresh();
@@ -152,14 +153,16 @@ function StoragePage() {
 function storageAppIconUrls(
   storageApps: AppStorageUsage[],
   applications: Array<{ id: string; image: string; runtime: { image: string | null } | null }>,
+  projects: Array<{ id: string; template?: string }>,
 ) {
   const imageByAppId = new Map(applications.map((application) => [application.id, application.runtime?.image || application.image]));
 
+  const templateById = new Map(projects.map(project => [project.id, project.template]));
   return Object.fromEntries(storageApps.map((app) => [
     app.appId,
     preferredAppImageUrl(
       imageByAppId.get(app.appId),
-      catalogAppImageUrl(app.appId),
+      catalogAppImageUrl(app.volumes ? templateById.get(app.appId) : app.appId),
     ),
   ]));
 }

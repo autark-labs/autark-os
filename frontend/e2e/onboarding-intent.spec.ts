@@ -1,5 +1,5 @@
 import { expect, test, type Page } from 'playwright/test';
-import { installMockApi, mockCatalogInventory } from './support/mockApi';
+import { installMockApi } from './support/mockApi';
 
 async function setupState(page: Page, step = 3) {
   await installMockApi(page, 'onboarding');
@@ -20,63 +20,44 @@ async function setupState(page: Page, step = 3) {
   return { state, writes };
 }
 
-test('external manual backups retain destination and posture through back, reload and finish', async ({ page }) => {
-  const { state, writes } = await setupState(page);
-  await page.getByRole('button', { name: 'External backup location', exact: false }).click();
-  await page.getByText('Advanced · Enter a mounted folder').click();
-  await page.getByRole('textbox', { name: 'Backup destination', exact: true }).fill('/mnt/test-drive/autark-backups');
-  await page.getByRole('checkbox', { name: /Run routine backups/ }).uncheck();
+test('new server setup explains Docker and manual backups without offering drive or schedule controls', async ({ page }) => {
+  const { state, writes } = await setupState(page, 0);
+  await expect(page.getByText(/Docker stores saved folders/)).toBeVisible();
+  await expect(page.getByText(/Run routine backups|External backup location|Choose another drive/)).toHaveCount(0);
+  await page.getByLabel('Device name').fill('Lake House');
   await page.getByRole('button', { name: 'Review setup', exact: true }).click();
+  await expect(page.getByText('Manual in My Apps')).toBeVisible();
+  await expect(page.getByText(/Backup & export/)).toBeVisible();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: 'Backup destination', exact: true })).toHaveValue('/mnt/test-drive/autark-backups');
-  await expect(page.getByRole('checkbox', { name: /Run routine backups/ })).not.toBeChecked();
   await page.reload();
-  await expect(page.getByRole('textbox', { name: 'Backup destination', exact: true })).toHaveValue('/mnt/test-drive/autark-backups');
+  await expect(page.getByLabel('Device name')).toHaveValue('Lake House');
   await page.getByRole('button', { name: 'Review setup', exact: true }).click();
   await page.route('**/api/system/onboarding/complete', route => { state.status = 'complete'; return route.fulfill({ json: state }); });
   await page.getByRole('button', { name: 'Finish setup', exact: true }).click();
   await expect(page).toHaveURL(/\/home$/);
-  expect(state.backupDestination).toBe('/mnt/test-drive/autark-backups');
   expect(state.automaticBackupsEnabled).toBe(false);
-  expect(state.backupPosture).toBe('external');
+  expect(state.backupPosture).toBe('later');
   expect(state.recommendedApps).toEqual([]);
-  expect(writes.some(write => write.backupDestination === '/mnt/test-drive/autark-backups')).toBe(true);
+  expect(writes.some(write => 'backupDestination' in write || 'backupDriveIdentity' in write)).toBe(false);
 });
-
-for (const posture of ['routine', 'later'] as const) {
-  test(`${posture} with routines off stays distinct after back and reload`, async ({ page }) => {
-    const { state } = await setupState(page);
-    if (posture === 'later') await page.getByRole('button', { name: /^Configure backups later/ }).click();
-    else await page.getByRole('checkbox', { name: /Run routine backups/ }).uncheck();
-    await page.getByRole('button', { name: 'Review setup', exact: true }).click();
-    await page.getByRole('button', { name: 'Back', exact: true }).click();
-    await page.reload();
-    await expect(page.getByRole('button', { name: posture === 'later' ? /^Configure backups later/ : /^Same-device backups/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(state.backupPosture).toBe(posture);
-    expect(state.automaticBackupsEnabled).toBe(false);
-  });
-}
 
 test('pending save freezes choices and failed save retains edits for retry', async ({ page }) => {
   await setupState(page);
-  await page.getByRole('button', { name: /^External backup location/ }).click();
-  await page.getByText('Advanced · Enter a mounted folder').click();
-  const destination = page.getByRole('textbox', { name: 'Backup destination', exact: true });
-  await destination.fill('/mnt/disconnected/backups');
+  const name = page.getByLabel('Device name');
+  await name.fill('Lake House');
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/system/onboarding', async route => {
     if (route.request().method() !== 'PUT') return route.fallback();
     await pending;
-    return route.fulfill({ status: 409, json: { message: 'The backup drive is disconnected. Reconnect it and try again.' } });
+    return route.fulfill({ status: 409, json: { message: 'Unable to save setup.' } });
   });
   await page.getByRole('button', { name: 'Review setup', exact: true }).click();
-  await expect(destination).toBeDisabled();
-  await expect(page.getByRole('button', { name: /^Same-device backups/ })).toBeDisabled();
+  await expect(name).toBeDisabled();
   release();
-  await expect(page.getByRole('alert')).toContainText('disconnected');
-  await expect(destination).toBeEnabled();
-  await expect(destination).toHaveValue('/mnt/disconnected/backups');
+  await expect(page.getByRole('alert')).toContainText('Unable to save setup');
+  await expect(name).toBeEnabled();
+  await expect(name).toHaveValue('Lake House');
   await expect(page.getByRole('button', { name: 'Review setup', exact: true })).toBeEnabled();
 });
 
@@ -111,7 +92,7 @@ test('fresh server blocker replaces stale ready state after Finish', async ({ pa
   await expect(page.getByRole('button', { name: 'Finish setup', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByText('Access options').click();
-  for (const app of ['FreshRSS', 'Homepage', 'Syncthing']) await expect(page.getByRole('button', { name: new RegExp(`^${app}`) })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('button', { name: /^Use local-only/ })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('mobile keyboard finish acknowledges optional work and opens actual private-access guide', async ({ page }) => {
@@ -146,13 +127,13 @@ test('first-load failure is unavailable and retry restores saved choices', async
     : route.fallback());
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Autark-OS is unavailable', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Same-device backups/ })).toHaveCount(0);
+  await expect(page.getByLabel('Device name')).toHaveCount(0);
   unavailable = false;
   await page.getByRole('button', { name: 'Try again', exact: true }).click();
-  await expect(page.getByRole('button', { name: /^Same-device backups/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('Device name')).toBeVisible();
 });
 
-test('quick setup shows the current drive, keeps existing apps separate and saves an empty shortlist', async ({ page }) => {
+test('mobile setup hides legacy destinations and keeps existing apps separate', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   const { state, writes } = await setupState(page, 0);
   state.appDrive = 'Maple SSD · 714 GB free';
@@ -165,81 +146,15 @@ test('quick setup shows the current drive, keeps existing apps separate and save
   await page.reload();
   await expect(page.getByText('Server', { exact: true })).toHaveAttribute('aria-current', 'step');
   await expect(page.getByText(/Previous library/)).toBeVisible();
-  await expect(page.getByText(/Maple SSD/)).toBeVisible();
+  await expect(page.getByText(/Maple SSD|River USB/)).toHaveCount(0);
   await page.getByLabel('Device name').fill('Lake House');
-  await page.getByRole('button', { name: /^External backup location/ }).click();
-  await page.getByRole('button', { name: /^River USB/ }).click();
-  await page.getByText('Access options').click();
-  await page.getByRole('button', { name: /^Homepage/ }).click();
-  await page.getByRole('button', { name: 'Clear shortlist' }).click();
   await page.getByRole('button', { name: 'Review setup' }).click();
-  await expect(page.getByText('No starter apps')).toBeVisible();
+  await expect(page.getByText('Docker storage on this server')).toBeVisible();
   await page.reload();
   await expect(page.getByText('Lake House')).toBeVisible();
   await expect(page.getByText(/Previous library/)).toBeVisible();
-  expect(writes).toEqual([expect.objectContaining({ currentStep: 5, recommendedApps: [], backupDriveIdentity: 'river-id',
-    deviceName: 'Lake House', backupDestination: '/mnt/river/autark-os-backups' })]);
+  expect(writes).toEqual([expect.objectContaining({ currentStep: 5, recommendedApps: [], backupPosture: 'later',
+    deviceName: 'Lake House', automaticBackupsEnabled: false })]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(installs).toBe(0);
 });
-
-for (const later of [false, true]) {
-  test(`starter review ${later ? 'saves without installing' : 'starts only after completion and resumes after reload'}`, async ({ page }) => {
-    await page.setViewportSize({ width: later ? 1280 : 375, height: 812 });
-    const { state } = await setupState(page, 0);
-    const catalog = await page.evaluate(async () => (await fetch('/api/discover/apps')).json());
-    const view = structuredClone(catalog[0]);
-    view.application.id = view.app.id = 'homepage';
-    view.application.name = view.app.name = 'Homepage';
-    view.application.relationship = 'available';
-    view.application.primaryAction = { id: 'review_setup', disabled: false };
-    view.app.access = { ...view.app.access, requiresFirstRunSetup: false };
-    view.app.usage = { ...view.app.usage, setupSteps: ['Open Homepage', 'Customize your links'] };
-    catalog.push(view);
-    await mockCatalogInventory(page, catalog);
-    await page.route('**/api/discover/apps', route => route.fulfill({ json: catalog }));
-    await page.route('**/api/discover/apps/homepage', route => route.fulfill({ json: view }));
-    await page.route('**/api/discover/starters/homepage/preview', route => route.fulfill({
-      json: {
-        valid: true, planId: 'reviewed', blockingIssues: [],
-        warnings: [{ fieldId: 'backupPolicy', message: 'Duplicate opt-out warning' }],
-        sections: [{ id: 'protect', items: [{ tone: 'warning', label: 'Manual backups only' }] }],
-      },
-    }));
-    await page.route('**/api/system/onboarding/complete', route => {
-      state.status = 'complete';
-      return route.fulfill({ json: state });
-    });
-    const approvals: unknown[] = [];
-    let phase = 'saved';
-    await page.route('**/api/discover/starters', route => {
-      if (route.request().method() === 'POST') {
-        approvals.push([state.status, route.request().postDataJSON()]);
-        phase = 'paused';
-      }
-      return route.fulfill({ json: { revision: phase, phase, installed: [], pending: ['homepage'], jobId: null } });
-    });
-    await page.reload();
-    await page.getByRole('button', { name: /^Homepage/ }).click();
-    await page.getByRole('button', { name: 'Review setup' }).click();
-    await expect(page.getByText(/Customize your links/)).toBeVisible();
-    await expect(page.getByText('Manual backups only')).toBeVisible();
-    await expect(page.getByText('Duplicate opt-out warning')).toHaveCount(0);
-    expect(approvals).toEqual([]);
-    await page.getByRole('button', { name: later ? 'Save for later' : 'Install 1 app' }).click();
-    await expect(page).toHaveURL(/\/home$/);
-    await page.reload();
-    const list = page.getByRole('button', { name: later ? 'Review saved apps' : 'Starter apps need attention' });
-    await expect(list).toBeVisible();
-    if (later) await page.goto('/discover');
-    await list.click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog.getByText(/Customize your links/)).toBeVisible();
-    expect(approvals).toEqual(later ? [] : [['complete', { revision: 'initial', choices: [{ appId: 'homepage', planId: 'reviewed' }] }]]);
-    await dialog.getByRole('button', { name: 'Skip Homepage' }).click();
-    await expect(dialog.getByRole('button', { name: 'Install 1 app' })).toHaveCount(0);
-    await page.keyboard.press('Escape');
-    await expect(dialog).toHaveCount(0);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  });
-}

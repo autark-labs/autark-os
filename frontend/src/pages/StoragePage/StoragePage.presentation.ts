@@ -3,7 +3,7 @@ import type { AppStorageUsage, StorageReport } from '@/types/system';
 export type CapacitySegment = {
   bytes: number;
   label: string;
-  tone: 'apps' | 'backups' | 'free' | 'other';
+  tone: 'apps' | 'free' | 'other';
 };
 
 export function formatStorageBytes(value: number) {
@@ -30,6 +30,7 @@ export function storagePercentLabel(value?: number | null) {
 }
 
 export function storageGrowthLabel(app: AppStorageUsage) {
+  if (app.usedBytes < 0) return 'Unavailable';
   if (app.trend.length < 2) return 'Collecting';
   if (app.sevenDayGrowthBytes === 0) return 'No change';
   const sign = app.sevenDayGrowthBytes > 0 ? '+' : '-';
@@ -37,7 +38,9 @@ export function storageGrowthLabel(app: AppStorageUsage) {
 }
 
 export function appStorageTotal(report: StorageReport) {
-  return report.apps.reduce((total, app) => total + Math.max(0, app.usedBytes), 0);
+  const projects = report.apps.filter(app => app.volumes != null);
+  if (report.projectsStale || projects.some(app => app.usedBytes < 0)) return -1;
+  return projects.reduce((total, app) => total + app.usedBytes, 0);
 }
 
 export function weeklyAppGrowth(report: StorageReport) {
@@ -45,19 +48,13 @@ export function weeklyAppGrowth(report: StorageReport) {
 }
 
 export function capacitySegments(report: StorageReport): CapacitySegment[] {
-  const hostUsedBytes = Math.max(0, report.hostDisk.usedBytes);
-  const appBytes = report.externalAppDrive ? 0 : Math.min(hostUsedBytes, appStorageTotal(report));
-  const backupIsOnHost = report.backupDestination?.kind !== 'external';
-  const backupBytes = backupIsOnHost
-    ? Math.min(Math.max(0, report.backupStorage.usedBytes), Math.max(0, hostUsedBytes - appBytes))
-    : 0;
-  const otherBytes = Math.max(0, hostUsedBytes - appBytes - backupBytes);
-
+  const { usedBytes, usableBytes } = report.dockerDisk;
+  if (usedBytes < 0 || usableBytes < 0) return [];
+  const appBytes = Math.min(usedBytes, appStorageTotal(report));
   return [
-    { bytes: appBytes, label: 'App data', tone: 'apps' },
-    ...(backupBytes > 0 ? [{ bytes: backupBytes, label: 'Backups', tone: 'backups' as const }] : []),
-    ...(otherBytes > 0 ? [{ bytes: otherBytes, label: 'Other data', tone: 'other' as const }] : []),
-    { bytes: Math.max(0, report.hostDisk.usableBytes), label: 'Free room', tone: 'free' },
+    ...(appBytes > 0 ? [{ bytes: appBytes, label: 'Saved folders', tone: 'apps' as const }] : []),
+    { bytes: usedBytes - Math.max(0, appBytes), label: appBytes < 0 ? 'Used' : 'Other data', tone: 'other' },
+    { bytes: usableBytes, label: 'Free room', tone: 'free' },
   ];
 }
 

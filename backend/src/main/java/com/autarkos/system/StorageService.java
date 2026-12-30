@@ -42,6 +42,7 @@ public class StorageService {
     private static final Duration STORAGE_SAMPLE_INTERVAL = Duration.ofMinutes(15);
     private static final DateTimeFormatter CHECKPOINT_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC);
 
+    private final DockerStorage dockerStorage;
     private final RuntimeLayout runtimeLayout;
     private final ProjectSettingsService projectSettings;
     private final InstalledAppRepository installedAppRepository;
@@ -59,7 +60,8 @@ public class StorageService {
     private Instant lastStorageSampleAt = Instant.EPOCH;
     private String lastWarningStatus = "";
 
-    public StorageService(RuntimeLayout runtimeLayout, InstalledAppRepository installedAppRepository, ActivityLogService activityLogService, StorageSampleRepository storageSampleRepository, ManagedAppAttestationService managedApps, BackupRepository backupRepository, MarketplaceCatalogService catalogService, RuntimeFileOperations fileOperations, BackupDestinationService backupDestinationService, RecoveryOperationCoordinator recoveryOperations, ManagedStorageContractService storageContracts, AutarkOsFileOpsService fileOpsService, ProjectSettingsService projectSettings) {
+    public StorageService(RuntimeLayout runtimeLayout, InstalledAppRepository installedAppRepository, ActivityLogService activityLogService, StorageSampleRepository storageSampleRepository, ManagedAppAttestationService managedApps, BackupRepository backupRepository, MarketplaceCatalogService catalogService, RuntimeFileOperations fileOperations, BackupDestinationService backupDestinationService, RecoveryOperationCoordinator recoveryOperations, ManagedStorageContractService storageContracts, AutarkOsFileOpsService fileOpsService, ProjectSettingsService projectSettings, DockerStorage dockerStorage) {
+        this.dockerStorage = dockerStorage;
         this.runtimeLayout = runtimeLayout;
         this.projectSettings = projectSettings;
         this.installedAppRepository = installedAppRepository;
@@ -108,8 +110,12 @@ public class StorageService {
         StorageModels.StorageUsage backupStorage = backupDestination != null && !backupDestination.ready()
                 ? new StorageModels.StorageUsage("Backup destination unavailable", backupDestination.configuredPath(), -1, -1, -1, -1)
                 : backupDirectoryUsage(backupsRoot);
-        List<StorageModels.AppStorageUsage> apps = overview.apps().stream()
-                .map(app -> appStorage(app, backupState(app, backupDestination), routineSettings))
+        var docker = dockerStorage.snapshot();
+        var dockerDisk = docker.root() == null
+                ? new StorageModels.StorageUsage("Docker volume drive", "", -1, -1, -1, -1)
+                : diskUsage("Docker volume drive", docker.root());
+        var legacy = overview.apps().stream().map(app -> appStorage(app, backupState(app, backupDestination), routineSettings));
+        List<StorageModels.AppStorageUsage> apps = Stream.concat(legacy, docker.apps().stream().map(this::projectStorage))
                 .sorted(Comparator.comparingLong(StorageModels.AppStorageUsage::usedBytes).reversed())
                 .toList();
         recordStorageSamples(apps);
@@ -117,15 +123,18 @@ public class StorageService {
         var drives = runtimeLayout.drives();
         var drive = drives.state();
         boolean connected = drives.connected() && drive.resume().isEmpty();
-        long appFree = !connected ? -1 : drive.active().system() ? hostDisk.usableBytes() : drives.apps().toFile().getUsableSpace();
-        InstallStorageSafety installSafety = installSafety(connected ? Math.min(hostDisk.usableBytes(), appFree) : 0);
-        List<StorageModels.StorageRecommendation> recommendations = recommendations(overview.status(), hostDisk, backupStorage, orphaned, apps, backupDestination);
-
+        InstallStorageSafety installSafety = installSafety(Math.min(hostDisk.usableBytes(), dockerDisk.usableBytes()));
+        String status = overview.status();
+        if (dockerDisk.usedPercent() >= 90) status = "critical";
+        else if ("healthy".equals(status) && (dockerDisk.usedPercent() < 0 || dockerDisk.usedPercent() >= 75 || docker.stale())) status = "warning";
+        var recommendations = recommendations(overview.status(), hostDisk, orphaned, dockerDisk);
         return new StorageModels.StorageReport(
-                drive.active().label(), connected, !drive.active().system(), appFree,
-                overview.status(),
-                overview.headline(),
-                overview.summary(),
+                drive.active().label(), connected, dockerDisk, docker.stale(),
+                status,
+                headline(status),
+                hostDisk.usableBytes() < 0 ? overview.summary()
+                        : dockerDisk.usableBytes() < 0 ? "Autark-OS could not measure the Docker volume drive. Check Docker and refresh."
+                        : "App data counts files in Docker’s saved folders. Drive usage also includes images and other files.",
                 hostDisk,
                 overview.runtimeDisk(),
                 backupStorage,
@@ -196,21 +205,25 @@ public class StorageService {
         Path path = Path.of(app.runtimePath()).toAbsolutePath().normalize();
         InstallModels.InstallSettings settings = installedAppRepository.settingsFor(app.appId()).orElse(null);
         long usedBytes = fileOperations.directorySize(path);
-        List<StorageModels.StorageTrendPoint> trend = storageSampleRepository.forAppSince(app.appId(), Instant.now().minus(STORAGE_SAMPLE_RETENTION).toString()).stream()
+        var trend = trend(app.appId());
+        return new StorageModels.AppStorageUsage(app.appId(), app.appName(), app.status(), path.toString(), usedBytes,
+                trend.isEmpty() ? 0 : usedBytes - trend.getFirst().usedBytes(), trend,
+                routineSettings.automaticBackupsEnabled() && (settings == null || settings.backup().enabled()),
+                routineSettings.backupFrequency(), backupState, null);
+    }
+
+    private StorageModels.AppStorageUsage projectStorage(DockerStorage.Usage usage) {
+        var app = usage.project();
+        var trend = trend(app.id());
+        return new StorageModels.AppStorageUsage(app.id(), app.name(), app.status(), "", usage.bytes(),
+                trend.isEmpty() || usage.bytes() < 0 ? 0 : usage.bytes() - trend.getFirst().usedBytes(),
+                trend, false, "", "manual", app.volumes());
+    }
+
+    private List<StorageModels.StorageTrendPoint> trend(String id) {
+        return storageSampleRepository.forAppSince(id, Instant.now().minus(STORAGE_SAMPLE_RETENTION).toString()).stream()
                 .map(sample -> new StorageModels.StorageTrendPoint(sample.usedBytes(), Instant.parse(sample.sampledAt())))
                 .toList();
-        long growth = trend.isEmpty() ? 0 : usedBytes - trend.getFirst().usedBytes();
-        return new StorageModels.AppStorageUsage(
-                app.appId(),
-                app.appName(),
-                app.status(),
-                path.toString(),
-                usedBytes,
-                growth,
-                trend,
-                routineSettings.automaticBackupsEnabled() && (settings == null || settings.backup().enabled()),
-                routineSettings.backupFrequency(),
-                backupState);
     }
 
     private void recordStorageSamples(List<StorageModels.AppStorageUsage> apps) {
@@ -220,6 +233,7 @@ public class StorageService {
         }
         lastStorageSampleAt = sampledAt;
         for (StorageModels.AppStorageUsage app : apps) {
+            if (app.usedBytes() < 0) continue;
             storageSampleRepository.save(new StorageSampleEntity(app.appId(), app.usedBytes(), sampledAt.toString()));
         }
         storageSampleRepository.deleteBefore(sampledAt.minus(STORAGE_SAMPLE_RETENTION).toString());
@@ -269,7 +283,6 @@ public class StorageService {
 
     private StorageModels.StorageUsage diskUsage(String label, Path path) {
         try {
-            ensure(path);
             FileStore store = Files.getFileStore(path);
             long total = store.getTotalSpace();
             long usable = store.getUsableSpace();
@@ -289,6 +302,7 @@ public class StorageService {
     }
 
     private StorageModels.StorageUsage backupDirectoryUsage(Path path) {
+        ensure(path);
         StorageModels.StorageUsage disk = diskUsage("Backup filesystem", path);
         long bytes = fileOperations.measuredDirectorySize(path);
         return new StorageModels.StorageUsage("Backup files", path.toAbsolutePath().normalize().toString(),
@@ -315,10 +329,8 @@ public class StorageService {
     private List<StorageModels.StorageRecommendation> recommendations(
             String status,
             StorageModels.StorageUsage hostDisk,
-            StorageModels.StorageUsage backupStorage,
             List<StorageModels.OrphanedStorage> orphaned,
-            List<StorageModels.AppStorageUsage> apps,
-            BackupModels.BackupDestination backupDestination) {
+            StorageModels.StorageUsage dockerDisk) {
         java.util.ArrayList<StorageModels.StorageRecommendation> recommendations = new java.util.ArrayList<>();
         if (!runtimeLayout.drives().connected()) {
             recommendations.add(new StorageModels.StorageRecommendation("app-drive-unavailable", "danger", "App drive unavailable",
@@ -327,6 +339,10 @@ public class StorageService {
             recommendations.add(new StorageModels.StorageRecommendation("disk-unavailable", "warning", "Disk usage is unavailable", "Autark-OS could not measure the host disk. Check runtime storage access, then refresh.", null));
         } else if ("critical".equals(status)) {
             recommendations.add(new StorageModels.StorageRecommendation("disk-critical", "danger", "Free up space soon", "The host disk is critically full. Installs, backups, and app updates may fail.", "Review largest apps"));
+        } else if (dockerDisk.usedPercent() < 0) {
+            recommendations.add(new StorageModels.StorageRecommendation("docker-unavailable", "warning", "Docker storage unavailable", "Check that Docker is running and refresh.", null));
+        } else if (dockerDisk.usedPercent() >= 75) {
+            recommendations.add(new StorageModels.StorageRecommendation("docker-full", dockerDisk.usedPercent() >= 90 ? "danger" : "warning", "Docker storage is getting tight", "Free space on the drive that holds your saved folders.", null));
         } else if (hostDisk.usedPercent() >= 75) {
             recommendations.add(new StorageModels.StorageRecommendation("disk-warning", "warning", "Storage is getting tight", "Autark-OS can still run, but new installs and backups may become unreliable.", "Review storage"));
         } else {
@@ -335,15 +351,6 @@ public class StorageService {
         if (!orphaned.isEmpty()) {
             recommendations.add(new StorageModels.StorageRecommendation("orphaned-data", "warning", "Unused app data found", "Autark-OS found folders that do not match an installed app. Review them before cleanup.", "Review unused data"));
         }
-        if (backupDestination != null && !backupDestination.ready()) {
-            recommendations.add(new StorageModels.StorageRecommendation("backup-destination-unavailable", "warning", "Backup drive needs attention", backupDestination.message(), "Open backups"));
-        } else if (backupStorage.usedBytes() == 0) {
-            recommendations.add(new StorageModels.StorageRecommendation("backups-empty", "neutral", "No backup files found", "Backup storage is empty. Run a routine or manual backup to create the first restore point.", "Open backups"));
-        } else if (backupStorage.usedBytes() < 0) {
-            recommendations.add(new StorageModels.StorageRecommendation("backup-size-unavailable", "warning", "Backup size is unavailable", "Autark-OS could not measure all files in the backup folder. Check the destination and folder permissions.", "Open backups"));
-        }
-        apps.stream().filter(app -> !app.backupEnabled()).findFirst().ifPresent(app ->
-                recommendations.add(new StorageModels.StorageRecommendation("backup-disabled", "warning", "Some apps are excluded from scheduled backups", "Existing restore points are listed in Backups. Inclusion in a schedule does not mean a verified restore point exists.", "Open backups")));
         return recommendations;
     }
 

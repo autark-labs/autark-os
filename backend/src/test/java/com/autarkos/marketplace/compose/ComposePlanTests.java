@@ -139,7 +139,7 @@ class ComposePlanTests {
         var owner = new DockerOwnershipService(() -> new AutarkOsIdentity("instance", "test", root.toString(),
                 "hash", Instant.now(), 1), () -> "test", false);
         var docker = mock(DockerComposeExecutor.class);
-        var projects = new ComposeProjects(layout, owner, mock(DockerInventoryService.class), docker, mock(SystemCommandRunner.class), mock(com.autarkos.network.tailscale.TailscaleService.class));
+        var projects = new ComposeProjects(layout, owner, mock(DockerInventoryService.class), docker, mock(SystemCommandRunner.class), mock(com.autarkos.network.tailscale.TailscaleService.class), mock(ProjectVolumes.class));
         String id = "project-" + "a".repeat(32);
         projects.create(id, render("homebox", Map.of()), "homebox");
         Path dir = root.resolve("projects").resolve(id);

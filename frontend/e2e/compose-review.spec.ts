@@ -462,3 +462,65 @@ for (const width of [320, 1440]) {
     expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   });
 }
+
+test('a failed installation can be deleted only after confirming data loss', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  const project = { ...plan, id: 'project-failed', template: template.id, status: 'Not started', services: [] };
+  let removed = false;
+  await page.route('**/api/discover/projects', route => route.fulfill({ json: [template] }));
+  await page.route('**/api/application-state*', route => route.fulfill({ json: {
+    updatedAt: new Date().toISOString(), applications: [], projects: removed ? [] : [project],
+  } }));
+  await page.route('**/project-failed/delete', route => {
+    expect(route.request().postDataJSON()).toEqual({ confirmed: true, name: project.name });
+    removed = true;
+    return route.fulfill({ json: { jobId: 'delete', subjectId: project.id, status: 'succeeded', type: 'uninstall_app', steps: [] } });
+  });
+  await page.goto('/apps?focus=managed:project-failed');
+  const dialog = page.getByRole('dialog');
+  const erase = dialog.getByRole('button', { name: 'Delete app permanently' });
+  await expect(dialog.getByRole('button', { name: 'Remove containers' })).toHaveCount(0);
+  await erase.click();
+  await expect(dialog).toContainText('backup on this server');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  expect(removed).toBe(false);
+  await erase.click();
+  await erase.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('No apps installed yet')).toBeVisible();
+  await page.goto('/discover');
+  await expect(page.getByRole('button', { name: 'Set up Test app' })).toBeEnabled();
+});
+
+test('stopped private app can back up while its link awaits cleanup', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  await page.route('**/api/discover/projects', route => route.fulfill({ json: [template] }));
+  const project = { ...plan, id: 'project-private', status: 'Stopped', services: ['web'], privateAccess: true,
+    accessIssue: 'Reconnect Tailscale and retry link removal. The app port stays reserved.' };
+  await page.route('**/api/application-state*', route => route.fulfill({ json: {
+    updatedAt: new Date().toISOString(), applications: [], projects: [project],
+  } }));
+  await page.route('**/project-private/backup', route => route.fulfill({ json: { created: null, bytes: 0 } }));
+  await page.goto('/apps?focus=managed:project-private');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('port stays reserved');
+  await expect(dialog.getByRole('button', { name: 'Retry link removal' })).toBeEnabled();
+  await dialog.getByText('Backup & export').click();
+  await expect(dialog.getByRole('button', { name: 'Create encrypted backup' })).toBeEnabled();
+});
+
+test('Backups sends Compose owners to My Apps and offers a restore', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  await page.route('**/api/discover/projects', route => route.fulfill({ json: [template] }));
+  await page.route('**/api/backups', route => route.fulfill({ json: {
+    apps: [], recentRestorePoints: [], settings: {}, destination: { status: 'ready' },
+  } }));
+  await page.goto('/backups');
+  await expect(page.getByText(/App backups are manual/)).toBeVisible();
+  await expect(page.getByText(/scheduled backup/i)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Restore app' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Restore a new, stopped copy');
+  await page.keyboard.press('Escape');
+  await page.getByRole('link', { name: 'Go to My Apps' }).click();
+  await expect(page).toHaveURL(/\/apps$/);
+});

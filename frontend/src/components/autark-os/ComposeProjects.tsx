@@ -34,8 +34,17 @@ export function useLifecycleAction() {
 const confirmations = {
   stop: 'The app will be unavailable until you start it again. Your saved files will stay here.',
   restart: 'Anyone using the app will be disconnected briefly.',
+  delete:
+    'This stops the app and permanently deletes its containers, saved folders, settings, keys and the backup on this server. Download a backup first if you want to keep your data. This cannot be undone.',
   remove:
     'Container-only files will be lost. Autark keeps settings, keys and saved folders for the next start. Permanently deleting volumes or keys separately can make recovery impossible.',
+};
+
+const actionLabels = {
+  stop: 'Stop app',
+  restart: 'Restart app',
+  remove: 'Remove containers',
+  delete: 'Delete app permanently',
 };
 
 export function ProjectControls({
@@ -70,7 +79,7 @@ export function ProjectControls({
     if (mutation.error && error.current) centerInDialog(error.current);
   }, [mutation.error]);
   function connection() {
-    if (stopped) return ['This app is stopped', 'Start it when you want to use it again.'];
+    if (stopped) return ['This app is stopped', project.accessIssue || 'Start it when you want to use it again.'];
     if (!live) return [project.status, 'Check Services & storage, then open Service logs for the affected service.'];
     if (project.accessIssue) return ['Check app access', project.accessIssue];
     if (!project.port)
@@ -108,7 +117,7 @@ export function ProjectControls({
           {confirm ? (
             <>
               <h3 className="text-lg font-semibold">
-                {confirm === 'remove' ? 'Remove containers' : confirm === 'stop' ? 'Stop' : 'Restart'} · {project.name}?
+                {actionLabels[confirm]} · {project.name}?
               </h3>
               <p className="mt-2 text-[13px]">{confirmations[confirm]}</p>
               <div className="mt-4 flex flex-wrap gap-2">
@@ -118,11 +127,13 @@ export function ProjectControls({
                 <Button
                   className={confirm === 'restart' ? 'project-primary' : stopStyle}
                   onClick={() => {
-                    run(project, confirm);
+                    if (confirm === 'delete') {
+                      mutation.mutate({ id: project.id, action: 'delete', confirmed: true, name: project.name });
+                    } else run(project, confirm);
                     setConfirm(undefined);
                   }}
                 >
-                  {confirm === 'remove' ? 'Confirm removal' : confirm === 'stop' ? 'Stop app' : 'Restart app'}
+                  {confirm === 'remove' ? 'Confirm removal' : actionLabels[confirm]}
                 </Button>
               </div>
             </>
@@ -149,7 +160,12 @@ export function ProjectControls({
               )}
               <div className="mt-4 flex flex-wrap gap-2">
                 {stopped ? (
-                  <StartProject start={() => run(project, 'start')} />
+                  <>
+                    <StartProject start={() => run(project, 'start')} />
+                    {project.privateAccess && project.accessIssue && (
+                      <Button variant="outline" onClick={() => run(project, 'stop')}>Retry link removal</Button>
+                    )}
+                  </>
                 ) : (
                   <>
                     {live &&
@@ -227,12 +243,22 @@ export function ProjectControls({
         )}
         {!!project.services.length && !confirm && !active && (
           <button
-            className="ml-auto flex cursor-pointer items-center gap-1 text-red-700"
+            className="ml-auto flex cursor-pointer items-center gap-1 text-slate-700"
             disabled={mutation.isPending}
             onClick={() => setConfirm('remove')}
           >
             <Trash2 className="size-4" />
             Remove containers
+          </button>
+        )}
+        {!confirm && !active && (
+          <button
+            className="flex cursor-pointer items-center gap-1 text-red-700"
+            disabled={mutation.isPending}
+            onClick={() => setConfirm('delete')}
+          >
+            <Trash2 className="size-4" />
+            Delete app permanently
           </button>
         )}
       </div>

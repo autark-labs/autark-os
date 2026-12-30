@@ -197,6 +197,27 @@ class ComposeController {
         return job;
     }
 
+    record Deletion(boolean confirmed, String name) {}
+
+    @PostMapping(value = "/{id}/delete", consumes = "application/json")
+    synchronized AutarkOsJob delete(@PathVariable String id, @RequestBody Deletion request) {
+        var saved = editable(id, null);
+        require(request.confirmed() && saved.plan().name().equals(request.name()), "Review permanent deletion of this app.");
+        return jobs.start(JobType.UNINSTALL_APP, id,
+                List.of(AutarkOsJobStep.pending("compose", "Delete " + saved.plan().name())), () -> {
+            try {
+                projects.delete(id, saved.revision());
+                return AutarkOsJobOutcome.succeeded("App and local data deleted. You can install it again from Discover.");
+            } catch (ComposePlan.Invalid invalid) {
+                return AutarkOsJobOutcome.failed(invalid.getMessage(), List.of());
+            } catch (IOException | RuntimeException failure) {
+                return AutarkOsJobOutcome.failed("Deletion did not finish. Check Docker and storage before retrying.", List.of());
+            } finally {
+                state.refreshNowExclusively();
+            }
+        });
+    }
+
     @PostMapping("/{id}/{action}")
     AutarkOsJob action(@PathVariable String id, @PathVariable String action) {
         var project = state.snapshot().projects().stream().filter(p -> p.id().equals(id)).findFirst()
@@ -216,7 +237,7 @@ class ComposeController {
         try {
             if ("install".equals(action)) projects.create(id, review.plan(), review.template());
             if ("redeploy".equals(action)) projects.redeploy(id, review.revision(), review.plan());
-            else projects.apply(id, action);
+            else return AutarkOsJobOutcome.succeeded(projects.apply(id, action));
             return AutarkOsJobOutcome.succeeded("Compose finished. Check service status in My Apps.");
         } catch (ComposePlan.Invalid invalid) {
             failure = invalid.getMessage();

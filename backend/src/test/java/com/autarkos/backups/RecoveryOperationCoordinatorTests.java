@@ -264,7 +264,7 @@ class RecoveryOperationCoordinatorTests {
                 coordinator,
                 mock(com.autarkos.marketplace.install.ManagedStorageContractService.class),
                 mock(AutarkOsFileOpsService.class),
-                com.autarkos.testsupport.JpaTestRepositories.defaultProjectSettings());
+                com.autarkos.testsupport.JpaTestRepositories.defaultProjectSettings(), null);
     }
 
     private void assertRecoveryConflict(Runnable action) {

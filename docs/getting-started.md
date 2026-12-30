@@ -48,6 +48,8 @@ local backups, and the database is the default. You can choose to purge the
 runtime folder instead; this also deletes local recovery checkpoints, identity,
 config, and logs. The command requires you to type `DELETE-AUTARK-OS-DATA`
 before applying that choice. External Docker volumes and backup drives remain.
+Compose apps block the purge even if stopped. Download backups you want to keep,
+then use **My Apps → Manage → Delete app permanently** for each Compose app.
 Unfinished or failed app-removal jobs block the final purge.
 
 For automation, review `autark-os uninstall --plan --remove-data`, then apply

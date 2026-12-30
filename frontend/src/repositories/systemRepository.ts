@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { appDrive } from '@/api/appDrive';
 import { SystemAPIClient } from '@/api/SystemAPIClient';
 import type { SystemDoctorStatus, SystemSummary } from '@/types/system';
 
@@ -7,6 +8,10 @@ export const systemQueryKeys = {
   doctor: ['system', 'doctor'] as const,
   summary: ['system', 'summary'] as const,
 };
+
+export function useAppDrives(enabled: boolean) {
+  return useQuery({ queryKey: ['storage', 'app-drive'], queryFn: appDrive.status, enabled, retry: false });
+}
 
 export function useSystemSummaryQuery() {
   return useQuery<SystemSummary>({

@@ -27,6 +27,7 @@ import static com.autarkos.marketplace.compose.ComposePlan.require;
 
 @Service
 public class ComposeProjects {
+    private static final String PENDING_LINK = "Reconnect Tailscale and retry link removal. The app port stays reserved.";
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final SecureRandom RANDOM = new SecureRandom();
     private final Path root;
@@ -35,6 +36,7 @@ public class ComposeProjects {
     private final DockerInventoryService inventory;
     private final DockerComposeExecutor docker;
     private final SystemCommandRunner commands;
+    private final ProjectVolumes volumes;
 
     record Registration(String id, String instance, ComposePlan plan, String checksum, String template, String revision) {
         public String revision() {
@@ -46,13 +48,14 @@ public class ComposeProjects {
                        String accessIssue, List<String> internalPorts, boolean ownerManaged, List<String> logServices) {}
 
     public ComposeProjects(RuntimeLayout layout, DockerOwnershipService owner, DockerInventoryService inventory,
-                           DockerComposeExecutor docker, SystemCommandRunner commands, TailscaleService tailscale) {
+                           DockerComposeExecutor docker, SystemCommandRunner commands, TailscaleService tailscale, ProjectVolumes volumes) {
         this.access = new ProjectAccess(tailscale);
         this.root = layout.runtimeRoot().resolve("projects");
         this.owner = owner;
         this.inventory = inventory;
         this.docker = docker;
         this.commands = commands;
+        this.volumes = volumes;
     }
 
     void create(String id, ComposePlan plan, String template) throws IOException {
@@ -147,7 +150,7 @@ public class ComposeProjects {
                             : services.size() == plan.images().size() && services.stream().allMatch(s -> s.state().equals("running")
                                 && !"unhealthy".equals(s.health()) && !"starting".equals(s.health())) ? "Running" : "Check services";
                     String url = null;
-                    String issue = null;
+                    String issue = "Stopped".equals(status) && ownsLink(dir, plan) ? PENDING_LINK : null;
                     if ("Running".equals(status) && plan.port() > 0) {
                         if (!published(owned, plan)) {
                             issue = "Docker isn’t publishing the reviewed port. Check the settings and redeploy.";
@@ -361,15 +364,35 @@ public class ComposeProjects {
         require(restored, "Previous settings restored, but services need attention. Check My Apps.");
     }
 
-    void apply(String id, String action) throws IOException {
+    void delete(String id, String revision) throws IOException {
+        var saved = current(id, revision);
+        Path dir = root.resolve(id);
+        // An unsuccessful image pull or an earlier removal may have left no containers.
+        if (containers(id, inventory.requireFresh()).isEmpty()) disconnect(dir, saved.plan());
+        else apply(id, "remove");
+        require(containers(id, inventory.requireFresh()).isEmpty(), "Containers remain. Refresh My Apps and retry deletion.");
+        current(id, revision);
+        var files = List.of("backup.autark", "compose.yaml", ".env", "project.json");
+        try (var contents = Files.list(dir)) {
+            require(contents.allMatch(path -> files.contains(path.getFileName().toString()) && Files.isRegularFile(path, NOFOLLOW_LINKS)),
+                    "Unexpected files in the project folder. Check the folder before deleting this app.");
+        }
+        volumes.delete(id, saved.plan().volumes());
+        // Never recursively delete arbitrary paths. Keep registration until Docker cleanup succeeds.
+        for (String file : files) {
+            Files.deleteIfExists(dir.resolve(file));
+        }
+        Files.delete(dir);
+    }
+
+    String apply(String id, String action) throws IOException {
         var plan = current(id, null).plan();
         Path dir = root.resolve(id);
         String project = owner.composeProject(id);
         Path compose = dir.resolve("compose.yaml");
         var running = containers(id, inventory.requireFresh());
         if ("install".equals(action)) require(running.isEmpty(), "This Docker project already exists.");
-        boolean closing = "stop".equals(action) || "remove".equals(action);
-        if (closing) disconnect(dir, plan);
+        if ("remove".equals(action)) disconnect(dir, plan);
         else if ("install".equals(action) || "start".equals(action)) access.check(plan, ownsLink(dir, plan));
         var result = switch (action) {
             case "stop" -> docker.stop(compose, project);
@@ -383,6 +406,16 @@ public class ComposeProjects {
         };
         if (!result.successful()) throw new ComposePlan.Invalid(failureHint(result.output(),
                 "Docker could not " + action + " this app. Check the services and logs in My Apps."));
-        if (!closing) connect(dir, id, plan);
+        if ("stop".equals(action)) {
+            // The local stop must also work when the private network is unavailable.
+            try {
+                disconnect(dir, plan);
+            } catch (IOException | RuntimeException unavailable) {
+                return "App stopped. " + PENDING_LINK;
+            }
+            return "App stopped.";
+        }
+        if (!"remove".equals(action)) connect(dir, id, plan);
+        return "Compose finished. Check service status in My Apps.";
     }
 }

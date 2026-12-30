@@ -273,6 +273,7 @@ export type StorageUsage = {
 };
 
 export type AppStorageUsage = {
+  volumes?: string[] | null;
   appId: string;
   appName: string;
   status: string;
@@ -317,8 +318,8 @@ export type InstallStorageSafety = {
 export type StorageReport = {
   appDriveLabel?: string;
   appDriveConnected?: boolean;
-  externalAppDrive?: boolean;
-  appDriveFree?: number;
+  dockerDisk: StorageUsage;
+  projectsStale: boolean;
   status: 'healthy' | 'warning' | 'critical' | string;
   headline: string;
   summary: string;

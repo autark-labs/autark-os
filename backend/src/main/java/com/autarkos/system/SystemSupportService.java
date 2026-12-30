@@ -267,7 +267,7 @@ public class SystemSupportService {
                     "Storage",
                     report.status(),
                     redact(report.headline()),
-                    redact(report.summary()) + " Apps using storage: " + report.apps().size() + ". Orphaned folders: " + report.orphanPaths().size() + ".");
+                    redact(report.summary()) + " Orphaned folders: " + report.orphanPaths().size() + ".");
         } catch (RuntimeException exception) {
             return failedSummary("storage", "Storage", exception);
         }

@@ -2,6 +2,7 @@ package com.autarkos.system;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 
 import com.autarkos.backups.BackupModels;
 
@@ -20,7 +21,8 @@ public final class StorageModels {
             List<StorageTrendPoint> trend,
             boolean backupEnabled,
             String backupFrequency,
-            String backupState) {
+            String backupState,
+            Set<String> volumes) {
     }
 
     public record OrphanedStorage(
@@ -40,7 +42,8 @@ public final class StorageModels {
     }
 
     public record StorageReport(
-            String appDriveLabel, boolean appDriveConnected, boolean externalAppDrive, long appDriveFree,
+            String appDriveLabel, boolean appDriveConnected,
+            StorageUsage dockerDisk, boolean projectsStale,
             String status,
             String headline,
             String summary,
