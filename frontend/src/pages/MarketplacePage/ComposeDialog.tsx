@@ -12,7 +12,12 @@ import {
 } from '@/components/primitives/ProjectButtons';
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { showActionNotification } from '@/lib/actionNotifications';
-import { useProjectAction, useProjectPreview, useProjectSettings } from '@/repositories/discoverRepository';
+import {
+  useImagePlatform,
+  useProjectAction,
+  useProjectPreview,
+  useProjectSettings,
+} from '@/repositories/discoverRepository';
 import { downloadSize } from '@/types/compose';
 import type {
   ProjectAudience,
@@ -70,7 +75,9 @@ function initialDraft({ installed, source, template }: Props): ProjectDraft {
       name: installed.name,
       lan: installed.lan,
       privateAccess: installed.privateAccess,
-      ...(source === 'compose' || installed.ownerManaged ? { yaml: installed.yaml } : { hostPort: installed.port || undefined }),
+      ...(source === 'compose' || installed.ownerManaged
+        ? { yaml: installed.yaml }
+        : { hostPort: installed.port || undefined }),
     };
   if (template) return { template: template.id };
   return source === 'image' ? { image: '' } : { yaml: '' };
@@ -85,6 +92,8 @@ function ProjectWorkflow(props: Props) {
   const [review, setReview] = useState<Review>();
   const [trusted, setTrusted] = useState(false);
   const plan = review?.plan;
+  const platform = useImagePlatform(draft.image, review?.id);
+  const checkingImage = !!draft.image && !!review && platform.isPending;
   const fields = installed?.fields ?? template?.fields.filter(f => f.type !== 'secret') ?? [];
   const direct = !!draft.template && !fields.length;
   const automaticTemplate = direct ? draft.template : undefined;
@@ -147,13 +156,15 @@ function ProjectWorkflow(props: Props) {
   const pending = preview.isPending || install.isPending;
   const lockReason = !freshness.isCurrent
     ? 'Refresh app information before proceeding.'
-    : pending
-      ? 'Wait for the current request.'
-      : preview.error
-        ? 'Review the network setting again before continuing.'
-        : !trusted
-          ? 'Confirm that you trust the images first.'
-          : '';
+    : checkingImage
+      ? 'Checking image compatibility…'
+      : pending
+        ? 'Wait for the current request.'
+        : preview.error
+          ? 'Review the network setting again before continuing.'
+          : !trusted
+            ? 'Confirm that you trust the images first.'
+            : '';
   const error = preview.error || install.error;
   const alert = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -166,7 +177,9 @@ function ProjectWorkflow(props: Props) {
     : template?.description ||
       (plan
         ? 'Review access and storage before installing.'
-        : 'Use images this server can pull. Keep credentials out of the editor.');
+        : draft.image !== undefined
+          ? 'Use the settings from the image documentation. Review checks this server first and may contact the image registry.'
+          : 'Use images this server can pull. Keep credentials out of the editor.');
   return (
     <>
       <ProjectDialogBody>
@@ -221,6 +234,23 @@ function ProjectWorkflow(props: Props) {
             </p>
           </div>
         )}
+        {review && draft.image && (
+          <div className="project-decision grid gap-1 break-words" role="status">
+            <b>{draft.image}</b>
+            {checkingImage ? (
+              <span>Checking image compatibility…</span>
+            ) : platform.data?.status === 'mismatch' ? (
+              <span>
+                This image doesn’t list a build for {platform.data.host}. Go back and choose another tag unless you know it
+                runs here.
+              </span>
+            ) : platform.data?.status === 'match' ? (
+              <span>Image lists support for {platform.data.host}.</span>
+            ) : (
+              <span>Platform support is unknown. Check the image documentation before installing.</span>
+            )}
+          </div>
+        )}
         {review ? (
           <ProjectReview
             review={review}
@@ -267,14 +297,16 @@ function ProjectWorkflow(props: Props) {
           <label className="mb-2 flex w-full cursor-pointer items-start gap-3 text-[13px]">
             <Checkbox
               className="mt-0.5 border-app-accent/60"
-              disabled={pending}
+              disabled={pending || checkingImage}
               checked={trusted}
               onCheckedChange={v => setTrusted(v === true)}
             />
             <span>
-              {plan?.ownerManaged
-                ? 'I trust this software and will manage its Compose file and backups.'
-                : 'I trust this software and will handle setup and backups.'}
+              {platform.data?.status === 'mismatch'
+                ? 'I trust this image and understand it may not run on this server.'
+                : plan?.ownerManaged
+                  ? 'I trust this software and will manage its Compose file and backups.'
+                  : 'I trust this software and will handle setup and backups.'}
             </span>
           </label>
         )}

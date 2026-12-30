@@ -6,6 +6,14 @@ This is the CE development plan. [The beta manual](first-run.md) describes the r
 
 The development build supports up to eight services, one optional HTTP endpoint, named volumes and generated credentials. Removing containers retains project files, named volumes and secrets. Apps need independent backups. Server-only access is the default. Only enable LAN access on a trusted network after reviewing upstream authentication needs.
 
+## Installing an image
+
+In **Discover → Add your own → Use an image**, enter an app name and image reference. Use the image’s documentation for its HTTP port, folders and environment values. Leave the port blank for a background service. Put each container folder on its own line. Autark gives each one a named volume. Use one `NAME=value` per line and `TOKEN=${APP_TOKEN}` for a generated secret.
+
+**Advanced settings** lets you choose the server port for a web app, change when it restarts and limit CPU or memory. Defaults are an automatic port, restart unless stopped and no resource limits. You can inspect or edit the generated Compose file before approval.
+
+Review checks the local image first and may ask the registry for its supported platforms. It does not pull layers or run the image. Missing metadata, including a single manifest with no platform list, leaves compatibility unknown. A mismatch needs your acknowledgement. No check guarantees that the app will start.
+
 ## App access
 
 Choose who can open the app during install or in **My Apps → Manage → Edit settings → Review** (use **Edit Compose** for owner-managed projects). Access changes require approval and redeploy.

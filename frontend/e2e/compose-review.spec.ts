@@ -243,3 +243,84 @@ test('My Apps loads one service log on demand and keeps manual projects in Compo
   await dialog.getByRole('button', { name: 'Edit Compose' }).click();
   await expect(page.getByLabel('Compose YAML')).toHaveValue(yaml);
 });
+
+test('image review keeps advanced settings and asks about a platform mismatch before install', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  await page.route('**/api/discover/projects', route => route.fulfill({ json: [template] }));
+  await page.setViewportSize({ width: 390, height: 760 });
+  const image = 'example.org/web:1';
+  let finish!: () => void;
+  const inspection = new Promise<void>(resolve => { finish = resolve; });
+  let checks = 0;
+  const drafts: unknown[] = [];
+  await page.route('**/api/discover/projects/preview', route => {
+    drafts.push(route.request().postDataJSON());
+    return route.fulfill({ json: { ...review, plan: { ...plan, name: 'Web', images: [image], port: 19080 } } });
+  });
+  await page.route('**/api/discover/projects/local/platform', async route => {
+    checks++;
+    await inspection;
+    await route.fulfill({ json: { host: 'linux/amd64', status: 'mismatch' } });
+  });
+  await page.goto('/discover');
+  await page.getByRole('button', { name: /Add your own/ }).click();
+  await page.getByRole('menuitem', { name: 'Use an image' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('App name').fill('Web');
+  await dialog.getByLabel('Image reference').fill(image);
+  await dialog.getByLabel('Container HTTP port').fill('80');
+  await dialog.getByLabel('Folders to keep').fill('/data\n/config');
+  await dialog.getByLabel('Environment settings').fill('TZ=UTC');
+  await dialog.getByText('Advanced settings').click();
+  await dialog.getByLabel('Server port').fill('19080');
+  await dialog.getByRole('combobox', { name: 'Restart behavior' }).selectOption('on-failure');
+  await dialog.getByLabel(/CPU limit/).fill('0.5');
+  await dialog.getByLabel(/Memory limit/).fill('256');
+  expect(checks).toBe(0);
+  const bounds = await dialog.boundingBox();
+  await dialog.getByRole('button', { name: 'Review' }).click();
+  await expect(dialog.getByRole('checkbox')).toBeDisabled();
+  await expect(dialog.getByText('Checking image compatibility…', { exact: true }).first()).toBeVisible();
+  finish();
+  await expect(dialog.getByText(/doesn’t list a build for linux/)).toBeVisible();
+  await expect(dialog.getByRole('checkbox', { name: /may not run/ })).toBeEnabled();
+  expect(drafts).toEqual([{ name: 'Web', image, webPort: 80, folder: '/data\n/config', environment: 'TZ=UTC',
+    options: { hostPort: 19080, restart: 'on-failure', cpus: '0.5', memoryMiB: 256 } }]);
+  expect(await dialog.boundingBox()).toEqual(bounds);
+  await dialog.getByRole('button', { name: 'Back' }).click();
+  await expect(dialog.getByLabel('Folders to keep')).toHaveValue('/data\n/config');
+  await dialog.getByLabel('Container HTTP port').clear();
+  await dialog.getByText('Advanced settings').click();
+  await expect(dialog.getByLabel('Server port')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Review' }).click();
+  await expect(dialog.getByText(/doesn’t list a build for linux/)).toBeVisible();
+  expect(drafts[1]).not.toHaveProperty('webPort');
+  expect(drafts[1]).not.toHaveProperty('options.hostPort');
+  expect(checks).toBe(1);
+});
+
+test('a headless image can be queued with unknown platform metadata without creating a web endpoint', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  await page.route('**/api/discover/projects', route => route.fulfill({ json: [template] }));
+  const image = 'example.org/worker:1';
+  await page.route('**/api/discover/projects/preview', route => route.fulfill({
+    json: { ...review, plan: { ...plan, images: [image], port: 0, address: '', name: 'Worker', ownerManaged: false } },
+  }));
+  await page.route('**/api/discover/projects/local/platform', route => route.fulfill({ json: { status: 'unknown', host: 'linux/amd64' } }));
+  await page.route('**/api/discover/projects/install', route => route.fulfill({ json: {
+    jobId: 'worker', subjectId: 'local', status: 'queued', type: 'install_app', steps: [],
+  } }));
+  await page.goto('/discover?source=image');
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('App name').fill('Worker');
+  await dialog.getByLabel('Image reference').fill(image);
+  await dialog.getByRole('button', { name: 'Review' }).click();
+  await expect(dialog.getByText(/Platform support is unknown/)).toBeVisible();
+  await expect(dialog.getByText(/no web page/)).toBeVisible();
+  await expect(dialog.getByRole('radio')).toHaveCount(0);
+  await dialog.getByRole('checkbox', { name: /trust/ }).click();
+  const request = page.waitForRequest('**/api/discover/projects/install');
+  await dialog.getByRole('button', { name: 'Install', exact: true }).click();
+  expect((await request).postDataJSON()).toEqual({ reviewId: 'local', approved: true, manageYaml: false });
+  await expect(dialog).toHaveCount(0);
+});

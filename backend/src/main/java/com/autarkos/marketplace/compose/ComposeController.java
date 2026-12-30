@@ -91,6 +91,17 @@ class ComposeController {
         }
     }
 
+    @GetMapping("/{reviewId}/platform")
+    ImagePlatform platform(@PathVariable String reviewId) {
+        Review review;
+        synchronized (this) {
+            review = pending.get(reviewId);
+        }
+        require(review != null && review.expires().isAfter(Instant.now()) && review.template() == null
+                && review.projectId() == null && !review.plan().ownerManaged(), "Review this image again.");
+        return projects.platform(review.plan().images().getFirst());
+    }
+
     @GetMapping("/{id}/logs")
     List<String> logs(@PathVariable String id, @RequestParam String service) {
         var snapshot = state.snapshot();

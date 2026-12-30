@@ -20,19 +20,16 @@ class ProjectTemplates {
     record Metadata(String name, String description, String web, String category, String icon, String guide, String source, List<Field> configuration) {}
     record Template(String id, String name, String description, String web, String category, String icon, String guide, String source,
                     List<Field> fields, Long downloadBytes, @com.fasterxml.jackson.annotation.JsonIgnore String yaml) {}
+    record ImageOptions(Integer hostPort, String restart, String cpus, Integer memoryMiB) {}
     record Draft(String template, Map<String, String> values, String name, String image, Integer webPort,
-                 String folder, String environment, String yaml, boolean lan, boolean privateAccess) {}
+                 String folder, String environment, String yaml, boolean lan, boolean privateAccess, ImageOptions options) {}
 
     private final List<Template> packaged = new ArrayList<>();
 
     ProjectTemplates() throws IOException {
         var json = new ObjectMapper();
         var downloads = json.readTree(new ClassPathResource("project-downloads.json").getContentAsByteArray());
-        String arch = switch (System.getProperty("os.arch")) {
-            case "aarch64", "arm64" -> "arm64";
-            case "amd64", "x86_64" -> "amd64";
-            default -> "";
-        };
+        String arch = ImagePlatform.hostArchitecture();
         for (var resource : new PathMatchingResourcePatternResolver().getResources("classpath:/projects/*/compose.yaml")) {
             String[] parts = resource.getURL().getPath().split("/");
             String id = parts[parts.length - 2];
@@ -56,17 +53,40 @@ class ProjectTemplates {
         return List.copyOf(packaged);
     }
 
-    private String single(String image, Integer port, List<String> mounts, List<String> env) {
+    private String single(Draft draft) {
+        require(draft.image() != null, "Enter an image reference.");
         var service = new LinkedHashMap<String, Object>();
-        service.put("image", image);
-        if (port != null) service.put("ports", List.of("${HOST_PORT}:" + port));
-        if (!env.isEmpty()) service.put("environment", env);
+        service.put("image", draft.image().strip());
+        var options = draft.options();
+        Integer host = options == null ? null : options.hostPort();
+        require(host == null || (draft.webPort() != null && host >= 1024 && host <= 65535),
+                "A server port needs an HTTP port. Use a server port from 1024 to 65535.");
+        if (draft.webPort() != null) {
+            require(draft.webPort() >= 1 && draft.webPort() <= 65535, "Use an HTTP port from 1 to 65535.");
+            service.put("ports", List.of((host == null ? "${HOST_PORT}" : host) + ":" + draft.webPort()));
+        }
+        if (options != null) {
+            if (options.restart() != null) service.put("restart", options.restart());
+            if (options.cpus() != null) service.put("cpus", options.cpus());
+            if (options.memoryMiB() != null) service.put("mem_limit", options.memoryMiB() + "m");
+        }
+        if (draft.environment() != null && !draft.environment().isBlank()) {
+            var env = draft.environment().lines().filter(line -> !line.isBlank()).toList();
+            require(env.stream().allMatch(line -> line.indexOf('=') > 0 && !line.substring(line.indexOf('=') + 1).isBlank()),
+                    "Give each environment setting a value, one NAME=value per line. Remove any unused lines.");
+            service.put("environment", env);
+        }
         var root = new LinkedHashMap<String, Object>();
         root.put("services", Map.of("app", service));
-        if (!mounts.isEmpty()) {
-            service.put("volumes", mounts);
+        if (draft.folder() != null && !draft.folder().isBlank()) {
             var volumes = new LinkedHashMap<String, Object>();
-            mounts.forEach(m -> volumes.put(m.split(":", 2)[0], new LinkedHashMap<>()));
+            var mounts = new ArrayList<String>();
+            for (String path : draft.folder().lines().map(String::strip).filter(line -> !line.isEmpty()).toList()) {
+                String name = mounts.isEmpty() ? "data" : "data" + (mounts.size() + 1);
+                volumes.put(name, new LinkedHashMap<>());
+                mounts.add(name + ":" + path);
+            }
+            service.put("volumes", mounts);
             root.put("volumes", volumes);
         }
         return ComposePlan.dump(root);
@@ -75,13 +95,7 @@ class ProjectTemplates {
     ComposePlan resolve(Draft draft, String address, IntUnaryOperator ports) {
         if (draft.template() == null) {
             require(draft.yaml() == null || draft.image() == null, "Choose either an image or Compose YAML.");
-            String text = draft.yaml();
-            if (text == null) {
-                require(draft.image() != null, "Enter an image reference.");
-                var folders = draft.folder() == null || draft.folder().isBlank() ? List.<String>of() : List.of("data:" + draft.folder());
-                List<String> env = draft.environment() == null ? List.of() : draft.environment().lines().filter(s -> !s.isBlank()).toList();
-                text = single(draft.image(), draft.webPort(), folders, env);
-            }
+            String text = draft.yaml() == null ? single(draft) : draft.yaml();
             var plan = ComposePlan.build(draft.name(), text, Map.of(), null, address, ports);
             return draft.yaml() == null ? plan : plan.ownerYaml();
         }

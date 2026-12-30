@@ -56,6 +56,17 @@ class ComposeControllerTests {
     }
 
     @Test
+    void onlyAReviewedDirectImageCanRequestPlatformHints() {
+        var image = preview("{\"name\":\"Worker\",\"image\":\"registry.example.org/worker:2\"}");
+        var catalog = preview("{\"template\":\"it-tools\"}");
+        controller.platform(image.id());
+        verify(projects).platform("registry.example.org/worker:2");
+        assertThatThrownBy(() -> controller.platform(catalog.id())).isInstanceOf(ComposePlan.Invalid.class);
+        assertThatThrownBy(() -> controller.platform("missing")).isInstanceOf(ComposePlan.Invalid.class);
+        verifyNoMoreInteractions(projects);
+    }
+
+    @Test
     void rejectsLostPortOrNewRegistrationBeforeEnqueue() {
         var review = preview("{\"template\":\"it-tools\"}");
         var approval = new ComposeController.Approval(review.id(), true, review.plan().ownerManaged());

@@ -116,6 +116,8 @@ record ProjectEdit(String revision, String name, Map<String, String> values, Int
             if (after.web().equals(name) && !portPair(a).equals(portPair(b))) {
                 changes.add(name + " · server and container ports → " + portPair(b));
             }
+            if (!Objects.equals(a.get("cpus"), b.get("cpus"))) changes.add(name + " · CPU limit changed");
+            if (!Objects.equals(a.get("mem_limit"), b.get("mem_limit"))) changes.add(name + " · memory limit changed");
             if (!Objects.equals(a.get("restart"), b.get("restart"))) changes.add(name + " · restart policy changed");
             if (!Objects.equals(a.get("depends_on"), b.get("depends_on"))) changes.add(name + " · dependencies changed");
         });

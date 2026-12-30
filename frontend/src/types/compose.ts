@@ -36,6 +36,8 @@ export type ProjectSettings = {
   yaml: string;
 };
 
+export type ImagePlatform = { host: string; status: 'match' | 'mismatch' | 'unknown' };
+
 export type ProjectDraft = {
   projectId?: string;
   revision?: string;
@@ -48,6 +50,12 @@ export type ProjectDraft = {
   folder?: string;
   environment?: string;
   webPort?: number;
+  options?: {
+    hostPort?: number;
+    restart?: string;
+    cpus?: string;
+    memoryMiB?: number;
+  };
   lan?: boolean;
   privateAccess?: boolean;
 };

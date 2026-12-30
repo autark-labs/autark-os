@@ -26,7 +26,7 @@ class ComposePlanTests {
     ComposePlanTests() throws Exception {}
 
     private ComposePlan render(String id, Map<String, String> values) {
-        return templates.resolve(new ProjectTemplates.Draft(id, values, null, null, null, null, null, null, false, false),
+        return templates.resolve(new ProjectTemplates.Draft(id, values, null, null, null, null, null, null, false, false, null),
                 "127.0.0.1", ignored -> 18081);
     }
 
@@ -67,11 +67,58 @@ class ComposePlanTests {
     @Test
     void acceptsOtherRegistriesAndEditableHeadlessProjects() {
         var draft = new ProjectTemplates.Draft(null, null, "Worker", "example.org:5000/tools/worker:1", null,
-                "/data", "LANG=en\nPASSWORD=${APP_SECRET}", null, false, false);
+                "/data", "LANG=en\nPASSWORD=${APP_SECRET}", null, false, false, null);
         var plan = templates.resolve(draft, "127.0.0.1", i -> 18080);
         assertThat(plan.secrets()).containsExactly("APP_SECRET");
         assertThat(plan.yaml()).contains("data:/data").doesNotContain("ports:");
         assertThat(ComposePlan.build("Worker", plan.yaml(), Map.of(), null, "127.0.0.1", i -> 18080)).isEqualTo(plan);
+    }
+
+    private ComposePlan image(Integer webPort, String folders, String env, ProjectTemplates.ImageOptions options) {
+        var draft = new ProjectTemplates.Draft(null, null, "Test", "ghcr.io/example/tool:1", webPort, folders, env,
+                null, false, false, options);
+        return templates.resolve(draft, "127.0.0.1", i -> i == 0 ? 18080 : i);
+    }
+
+    @Test
+    void directImageOptionsSurviveReviewAndEditing() {
+        var options = new ProjectTemplates.ImageOptions(19080, "on-failure", "0.5", 256);
+        var plan = image(80, "/data\n/config", "LANG=en\nTOKEN=${APP_SECRET}", options);
+        assertThat(plan.port()).isEqualTo(19080);
+        assertThat(plan.yaml()).contains("127.0.0.1:19080:80", "data:/data", "data2:/config", "on-failure", "256m", "0.5");
+        assertThat(plan.secrets()).containsExactly("APP_SECRET");
+        assertThat(plan.ownerManaged()).isFalse();
+        var saved = new ComposeProjects.Registration("id", "instance", plan, "checksum", null, null);
+        var edited = new ProjectEdit("checksum", "Updated", Map.of("app.LANG", "fr"), 19081, null, false, false)
+                .resolve(saved, templates, "127.0.0.1", i -> i);
+        assertThat(edited.yaml()).contains("19081:80", "data2:/config", "on-failure", "256m", "0.5", "LANG: fr");
+        var next = ComposePlan.build("Test", plan.editableYaml().replace("256m", "512m").replace("0.5", "1.5"),
+                Map.of(), null, "127.0.0.1", i -> i);
+        assertThat(ProjectEdit.changes(plan, next)).contains("app · CPU limit changed", "app · memory limit changed");
+    }
+
+    @Test
+    void workerHasNoPublishedPortOrImplicitLimits() {
+        var worker = image(null, "/state", null, new ProjectTemplates.ImageOptions(null, "no", null, null));
+        assertThat(worker.port()).isZero();
+        assertThat(worker.yaml()).contains("restart: 'no'", "data:/state").doesNotContain("ports:", "cpus:", "mem_limit:");
+        assertThat(image(8080, "", null, null).yaml()).contains("127.0.0.1:18080:8080", "unless-stopped");
+    }
+
+    @Test
+    void rejectsIncompleteOrConflictingImageSettings() {
+        assertThatThrownBy(() -> image(null, null, null, new ProjectTemplates.ImageOptions(8000, null, null, null)))
+                .hasMessageContaining("HTTP port");
+        assertThatThrownBy(() -> image(80, "/data\n/data", null, null)).hasMessageContaining("different path");
+        assertThatThrownBy(() -> image(null, null, "KEY=", null)).hasMessageContaining("NAME=value");
+        assertThatThrownBy(() -> image(null, null, "KEY", null)).hasMessageContaining("NAME=value");
+        assertThatThrownBy(() -> image(null, "/etc:/etc", null, null)).hasMessageContaining("Host mounts");
+        assertThatThrownBy(() -> image(null, null, null, new ProjectTemplates.ImageOptions(null, "invalid", null, null)))
+                .hasMessageContaining("restart");
+        assertThatThrownBy(() -> image(null, null, null, new ProjectTemplates.ImageOptions(null, null, "-1", null)))
+                .hasMessageContaining("CPU");
+        assertThatThrownBy(() -> image(null, null, null, new ProjectTemplates.ImageOptions(null, null, null, 1)))
+                .hasMessageContaining("memory");
     }
 
     @ParameterizedTest

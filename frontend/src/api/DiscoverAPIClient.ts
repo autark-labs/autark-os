@@ -1,10 +1,14 @@
-import type { ProjectUsage, ProjectAction, ProjectDraft, ProjectReview, ProjectSettings, ProjectTemplate } from '@/types/compose';
+import type { ImagePlatform, ProjectUsage, ProjectAction, ProjectDraft, ProjectReview, ProjectSettings, ProjectTemplate } from '@/types/compose';
 import { httpClient } from './httpClient';
 import type { AutarkOsJob } from '@/types/jobs';
 
 const projects = '/api/discover/projects';
 
 export const DiscoverAPIClient = {
+  async imagePlatform(reviewId: string, signal: AbortSignal) {
+    return (await httpClient.get<ImagePlatform>(projects + '/' + reviewId + '/platform', { signal })).data;
+  },
+
   async projectLogs(id: string, service: string, signal: AbortSignal) {
     return (await httpClient.get<string[]>(projects + '/' + id + '/logs', { params: { service }, signal })).data;
   },

@@ -52,7 +52,7 @@ class ProjectEditTests {
                 "hash", Instant.now(), 1), () -> "test", false);
         project = owner.composeProject(ID);
         projects = new ComposeProjects(layout, owner, inventory, docker, commands, tailscale);
-        var draft = new ProjectTemplates.Draft("homebox", null, null, null, null, null, null, null, false, false);
+        var draft = new ProjectTemplates.Draft("homebox", null, null, null, null, null, null, null, false, false, null);
         projects.create(ID, templates.resolve(draft, "127.0.0.1", i -> 18080), "homebox");
         dir = root.resolve("projects").resolve(ID);
         saved = projects.current(ID, null);
@@ -118,7 +118,7 @@ class ProjectEditTests {
     void checksObservedPortsAndReportsInternalPortsWithoutInventingWebLinks() throws Exception {
         assertThat(projects.views(running("127.0.0.1:18081->7745/tcp")).getFirst().accessIssue()).contains("port");
         var broker = templates.resolve(new ProjectTemplates.Draft("mosquitto", null, null, null, null, null, null, null,
-                false, false), "127.0.0.1", i -> i);
+                false, false, null), "127.0.0.1", i -> i);
         var other = new ComposeProjects.Registration(ID, saved.instance(), broker, saved.checksum(), "mosquitto", saved.revision());
         Files.write(dir.resolve("project.json"), new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(other));
         var view = projects.views(running("1883/tcp, 8883/tcp")).getFirst();

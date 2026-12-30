@@ -28,6 +28,19 @@ export function useProjectSettings(id: string) {
   });
 }
 
+// Reuse the check while the owner changes access for the same image.
+export function useImagePlatform(image: string | undefined, reviewId: string | undefined) {
+  return useQuery({
+    queryKey: ['image-platform', image],
+    enabled: !!image && !!reviewId,
+    queryFn: ({ signal }) => DiscoverAPIClient.imagePlatform(reviewId!, signal),
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+}
+
 export function useProjectLogs(id: string, service: string) {
   return useQuery({
     queryKey: ['project-logs', id, service],

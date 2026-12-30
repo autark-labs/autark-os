@@ -79,9 +79,20 @@ record ComposePlan(String name, String yaml, List<String> images, Set<String> vo
             String key = entry.getKey();
             require(key.matches(NAME), "Use letters, numbers, underscores and hyphens for service names.");
             var service = mapping(entry.getValue());
-            only(service, "image", "restart", "depends_on", "ports", "volumes", "environment");
+            only(service, "image", "restart", "depends_on", "ports", "volumes", "environment", "cpus", "mem_limit");
+            if (service.containsKey("cpus")) {
+                String cpus = String.valueOf(service.get("cpus"));
+                require(cpus.matches("[0-9]{1,4}([.][0-9]{1,3})?") && Double.parseDouble(cpus) >= 0.01,
+                        "Use a CPU limit of at least 0.01 cores, or leave it blank.");
+                service.put("cpus", cpus);
+            }
+            if (service.containsKey("mem_limit")) {
+                String limit = string(service.get("mem_limit"));
+                require(limit.matches("[1-9][0-9]{0,8}m") && Integer.parseInt(limit.substring(0, limit.length() - 1)) >= 6,
+                        "Use a memory limit of at least 6 MiB, such as 256m, or leave it blank.");
+            }
             String image = string(service.get("image"));
-            require(image.length() <= 320 && IMAGE.matcher(image).matches() && !image.contains("//"),
+            require(image.length() <= 320 && !image.startsWith("-") && IMAGE.matcher(image).matches() && !image.contains("//"),
                     "Enter a valid image reference with an optional tag or SHA-256 digest.");
             images.add(image);
             String restart = string(service.getOrDefault("restart", "unless-stopped"));
@@ -92,10 +103,12 @@ record ComposePlan(String name, String yaml, List<String> images, Set<String> vo
                 require(services.containsKey(string(dependency)) && deps.add(string(dependency)), "Check the service dependencies.");
             }
             dependencies.put(key, deps);
+            var targets = new HashSet<String>();
             for (Object mount : list(service, "volumes")) {
                 String[] parts = string(mount).split(":", -1);
                 require(parts.length == 2 && volumes.containsKey(parts[0]) && validTarget(parts[1]),
                         "Use a declared named volume and an absolute container folder, such as data:/data. Host mounts are blocked.");
+                require(targets.add(parts[1]), "Each saved folder needs a different path inside the container.");
                 mounted.add(parts[0]);
             }
             for (Object item : list(service, "ports")) {

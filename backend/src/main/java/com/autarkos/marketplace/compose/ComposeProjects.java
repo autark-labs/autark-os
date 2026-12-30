@@ -200,6 +200,10 @@ public class ComposeProjects {
         Files.delete(dir.resolve("private-link"));
     }
 
+    ImagePlatform platform(String image) {
+        return ImagePlatform.check(commands, image);
+    }
+
     List<String> logs(String id, String service) {
         try {
             var saved = current(id, null);
