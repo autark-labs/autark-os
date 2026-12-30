@@ -1,0 +1,9 @@
+services:
+  app:
+    image: docker.io/jlesage/filezilla@sha256:7e2fb8e7b2b928862e88c23467b64bf60da8d3e841e116700e21b2b8811e78d1
+    ports:
+    - 127.0.0.1:${HOST_PORT}:5800
+    volumes:
+    - profile:/config
+volumes:
+  profile: {}

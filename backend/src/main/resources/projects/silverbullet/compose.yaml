@@ -1,0 +1,9 @@
+services:
+  app:
+    image: ghcr.io/silverbulletmd/silverbullet@sha256:e36808c27717e6c1d97e2421d6da263a16f273db91768bec2c227f28a9759086
+    ports:
+    - 127.0.0.1:${HOST_PORT}:3000
+    volumes:
+    - data:/data
+volumes:
+  data: {}

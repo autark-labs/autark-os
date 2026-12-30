@@ -28,7 +28,7 @@ class LegacyHostInventoryApiDeletionTests {
     @Test
     void appOwnershipAndDiscoverDtosDoNotCarryLegacyHostInventoryResources() {
         assertThat(recordComponentNames(com.autarkos.apps.ApplicationView.class)).doesNotContain("foundResource");
-        assertThat(recordComponentNames(com.autarkos.discover.DiscoverAppView.class)).doesNotContain("foundResource");
+        assertThat(recordComponentNames(com.autarkos.marketplace.compose.ComposeProjects.View.class)).doesNotContain("foundResource");
     }
 
     private void assertMissing(String className) {

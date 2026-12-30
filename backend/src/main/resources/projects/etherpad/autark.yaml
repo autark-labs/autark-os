@@ -1,0 +1,7 @@
+name: Etherpad
+category: Productivity
+description: Write together in a temporary shared pad. Anyone with the link and access can edit. Export your work before container
+  replacement. This setup uses the built-in database for small sessions only.
+guide: https://github.com/ether/etherpad-lite#docker
+source: Community
+web: app

@@ -1,0 +1,17 @@
+services:
+  app:
+    image: ghcr.io/advplyr/audiobookshelf@sha256:3528a93b6442ffe54bd46771bbbab7c97084e1101071586d9dc2254f30bb4358
+    ports:
+    - 127.0.0.1:${HOST_PORT}:80
+    volumes:
+    - config:/config
+    - metadata:/metadata
+    - audiobooks:/audiobooks
+    - podcasts:/podcasts
+    environment:
+      TZ: ${TZ}
+volumes:
+  config: {}
+  metadata: {}
+  audiobooks: {}
+  podcasts: {}

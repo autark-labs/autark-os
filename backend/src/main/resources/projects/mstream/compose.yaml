@@ -1,0 +1,15 @@
+services:
+  app:
+    image: docker.io/linuxserver/mstream@sha256:bc2a8176ffa42b1fd27e4a911b6ca32d707d3df166daa917865f465e976905df
+    ports:
+    - 127.0.0.1:${HOST_PORT}:3000
+    volumes:
+    - state:/config
+    - music:/music
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+volumes:
+  state: {}
+  music: {}

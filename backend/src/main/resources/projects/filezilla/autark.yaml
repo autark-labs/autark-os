@@ -1,0 +1,7 @@
+name: FileZilla
+category: Communication
+description: Transfer files from a server-hosted FTP or SFTP client. Use a subfolder of /config for retained downloads. No
+  host shares are mounted. The desktop has no login by default. Keep it private.
+guide: https://github.com/jlesage/docker-filezilla#readme
+source: Community
+web: app

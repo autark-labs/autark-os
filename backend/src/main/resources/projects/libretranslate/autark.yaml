@@ -1,0 +1,7 @@
+name: LibreTranslate
+category: Productivity
+description: Translate text through a web form or API. The first launch downloads language models and can require substantial
+  time, disk space and RAM. Models may download again on replacement.
+guide: https://github.com/LibreTranslate/LibreTranslate#readme
+source: Community
+web: app

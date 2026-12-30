@@ -1,0 +1,11 @@
+services:
+  app:
+    image: freshrss/freshrss:1.29.1
+    ports:
+    - 127.0.0.1:${HOST_PORT}:80
+    volumes:
+    - data:/var/www/FreshRSS/data
+    - extensions:/var/www/FreshRSS/extensions
+volumes:
+  data: {}
+  extensions: {}

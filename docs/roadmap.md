@@ -2,7 +2,9 @@
 
 CE helps an owner run a homelab. A contributor describes a project once. An owner can answer a few questions, review the effects and deploy without writing YAML. Experienced owners can start with an image or bring a Compose project. The same project model drives all three paths.
 
-This is the CE development plan. [The beta manual](first-run.md) describes the released product. Its catalog formats, counts and limits are release facts only. The [Compose pilot](../tools/compose-pilot/README.md) runs separately from the installed dashboard.
+This is the CE development plan. [The beta manual](first-run.md) describes the released product. Its catalog formats, counts and limits are release facts only. Discover reads [packaged templates](../backend/src/main/resources/projects) and accepts images and pasted YAML through one review. My Apps and Home use the projects in the shared application snapshot. The Community templates are a bundled snapshot. Publishing updates independently remains future work.
+
+The development build supports up to eight services, one optional HTTP endpoint, named volumes and generated credentials. Editing happens before installation. Removing containers retains project files, named volumes and secrets. Apps need independent backups. Server-only access is the default. Only enable LAN access on a trusted network after reviewing upstream authentication needs.
 
 ## Product boundary
 
@@ -44,4 +46,4 @@ An image reference never grants host permissions. Review storage and access befo
 
 Record rendering, Compose validation, deployment, actual use, restart, data retention where relevant and safe removal separately. Five examples test different shapes. They cannot establish an 80–90% catalog success rate.
 
-Stop before scaling the catalog. No per-app installer code, certification backlog, provider generators, universal gateway, catalog quota, executable configuration language or mandatory bespoke workflow tests. Add platform capability for a demonstrated shared gap or safety issue. Leave individual setup to the project and its upstream guide.
+Use the five shapes as regression cases when changing the renderer. No per-app installer code, certification backlog, provider generators, universal gateway, catalog quota, executable configuration language or mandatory bespoke workflow tests. Add platform capability for a demonstrated shared gap or safety issue. Leave individual setup to the project and its upstream guide.

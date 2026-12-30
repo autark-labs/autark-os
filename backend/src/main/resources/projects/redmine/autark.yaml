@@ -2,9 +2,12 @@ name: Redmine
 description: Track projects with a private PostgreSQL database. Change the initial administrator password before use.
 web: tracker
 configuration:
-  - key: DATABASE_PASSWORD
-    label: Shared database password
-    type: secret
-  - key: SESSION_KEY
-    label: Session key
-    type: secret
+- key: DATABASE_PASSWORD
+  label: Shared database password
+  type: secret
+- key: SESSION_KEY
+  label: Session key
+  type: secret
+category: Productivity
+guide: https://www.redmine.org/guide
+source: Bundled

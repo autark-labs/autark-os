@@ -1,0 +1,17 @@
+services:
+  app:
+    image: stirlingtools/stirling-pdf:2.14.0
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8080
+    volumes:
+    - config:/configs
+    - work:/usr/share/tessdata
+    - pipeline:/pipeline
+    - custom-files:/customFiles
+    - storage:/storage
+volumes:
+  config: {}
+  work: {}
+  pipeline: {}
+  custom-files: {}
+  storage: {}

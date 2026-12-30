@@ -1,0 +1,9 @@
+services:
+  app:
+    image: docker.io/aceberg/rediary@sha256:0284b54c7a449fe776c41ed69b6986ca1ae80562feeca161554c4eb2d280c2c5
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8847
+    volumes:
+    - journal:/data/rediary
+volumes:
+  journal: {}

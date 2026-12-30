@@ -1,7 +1,6 @@
-import { appBrowserAccessReason } from '@/lib/appBrowserAccess';
+import { projectUrl, type ProjectView } from '@/types/compose';
 import { AppCardName } from '@/components/autark-os/AppCardName';
 import { launcherCardClass } from '@/components/primitives/SemanticVariants';
-import { AppBrowserLink } from '@/components/autark-os/AppBrowserLink';
 import { Activity, ArrowUpRight, ExternalLink, HardDrive, PackageOpen, Settings, ShieldCheck, Store, Wifi } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useCurrentActivity } from '@/components/autark-os/NotificationCenter';
@@ -9,17 +8,11 @@ import { OPEN_ACTIVITY_EVENT } from '@/lib/actionNotifications';
 import { currentJobStepText, jobTypeLabel } from '@/repositories/jobRepository';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/utils';
-import type { ApplicationView } from '@/types/applicationState';
-import { applicationOpenUrl } from '@/repositories/applicationStateRepository.logic';
 import type { HomeSystemMetric } from '../extensions/OverviewPage.systemStatus';
-import { managedAppIconUrl } from '../extensions/OverviewPage.appTiles';
 import { applicationDeepLinkForManagedApp } from '../../ApplicationsPage/extensions/ApplicationsPage.deepLinks';
 
 
-export function InstalledAppsLauncher({ apps, stale }: { apps: ApplicationView[]; stale: boolean }) {
-  const shortcuts = apps.filter(app => !app.hiddenFromHome).flatMap(app => app.launchers?.length
-    ? app.launchers.map(launcher => ({ app, key: launcher.id, name: launcher.name }))
-    : [{ app, key: app.appInstanceId || app.id, name: app.name }]);
+export function InstalledAppsLauncher({ apps, stale }: { apps: ProjectView[]; stale: boolean }) {
   return (
     <section className="relative z-10" aria-labelledby="home-apps-heading">
       <div className="mb-3 flex items-end justify-between gap-3 px-1">
@@ -29,12 +22,10 @@ export function InstalledAppsLauncher({ apps, stale }: { apps: ApplicationView[]
           <ArrowUpRight className="size-3.5" />
         </Link>
       </div>
-      {shortcuts.length > 0 ? (
+      {apps.length > 0 ? (
         <div className="grid grid-cols-2 gap-2 xl:grid-cols-3" role="list">
-          {shortcuts.slice(0, 6).map(({ app, key, name }) => <InstalledAppCard app={app} stale={stale} key={`${app.id}:${key}`} name={name} />)}
+          {apps.slice(0, 6).map(app => <InstalledAppCard app={app} stale={stale} key={app.id} />)}
         </div>
-      ) : apps.length ? (
-        <p>All shortcuts are hidden. Choose My Apps to show them again.</p>
       ) : (
         <EmptyAppCard />
       )}
@@ -42,16 +33,14 @@ export function InstalledAppsLauncher({ apps, stale }: { apps: ApplicationView[]
   );
 }
 
-function InstalledAppCard({ app, stale, name }: { app: ApplicationView; stale: boolean; name: string }) {
-  const candidate = stale ? null : applicationOpenUrl(app);
-  const openUrl = appBrowserAccessReason(candidate) ? null : candidate;
+function InstalledAppCard({ app, stale }: { app: ProjectView; stale: boolean }) {
+  const name = app.name;
+  const openUrl = !stale && app.status === 'Running' ? projectUrl(app) : null;
   const launchLabel = `${openUrl ? 'Open' : 'Manage'} ${name}`;
   const detailRoute = applicationDeepLinkForManagedApp(app.id, { panel: 'manage' });
-  const iconUrl = managedAppIconUrl(app.runtime) || app.image;
-  const status = appStatus(app.runtime?.state || 'unknown');
   return (
     <div role="listitem" className={cn(launcherCardClass, 'flex min-w-0 flex-col items-center gap-2 bg-slate-900/95 p-3 sm:flex-row sm:gap-3')}>
-      <AppBrowserLink
+      <a
         aria-label={launchLabel}
         title={launchLabel}
         className="absolute inset-0 rounded-xl focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cyan-200"
@@ -60,11 +49,11 @@ function InstalledAppCard({ app, stale, name }: { app: ApplicationView; stale: b
         target={openUrl ? '_blank' : undefined}
       />
       <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-slate-200 sm:size-14">
-        {iconUrl ? <img className="size-9 object-contain" src={iconUrl} alt="" /> : <PackageOpen className="text-slate-800" />}
+        <PackageOpen className="text-slate-800" />
       </span>
       <div className="grid w-full min-w-0 gap-1 text-center sm:text-left [&>div]:pointer-events-none [&_button]:pointer-events-auto">
         <AppCardName className="text-sm font-semibold" name={name} />
-        <span className="text-xs text-slate-300">{stale ? 'Last known · ' : ''}{status.label}</span>
+        <span className="text-xs text-slate-300">{stale ? 'Last known · ' : ''}{app.status}</span>
       </div>
       {openUrl ? <ExternalLink className="hidden size-4 shrink-0 text-cyan-200 sm:block" /> : <Settings className="hidden size-4 shrink-0 text-cyan-200 sm:block" />}
     </div>
@@ -78,7 +67,7 @@ function EmptyAppCard() {
         <div className="grid size-12 place-items-center rounded-xl bg-cyan-400/10 text-cyan-200"><Store className="size-5" /></div>
         <div>
           <p className="m-0 text-sm font-semibold text-white">No apps installed yet</p>
-          <p className="m-0 mt-1 text-xs text-slate-400">Discover a verified app to get started.</p>
+          <p className="m-0 mt-1 text-xs text-slate-400">Choose an app in Discover to get started.</p>
         </div>
       </div>
       <Link className="shrink-0 rounded-lg bg-cyan-300 px-3 py-2 text-xs font-bold text-slate-950 transition hover:bg-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200/80" to="/discover">Open Discover</Link>
@@ -130,15 +119,6 @@ export function SystemStatusSummary({ metrics }: { metrics: Record<'access' | 'b
       ))}
     </section>
   );
-}
-
-function appStatus(status: string) {
-  if (status === 'ready') return { label: 'Running', tone: 'success' as const };
-  if (status === 'degraded') return { label: 'Needs attention', tone: 'warning' as const };
-  if (status === 'missing') return { label: 'Missing', tone: 'warning' as const };
-  if (status === 'starting') return { label: 'Starting', tone: 'info' as const };
-  if (status === 'stopped') return { label: 'Stopped', tone: 'neutral' as const };
-  return { label: status || 'Unavailable', tone: 'neutral' as const };
 }
 
 function statusToneClass(tone: HomeSystemMetric['tone']) {

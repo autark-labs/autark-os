@@ -1,0 +1,7 @@
+name: RSSHub
+category: Web & feeds
+description: Create RSS feeds from supported web sources. Start with public routes. Routes that need account credentials or
+  a browser service may fail.
+guide: https://github.com/DIYgod/RSSHub#readme
+source: Community
+web: app

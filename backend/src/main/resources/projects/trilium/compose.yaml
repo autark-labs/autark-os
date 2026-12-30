@@ -1,0 +1,11 @@
+services:
+  app:
+    image: triliumnext/trilium@sha256:be93e82699b12950ac4e2e7b565ce092fe215b8dd6ddfc47921e37b49e6a0e8b
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8080
+    volumes:
+    - data:/home/node/trilium-data
+    environment:
+      TZ: ${TZ}
+volumes:
+  data: {}

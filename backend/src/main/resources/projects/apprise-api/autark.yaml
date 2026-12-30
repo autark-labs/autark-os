@@ -1,0 +1,23 @@
+name: Apprise API
+category: Communication
+description: Send notifications through an HTTP API. Configure your own service URLs, keep them private and back up the state
+  and attachments folders.
+guide: https://github.com/linuxserver/docker-apprise-api#application-setup
+source: Community
+web: app
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: Etc/UTC
+- key: PUID
+  label: File owner ID
+  type: number
+  advanced: true
+  default: '1000'
+- key: PGID
+  label: File group ID
+  type: number
+  advanced: true
+  default: '1000'

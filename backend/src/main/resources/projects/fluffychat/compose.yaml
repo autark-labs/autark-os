@@ -1,0 +1,5 @@
+services:
+  app:
+    image: docker.io/aceberg/fluffychat@sha256:427ed5c2c85627d3f764ec89681a22c698f3dc6d5f342dd4b27ed818a6326e58
+    ports:
+    - 127.0.0.1:${HOST_PORT}:80

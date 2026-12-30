@@ -1,0 +1,7 @@
+name: SmokePing
+category: Monitoring
+description: Graph latency over time. Open /smokeping/smokeping.cgi and edit Targets in managed state for your own hosts.
+  Graph data is retained separately.
+guide: https://github.com/linuxserver/docker-smokeping#application-setup
+source: Community
+web: app

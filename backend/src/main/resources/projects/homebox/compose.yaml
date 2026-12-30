@@ -1,8 +1,10 @@
 services:
   inventory:
-    image: sysadminsmedia/homebox:0.27.1
-    ports: ["127.0.0.1:${HOST_PORT}:7745"]
-    volumes: ["inventory:/data"]
+    image: docker.io/sysadminsmedia/homebox@sha256:9d0b64776c694f018c0ca06faf52105a33ca376024f46bb58e6ab0e2b728bb61
+    ports:
+    - 127.0.0.1:${HOST_PORT}:7745
+    volumes:
+    - inventory:/data
     environment:
       HBOX_AUTH_API_KEY_PEPPER: ${API_KEY_PEPPER}
 volumes:

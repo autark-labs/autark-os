@@ -1,0 +1,23 @@
+name: Grav
+category: Productivity
+description: Create a small private website without a database server.
+guide: https://docs.linuxserver.io/images/docker-grav/
+source: Bundled
+web: app
+icon: /app-images/grav.svg
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: Etc/UTC
+- key: PUID
+  label: File owner ID
+  type: number
+  advanced: true
+  default: '1000'
+- key: PGID
+  label: File group ID
+  type: number
+  advanced: true
+  default: '1000'

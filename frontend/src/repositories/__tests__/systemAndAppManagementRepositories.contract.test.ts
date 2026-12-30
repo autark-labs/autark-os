@@ -27,17 +27,9 @@ test('shell doctor status uses a shared system repository query', () => {
   assert.match(systemRepository, /refetchInterval:\s*15_000/);
 });
 
-test('app management telemetry uses repository polling keyed by app and open state', () => {
-  assert.equal(existsSync(resolve(root, 'src/repositories/appManagementRepository.ts')), true);
-  const telemetryTab = source('src/pages/ApplicationsPage/managementTabs/ApplicationTelemetryTab.tsx');
-  const repository = source('src/repositories/appManagementRepository.ts');
-
-  assert.doesNotMatch(telemetryTab, /setInterval|clearInterval|InstalledAppsAPIClient\.appTelemetry/);
-  assert.match(telemetryTab, /useAppTelemetryQuery/);
-  assert.match(repository, /appManagementQueryKeys/);
-  assert.match(repository, /telemetry:\s*\(appId: string \| null\)/);
-  assert.match(repository, /useAppTelemetryQuery/);
-  assert.match(repository, /InstalledAppsAPIClient\.appTelemetry/);
-  assert.match(repository, /enabled:\s*open && Boolean\(appId\)/);
-  assert.match(repository, /refetchInterval:\s*open \? 2_500 : false/);
+test('My Apps uses shared inventory and job polling', () => {
+  const page = source('src/pages/ApplicationsPage/ApplicationsPage.tsx');
+  assert.match(page, /useApplicationStateRepository/);
+  assert.match(page, /useAutarkOsJobsQuery/);
+  assert.doesNotMatch(page, /setInterval|clearInterval/);
 });

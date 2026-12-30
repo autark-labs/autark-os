@@ -1,0 +1,13 @@
+name: Homepage
+category: Utilities
+description: One clean start page for everything running in your home lab. Enter the host and port you will use to open the
+  dashboard.
+guide: https://gethomepage.dev/latest/
+source: Bundled
+web: app
+icon: /app-images/homepage.svg
+configuration:
+- key: HOSTS
+  label: Allowed host names and ports, separated by commas
+  type: text
+  required: true

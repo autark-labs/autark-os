@@ -1,0 +1,5 @@
+services:
+  app:
+    image: docker.io/rssbridge/rss-bridge@sha256:ec70ae2da66236338ca5b91c194e0f8b65826de25541306a3d6a760d6eb41c72
+    ports:
+    - 127.0.0.1:${HOST_PORT}:80

@@ -1,0 +1,9 @@
+services:
+  app:
+    image: docker.io/aceberg/go-linksaver@sha256:6c8afd336e7c98a26d864c99ce23d4cb8386bbe3dae23b18308b112a02c788b9
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8841
+    volumes:
+    - links:/data/linksaver
+volumes:
+  links: {}

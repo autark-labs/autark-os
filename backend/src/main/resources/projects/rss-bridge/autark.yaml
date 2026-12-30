@@ -1,0 +1,7 @@
+name: RSS-Bridge
+category: Web & feeds
+description: Turn web pages into feeds with the enabled bridges. Pick a bridge from the start page. Cache and configuration
+  changes are temporary.
+guide: https://github.com/RSS-Bridge/rss-bridge#readme
+source: Community
+web: app

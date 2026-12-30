@@ -1,0 +1,17 @@
+services:
+  app:
+    image: lscr.io/linuxserver/transmission@sha256:1a12fef3c89eca48b7be9e7d36b17b4eb4e1bcf5e1ee7fbf372e3a38b562939d
+    ports:
+    - 127.0.0.1:${HOST_PORT}:9091
+    volumes:
+    - config:/config
+    - downloads:/downloads
+    - watch:/watch
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+volumes:
+  config: {}
+  downloads: {}
+  watch: {}

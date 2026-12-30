@@ -1,0 +1,7 @@
+name: Gotenberg
+category: Development
+description: Convert documents to PDF through the HTTP API. Check /health and submit files with an API client. There is no
+  document library or interactive editor.
+guide: https://github.com/gotenberg/gotenberg#readme
+source: Community
+web: app

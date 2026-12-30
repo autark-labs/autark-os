@@ -7,7 +7,6 @@ import java.util.*;
 
 import com.autarkos.host.DockerInventoryService;
 import com.autarkos.host.DockerInventorySnapshot;
-import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
 import com.autarkos.marketplace.install.DockerComposeExecutor;
 import com.autarkos.marketplace.install.DockerOwnershipService;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
@@ -22,7 +21,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ComposePlanTests {
-    private final ProjectTemplates templates = new ProjectTemplates(mock(MarketplaceCatalogService.class));
+    private final ProjectTemplates templates = new ProjectTemplates();
 
     ComposePlanTests() throws Exception {}
 
@@ -33,7 +32,20 @@ class ComposePlanTests {
 
     @Test
     void allPackagedProjectsUseOneRenderer() {
-        assertThat(templates.list()).hasSize(5);
+        assertThat(templates.list()).hasSizeGreaterThanOrEqualTo(99);
+        assertThat(templates.list()).extracting(ProjectTemplates.Template::id).doesNotHaveDuplicates();
+        for (var template : templates.list()) {
+            var values = new HashMap<String, String>();
+            template.fields().stream().filter(ProjectTemplates.Field::required).forEach(field ->
+                    values.put(field.key(), field.options() == null ? "localhost:18081" : field.options().getFirst()));
+            var plan = render(template.id(), values);
+            assertThat(plan.images()).as(template.id()).isNotEmpty();
+            if ("Community".equals(template.source())) {
+                assertThat(plan.images()).allMatch(image -> image.contains("@sha256:"));
+            }
+            assertThat(ComposePlan.build(plan.name(), plan.editableYaml(), Map.of(), null, "127.0.0.1", i -> i))
+                    .as(template.id()).isEqualTo(plan);
+        }
         assertThat(render("it-tools", Map.of()).yaml()).contains("127.0.0.1:18081:80");
         assertThat(render("mosquitto", Map.of()).port()).isZero();
         assertThat(render("gogs", Map.of("ZONE", "America/Toronto", "USER_ID", "1201")).yaml())
@@ -78,7 +90,7 @@ class ComposePlanTests {
         var docker = mock(DockerComposeExecutor.class);
         var projects = new ComposeProjects(layout, owner, mock(DockerInventoryService.class), docker, mock(SystemCommandRunner.class));
         String id = "project-" + "a".repeat(32);
-        projects.create(id, render("homebox", Map.of()));
+        projects.create(id, render("homebox", Map.of()), "homebox");
         Path dir = root.resolve("projects").resolve(id);
         String secret = Files.readString(dir.resolve(".env")).trim().split("=")[1];
         assertThat(secret).hasSize(64);

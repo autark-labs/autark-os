@@ -1,0 +1,15 @@
+services:
+  app:
+    image: lscr.io/linuxserver/kavita@sha256:2842f1c0882b9d0ce3103420eea0a90b27e4537ff29f87b1471cdd752e936837
+    ports:
+    - 127.0.0.1:${HOST_PORT}:5000
+    volumes:
+    - config:/config
+    - books:/data
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+volumes:
+  config: {}
+  books: {}

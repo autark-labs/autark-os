@@ -1,0 +1,7 @@
+name: CyberChef
+category: Utilities
+description: Transform text, inspect file formats and convert encodings in a browser. This community image packages GCHQ CyberChef.
+  Keep sensitive inputs private.
+guide: https://github.com/mpepping/docker-cyberchef#readme
+source: Community
+web: app

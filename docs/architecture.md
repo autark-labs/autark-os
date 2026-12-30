@@ -1,6 +1,6 @@
 # Autark-OS Architecture
 
-This page describes the released beta. For CE development, see the [Compose project plan](roadmap.md) and [isolated pilot](../tools/compose-pilot/README.md).
+This page describes the released beta. For CE development, see the [Compose project plan](roadmap.md) and [packaged templates](../backend/src/main/resources/projects).
 
 The beta dashboard asks one local backend to manage self-hosted applications. The product uses Docker,
 SQLite, systemd, and Tailscale directly instead of recreating their jobs in

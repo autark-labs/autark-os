@@ -1,0 +1,5 @@
+services:
+  app:
+    image: docker.io/linuxserver/synclounge@sha256:a0a053fa426b6ae78d026a195a711d283981beed7c1560ee3353dfc80740c920
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8088

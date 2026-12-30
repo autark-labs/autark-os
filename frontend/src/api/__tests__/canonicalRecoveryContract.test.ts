@@ -17,10 +17,10 @@ test('frontend recovery flows do not use legacy ownership or host inventory clie
   assert.equal(existsSync(resolve(root, 'src/types/host.ts')), false);
   assert.equal(existsSync(resolve(root, '../backend/src/main/java/com/autarkos/marketplace/api/AppInstancesController.java')), false);
 
-  const discoverTypes = source('src/types/discover.ts');
+  const discoverTypes = source('src/types/compose.ts');
   const applicationStateLogic = source('src/repositories/applicationStateRepository.logic.ts');
   const recoveryClient = source('src/api/AppRecoveryAPIClient.ts');
-  const recoveryDialog = source('src/pages/ApplicationsPage/ApplicationReviewDialog.tsx');
+  const recoveryDialog = source('src/pages/ApplicationsPage/ApplicationsPage.tsx');
   const installedAppsClient = source('src/api/InstalledAppsAPIClient.ts');
   const appTypes = source('src/types/app.ts');
 
@@ -30,8 +30,6 @@ test('frontend recovery flows do not use legacy ownership or host inventory clie
   assert.match(recoveryClient, /GET|httpClient\.get<AppRecoveryPlan>/);
   assert.match(recoveryClient, /\/api\/app-recovery\/\$\{encodeURIComponent\(appId\)\}\/plan/);
   assert.match(recoveryClient, /\/api\/app-recovery\/\$\{encodeURIComponent\(appId\)\}\/apply/);
-  assert.match(recoveryDialog, /CompactRecoveryCheck/);
-  assert.match(recoveryDialog, /useAutarkOsJobQuery/);
   assert.doesNotMatch(recoveryDialog, /ownershipTransferRequired|transferAcknowledged|Transfer management/);
   assert.doesNotMatch(recoveryDialog, /adopt|adoption/i);
   assert.doesNotMatch(recoveryDialog, /evidence\?\.source\s*\|\|/);

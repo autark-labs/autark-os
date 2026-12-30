@@ -197,7 +197,9 @@ public class ApplicationStateService {
                             queued ? "Queued" : "Installing", job.jobId(), step, step));
                 });
         List<ObservedService> observed = observedServiceService.observedServices();
-        List<ApplicationView> applications = applicationInventoryService.apps(inventory, observed, runtime, operations);
+        // Older registrations and conflicts are evidence for recovery, never a second install catalog.
+        List<ApplicationView> applications = applicationInventoryService.apps(inventory, observed, runtime, operations).stream()
+                .filter(app -> app.relationship() != ApplicationRelationship.AVAILABLE).toList();
         Instant completedAt = clock.get();
         return new ApplicationState(
                 applications,

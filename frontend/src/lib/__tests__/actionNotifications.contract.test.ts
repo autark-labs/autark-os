@@ -11,7 +11,8 @@ function source(relativePath) {
 
 test('story 9 pages route mutation feedback through shared action notification helper', () => {
   const mutationSurfaces = [
-    'src/pages/ApplicationsPage/ApplicationsPage.tsx',
+    'src/components/autark-os/ComposeProjects.tsx',
+    'src/pages/MarketplacePage/ComposeDialog.tsx',
     'src/pages/NetworkPage/NetworkPage.tsx',
     'src/pages/SettingsPage/useSettingsPageController.ts',
     'src/pages/StoragePage/StoragePage.tsx',
@@ -27,7 +28,7 @@ test('story 9 pages route mutation feedback through shared action notification h
 });
 
 test('recovery completion feedback belongs to the global job observer', () => {
-  assert.doesNotMatch(source('src/pages/ApplicationsPage/ApplicationReviewDialog.tsx'), /show(Action|Job)Notification/);
+  assert.doesNotMatch(source('src/pages/ApplicationsPage/ApplicationsPage.tsx'), /show(Action|Job)Notification/);
   assert.doesNotMatch(source('src/layout/SystemStatusHeader.tsx'), /GlobalJobPopover|useGlobalActiveAutarkOsJob/);
 });
 

@@ -1,0 +1,9 @@
+services:
+  app:
+    image: docker.io/aceberg/inflower@sha256:a6b4e43eb6deefa67edc066040452dc9d460cdee9467719272d8e755eb0f2563
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8859
+    volumes:
+    - ledger:/data/inflower
+volumes:
+  ledger: {}

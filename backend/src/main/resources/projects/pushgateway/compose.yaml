@@ -1,0 +1,5 @@
+services:
+  app:
+    image: docker.io/prom/pushgateway@sha256:bf6442633f6129d3e3f9861fa14c77bc012d74b33a1dd213d7b458b89ce3cc5d
+    ports:
+    - 127.0.0.1:${HOST_PORT}:9091

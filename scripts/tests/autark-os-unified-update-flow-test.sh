@@ -122,7 +122,7 @@ case "${url}" in
     printf '{}\n'
     ;;
   */api/marketplace/apps) exit 22 ;;
-  */api/discover/apps) printf '[]\n' ;;
+  */api/discover/projects) printf '[]\n' ;;
   *) printf '{}\n' ;;
 esac
 SH
@@ -217,7 +217,7 @@ PATH="${fake_bin}:/usr/bin:/bin" \
   AUTARK_OS_SERVICE_FILE="${service_file}" \
   AUTARK_OS_CLI_LINK="${cli_link}" \
   "${repo_root}/scripts/autark-os" doctor >/dev/null
-grep -q '/api/discover/apps' "${curl_calls}"
+grep -q '/api/discover/projects' "${curl_calls}"
 ! grep -q '/api/marketplace/apps' "${curl_calls}"
 
 printf 'not covered by the release manifest\n' >"${bundle_dir}/scripts/unlisted-file"

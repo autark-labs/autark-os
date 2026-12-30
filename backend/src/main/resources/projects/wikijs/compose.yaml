@@ -1,0 +1,16 @@
+services:
+  app:
+    image: lscr.io/linuxserver/wikijs@sha256:1cbb7cd39f62b12025b6cb5fea4f95629833162c72bf0604c568090f343c8665
+    ports:
+    - 127.0.0.1:${HOST_PORT}:3000
+    volumes:
+    - config:/config
+    - data:/data
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+      DB_TYPE: sqlite
+volumes:
+  config: {}
+  data: {}

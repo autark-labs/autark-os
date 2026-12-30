@@ -1,0 +1,7 @@
+name: Jellyfin
+category: Media
+description: Your own Netflix-style media library with no subscription.
+guide: https://jellyfin.org/docs/
+source: Bundled
+web: app
+icon: /app-images/jellyfin.svg

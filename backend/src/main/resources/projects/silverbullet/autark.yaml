@@ -1,0 +1,7 @@
+name: SilverBullet
+category: Productivity
+description: Write and link private Markdown notes.
+guide: https://silverbullet.md/Install/Docker
+source: Bundled
+web: app
+icon: /app-images/silverbullet.svg

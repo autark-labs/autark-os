@@ -1,0 +1,13 @@
+services:
+  app:
+    image: lscr.io/linuxserver/tautulli@sha256:c66d3afa8f7a701a48dd1b1f57b22eca0483d895d670fe11ecff783f6a9bbd73
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8181
+    volumes:
+    - config:/config
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+volumes:
+  config: {}

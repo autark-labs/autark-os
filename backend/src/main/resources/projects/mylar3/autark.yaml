@@ -1,0 +1,23 @@
+name: Mylar3
+category: Media
+description: Catalog comics and track issues. Set your library to /comics. The managed comics and downloads folders are private
+  to this installation.
+guide: https://github.com/linuxserver/docker-mylar3#application-setup
+source: Community
+web: app
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: Etc/UTC
+- key: PUID
+  label: File owner ID
+  type: number
+  advanced: true
+  default: '1000'
+- key: PGID
+  label: File group ID
+  type: number
+  advanced: true
+  default: '1000'

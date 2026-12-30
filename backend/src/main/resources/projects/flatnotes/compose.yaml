@@ -1,0 +1,13 @@
+services:
+  app:
+    image: dullage/flatnotes@sha256:ca4b40ee7491aabf6b52bbb20ab140145cb96981d4b3fe96ab1e797ac6cd93e5
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8080
+    volumes:
+    - data:/data
+    environment:
+      FLATNOTES_AUTH_TYPE: none
+      PUID: ${PUID}
+      PGID: ${PGID}
+volumes:
+  data: {}

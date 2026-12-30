@@ -1,0 +1,7 @@
+name: Firefox
+category: Communication
+description: Use a Firefox session hosted on the server. Anyone with access to the web port controls the browser and its saved
+  profile. Keep it private and avoid saving credentials.
+guide: https://github.com/jlesage/docker-firefox#readme
+source: Community
+web: app

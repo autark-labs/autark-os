@@ -1,0 +1,5 @@
+services:
+  app:
+    image: docker.io/diygod/rsshub@sha256:d5986ff32a54c8335b5cc7352259295eb41971a0845df8cd98929925419eb9f3
+    ports:
+    - 127.0.0.1:${HOST_PORT}:1200

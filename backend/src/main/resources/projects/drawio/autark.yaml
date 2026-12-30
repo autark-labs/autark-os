@@ -1,0 +1,6 @@
+name: draw.io
+category: Productivity
+description: Create network maps and other diagrams. Save diagrams to your device. The server has no managed document folder.
+guide: https://github.com/jgraph/docker-drawio
+source: Community
+web: app

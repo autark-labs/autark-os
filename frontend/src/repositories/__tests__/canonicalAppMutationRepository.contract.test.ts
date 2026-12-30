@@ -35,36 +35,19 @@ test('app-affecting repositories use canonical app-state synchronization after m
   assert.match(backupRepository, /useVerifyRestorePointMutation[\s\S]*syncCanonicalAppMutationResult\(queryClient, job\)/);
 
   assert.match(discoverRepository, /syncCanonicalAppMutationResult/);
-  assert.match(discoverRepository, /useDiscoverInstallMutation[\s\S]*syncCanonicalAppMutationResult\(queryClient, job\)/);
-  assert.match(discoverRepository, /useDiscoverBackupMutation[\s\S]*syncCanonicalAppMutationResult\(queryClient, job\)/);
+  assert.match(discoverRepository, /useProjectAction[\s\S]*syncCanonicalAppMutationResult\(client, job\)/);
 
   assert.match(networkPage, /syncCanonicalAppMutationResult/);
   assert.match(networkPage, /syncCanonicalAppMutationResult\(queryClient, result\)/);
   assert.doesNotMatch(networkPage, /setRuntimeAppInApplicationStateCache\(queryClient, result\.app\)/);
 });
 
-test('applications page uses canonical synchronization for managed lifecycle actions', () => {
-  const page = source('src/pages/ApplicationsPage/ApplicationsPage.tsx');
-
-  assert.match(page, /syncCanonicalAppMutationResult/);
-  assert.match(page, /InstalledAppsAPIClient\.runAction\(appId, action\)[\s\S]*syncCanonicalAppMutationResult\(queryClient, data\)/);
-  assert.match(page, /InstalledAppsAPIClient\.repair\(appId\)[\s\S]*syncCanonicalAppMutationResult\(queryClient, job\)/);
-  assert.match(page, /BackupAPIClient\.run\(appId, planId\)[\s\S]*syncCanonicalAppMutationResult\(queryClient, job\)/);
-  assert.match(page, /InstalledAppsAPIClient\.uninstall\(appId\)[\s\S]*syncCanonicalAppMutationResult\(queryClient, job\)/);
-  assert.match(page, /InstalledAppsAPIClient\.updateSettings\(appId, nextSettings, planId\)[\s\S]*syncCanonicalAppMutationResult\(queryClient, updatedApp\)/);
-  assert.doesNotMatch(page, /ObservedServicesAPIClient|setObservedServicePinnedInApplicationStateCache\(queryClient/);
-  assert.doesNotMatch(page, /setRuntimeAppInApplicationStateCache\(queryClient, result\.app\)/);
-});
-
-test('existing-app recovery tracks a durable job and refreshes canonical state after verification', () => {
-  const dialog = source('src/pages/ApplicationsPage/ApplicationReviewDialog.tsx');
-
-  assert.match(dialog, /syncCanonicalAppMutationResult\(queryClient, job\)/);
-  assert.match(dialog, /useAutarkOsJobQuery\(activeRecoveryJobId\)/);
-  assert.match(dialog, /useAutarkOsJobsQuery\(\)/);
-  assert.match(dialog, /job\.type === 'recover_app'[\s\S]*job\.subjectId === currentApplication\.id[\s\S]*!terminalJob\(job\)/);
-  assert.match(dialog, /AppRecoveryAPIClient\.apply\(appId, plan\.planId\)/);
-  assert.doesNotMatch(dialog, /transferAcknowledged|ownershipTransferRequired/);
-  assert.match(dialog, /await onRefresh\(\)/);
-  assert.doesNotMatch(dialog, /ObservedServicesAPIClient|setObservedServicePinnedInApplicationStateCache|setApplicationStateFromActionResultCache/);
+test('all three entries share one action with My Apps', () => {
+  const editor = source('src/pages/MarketplacePage/ComposeDialog.tsx');
+  const lifecycle = source('src/components/autark-os/ComposeProjects.tsx');
+  const api = source('src/api/DiscoverAPIClient.ts');
+  assert.match(editor, /useProjectAction/);
+  assert.match(lifecycle, /useProjectAction/);
+  assert.match(api, /discover\/projects/);
+  assert.doesNotMatch(api, /discover\/apps|discover\/starters|install-preview/);
 });

@@ -1,0 +1,7 @@
+name: MiniBoard
+category: Monitoring
+description: Create a tabbed dashboard with service links and uptime checks. Automatic Docker discovery is disabled. Add services
+  manually.
+guide: https://github.com/aceberg/miniboard#readme
+source: Community
+web: app

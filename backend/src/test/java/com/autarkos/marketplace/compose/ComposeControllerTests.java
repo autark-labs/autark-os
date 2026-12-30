@@ -1,0 +1,69 @@
+package com.autarkos.marketplace.compose;
+
+import java.time.Instant;
+import java.util.List;
+
+import com.autarkos.apps.ApplicationState;
+import com.autarkos.apps.ApplicationStateService;
+import com.autarkos.jobs.AutarkOsJobService;
+import com.autarkos.marketplace.install.PortAllocator;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class ComposeControllerTests {
+    private final ApplicationStateService state = mock(ApplicationStateService.class);
+    private final AutarkOsJobService jobs = mock(AutarkOsJobService.class);
+    private final ComposeProjects projects = mock(ComposeProjects.class);
+    private final PortAllocator ports = mock(PortAllocator.class);
+    private final ComposeController controller;
+
+    ComposeControllerTests() throws Exception {
+        controller = new ComposeController(new ProjectTemplates(), ports, jobs, projects, state);
+        when(state.snapshot()).thenReturn(new ApplicationState(List.of(), Instant.now()));
+        when(ports.isAvailable(anyInt(), eq("tcp"))).thenReturn(true);
+    }
+
+    private ComposeController.Review preview(String body) {
+        var request = new MockHttpServletRequest();
+        request.setContent(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return controller.preview(request);
+    }
+
+    @Test
+    void catalogImageAndYamlOnlyQueueAnApprovedUnchangedReviewOnce() {
+        for (String body : List.of("""
+                {"template":"freshrss"}
+                """, """
+                {"name":"Tool","image":"ghcr.io/example/tool:1","webPort":80}
+                """, """
+                {"name":"Worker","yaml":"services: {worker: {image: busybox}}"}
+                """)) {
+            var review = preview(body);
+            var approved = new ComposeController.Approval(review.id(), true);
+            assertThatThrownBy(() -> controller.install(new ComposeController.Approval(review.id(), false)))
+                    .isInstanceOf(ComposePlan.Invalid.class);
+            controller.install(approved);
+            verify(jobs).startReviewedOnce(eq(review.id()), eq("install_app"), eq(review.id()), anyList(), any());
+            assertThatThrownBy(() -> controller.install(approved)).isInstanceOf(ComposePlan.Invalid.class);
+        }
+        verifyNoInteractions(projects);
+    }
+
+    @Test
+    void rejectsLostPortOrNewRegistrationBeforeEnqueue() {
+        var review = preview("{\"template\":\"it-tools\"}");
+        var approval = new ComposeController.Approval(review.id(), true);
+        when(ports.isAvailable(review.plan().port(), "tcp")).thenReturn(false);
+        assertThatThrownBy(() -> controller.install(approval)).hasMessageContaining("Port unavailable");
+        var project = new ComposeProjects.View("project-abc", "Renamed", "Running", "", 0,
+                List.of(), "it-tools", List.of("tool"), java.util.Set.of());
+        when(state.snapshot()).thenReturn(new ApplicationState(List.of(), Instant.now(), "idle", null, null,
+                false, "", null, List.of(project)));
+        assertThatThrownBy(() -> controller.install(approval)).hasMessageContaining("already queued or present");
+        assertThatThrownBy(() -> controller.action("foreign", "remove")).isInstanceOf(ComposePlan.Invalid.class);
+        verifyNoInteractions(jobs, projects);
+    }
+}

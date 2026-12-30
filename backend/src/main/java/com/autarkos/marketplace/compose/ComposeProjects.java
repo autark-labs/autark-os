@@ -31,8 +31,8 @@ public class ComposeProjects {
     private final DockerComposeExecutor docker;
     private final SystemCommandRunner commands;
 
-    record Registration(String id, String instance, ComposePlan plan, String checksum) {}
-    public record View(String id, String name, String status, String address, int port, List<String> services) {}
+    record Registration(String id, String instance, ComposePlan plan, String checksum, String template) {}
+    public record View(String id, String name, String status, String address, int port, List<String> services, String template, List<String> images, Set<String> volumes) {}
 
     public ComposeProjects(RuntimeLayout layout, DockerOwnershipService owner, DockerInventoryService inventory,
                            DockerComposeExecutor docker, SystemCommandRunner commands) {
@@ -43,7 +43,7 @@ public class ComposeProjects {
         this.commands = commands;
     }
 
-    void create(String id, ComposePlan plan) throws IOException {
+    void create(String id, ComposePlan plan, String template) throws IOException {
         Files.createDirectories(root, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
         require(root.toRealPath().equals(root), "Check the project storage directory.");
         Path dir = Files.createDirectory(root.resolve(id), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
@@ -58,7 +58,7 @@ public class ComposeProjects {
         var file = Files.createFile(dir.resolve(".env"), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
         Files.writeString(file, env);
         Files.writeString(dir.resolve("compose.yaml"), yaml, CREATE_NEW);
-        var saved = new Registration(id, owner.currentIdentity().instanceId(), plan, checksum(dir));
+        var saved = new Registration(id, owner.currentIdentity().instanceId(), plan, checksum(dir), template);
         Files.write(dir.resolve("project.json"), JSON.writeValueAsBytes(saved), CREATE_NEW);
     }
 
@@ -110,10 +110,11 @@ public class ComposeProjects {
                     var services = containers(saved.id(), snapshot).stream().map(DockerInventorySnapshot.Container::runtimeStatus).toList();
                     String status = services.isEmpty() ? "Not started"
                             : services.stream().allMatch(s -> s.state().equals("exited")) ? "Stopped"
+                            : services.stream().anyMatch(s -> "starting".equals(s.health())) ? "Starting"
                             : services.size() == plan.images().size() && services.stream().allMatch(s -> s.state().equals("running")
                                 && !"unhealthy".equals(s.health()) && !"starting".equals(s.health())) ? "Running" : "Check services";
                     result.add(new View(saved.id(), plan.name(), status, plan.address(), plan.port(),
-                            services.stream().map(s -> s.service() + " · " + s.state()).toList()));
+                            services.stream().map(s -> s.service() + " · " + s.state()).toList(), saved.template(), plan.images(), plan.volumes()));
                 } catch (IOException | IllegalArgumentException | HostInventoryException invalid) {
                     // Never adopt a foreign or incomplete registration.
                 }

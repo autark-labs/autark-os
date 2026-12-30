@@ -1,0 +1,7 @@
+name: drawDB
+category: Productivity
+description: Design database diagrams in a browser. Export diagrams to keep them. This standalone editor uses browser storage
+  and has no sharing backend.
+guide: https://github.com/drawdb-io/drawdb#readme
+source: Community
+web: app

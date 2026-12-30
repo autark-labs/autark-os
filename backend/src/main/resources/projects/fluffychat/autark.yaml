@@ -1,0 +1,7 @@
+name: FluffyChat
+category: Communication
+description: Connect to an existing Matrix homeserver from a browser. This third-party image serves the web client only. Use
+  a trusted local address and back up your account keys separately.
+guide: https://hub.docker.com/r/aceberg/fluffychat
+source: Community
+web: app

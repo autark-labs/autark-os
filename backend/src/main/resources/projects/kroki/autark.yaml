@@ -1,0 +1,7 @@
+name: Kroki
+category: Development
+description: Generate diagrams through an HTTP API. Use bundled renderers such as Graphviz. Engines requiring companion containers
+  are unavailable.
+guide: https://github.com/yuzutech/kroki#readme
+source: Community
+web: app

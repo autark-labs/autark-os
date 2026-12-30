@@ -1,0 +1,13 @@
+name: Gotify
+category: Utilities
+description: Receive notifications from applications you connect to your own server.
+guide: https://gotify.net/docs/install
+source: Bundled
+web: app
+icon: /app-images/gotify.svg
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: UTC

@@ -1,0 +1,7 @@
+name: Docker Registry UI
+category: Development
+description: Browse image repositories and tags. Add an existing registry in the menu. It must allow requests from the browser
+  origin.
+guide: https://github.com/Joxit/docker-registry-ui#readme
+source: Community
+web: app

@@ -1,0 +1,9 @@
+services:
+  app:
+    image: ghcr.io/usememos/memos:0.29.1
+    ports:
+    - 127.0.0.1:${HOST_PORT}:5230
+    volumes:
+    - data:/var/opt/memos
+volumes:
+  data: {}

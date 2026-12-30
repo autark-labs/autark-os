@@ -1,0 +1,23 @@
+name: LazyLibrarian
+category: Media
+description: Organize ebooks and track authors. Visit /home for setup. Use /books and /downloads for this app’s own library
+  and incoming files.
+guide: https://github.com/linuxserver/docker-lazylibrarian#application-setup
+source: Community
+web: app
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: Etc/UTC
+- key: PUID
+  label: File owner ID
+  type: number
+  advanced: true
+  default: '1000'
+- key: PGID
+  label: File group ID
+  type: number
+  advanced: true
+  default: '1000'

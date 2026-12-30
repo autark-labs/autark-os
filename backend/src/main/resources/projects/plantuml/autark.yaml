@@ -1,0 +1,6 @@
+name: PlantUML Server
+category: Development
+description: Turn text into diagrams using the web editor or rendering API. Keep diagram sources on your device.
+guide: https://github.com/plantuml/plantuml-server#readme
+source: Community
+web: app

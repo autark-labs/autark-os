@@ -1,0 +1,17 @@
+services:
+  app:
+    image: docker.io/linuxserver/lidarr@sha256:a41dc107e2ef71a8f6dd4dffb0e3d996dbdf1861203198f59b8a522953d1e77d
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8686
+    volumes:
+    - state:/config
+    - music:/music
+    - downloads:/downloads
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+volumes:
+  state: {}
+  music: {}
+  downloads: {}

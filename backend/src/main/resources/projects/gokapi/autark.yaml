@@ -1,0 +1,13 @@
+name: Gokapi
+category: Productivity
+description: Share files using expiring download links.
+guide: https://gokapi.readthedocs.io/en/latest/setup.html
+source: Bundled
+web: app
+icon: /app-images/gokapi.svg
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: Etc/UTC

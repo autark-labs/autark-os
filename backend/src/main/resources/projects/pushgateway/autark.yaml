@@ -1,0 +1,7 @@
+name: Prometheus Pushgateway
+category: Monitoring
+description: Collect metrics from short-lived jobs over HTTP and inspect them in the UI. Metrics are held in memory. Configure
+  a reachable Prometheus scraper separately.
+guide: https://github.com/prometheus/pushgateway#readme
+source: Community
+web: app

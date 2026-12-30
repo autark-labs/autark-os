@@ -1,501 +1,91 @@
-import { ComposeProjects } from '@/components/autark-os/ComposeProjects';
-import { HomeShortcuts } from './components/HomeShortcuts';
-import { isManagedApplication } from '@/repositories/applicationStateRepository.logic';
-import axios from 'axios';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { Link, useBlocker, useLocation, useNavigate } from 'react-router-dom';
-import { LayoutGrid, List } from 'lucide-react';
-import { BackupAPIClient } from '@/api/BackupAPIClient';
-import { InstalledAppsAPIClient } from '@/api/InstalledAppsAPIClient';
+import { useState } from 'react';
+import { AppWindow, Plus, RefreshCw, Settings } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ApplicationStateContent } from '@/components/autark-os/ApplicationStateNotice';
-import { BackupReviewDialog } from '@/components/autark-os/BackupReviewDialog';
-import { ContextChip } from '@/components/autark-os/ContextChip';
-import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent } from '@/components/ui/dialog';
-import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@/components/ui/alert-dialog';
+import { ProjectControls } from '@/components/autark-os/ComposeProjects';
 import { JobProgress } from '@/components/autark-os/JobProgress';
+import { ProjectIcon } from '@/components/autark-os/ProjectIcon';
+import { PageHeader } from '@/components/layout/PageHeader';
 import { PageShell } from '@/components/layout/PageShell';
+import { ProjectDarkControlButton as Control, ProjectOpenButton, ProjectPrimaryButton as Primary } from '@/components/primitives/ProjectButtons';
+import { ProjectPanel } from '@/components/primitives/Surface';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { ExtensionActionTarget } from '@/extensions/ExtensionActionTarget';
-import { SearchFilterBar } from '@/components/primitives/SearchFilterBar';
-import { MultiSelect } from '@/components/ui/multi-select';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { showActionErrorNotification, showActionNotification } from '@/lib/actionNotifications';
-import {
-  invalidateApplicationState,
-  useApplicationStateRepository,
-} from '@/repositories/applicationStateRepository';
-import { invalidateBackupQueries } from '@/repositories/backupRepository';
-import { syncCanonicalAppMutationResult } from '@/repositories/canonicalAppMutationRepository';
-import { terminalJob, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
-import { invalidateNetworkQueries } from '@/repositories/networkRepository';
-import { ApplicationManagementPanel } from './ApplicationManagementPanel';
-import { ApplicationReviewDialog } from './ApplicationReviewDialog';
-import { BasicApplicationsView } from './BasicApplicationsView';
-import { AdvancedApplicationsView } from './AdvancedApplicationsView';
-import { AppsPageHeader } from './components/AppsPageHeader';
-import { mapUninstallPlanToDestructiveActionPlan } from './extensions/ApplicationsPage.destructiveActions';
-import {
-  applicationDeepLinkForSurfaceItem,
-  filterForApplicationDeepLinkTarget,
-  findApplicationDeepLinkTarget,
-  parseApplicationsDeepLink,
-} from './extensions/ApplicationsPage.deepLinks';
-import { buildApplicationSurfaceItems } from './extensions/ApplicationsPage.liveModel';
-import type {
-  ApplicationRuntimeAction,
-  ApplicationSettingsAction,
-  ApplicationSettingsFormValues,
-  ApplicationSettingsImpact,
-  ApplicationSurfaceItem,
-} from './extensions/ApplicationsPage.types';
-import {
-  emptyStateForApplicationCollection,
-  matchesCollectionFilters,
-  settingsFromFormValues,
-  settingsImpactFromPlan,
-  type ApplicationCollectionFilter,
-} from './extensions/ApplicationsPage.presentation';
+import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
+import { useProjectCatalog } from '@/repositories/discoverRepository';
+import { activeJobs, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
+import { projectUrl } from '@/types/compose';
+import { applicationDeepLinkForManagedApp } from './extensions/ApplicationsPage.deepLinks';
 
-type ManagedLifecycleAction = Extract<ApplicationRuntimeAction, 'start' | 'stop' | 'restart'>;
-const appLayoutStorageKey = 'autark-os.appsLayout';
-
-export const ApplicationsPage = () => {
-  const [layout, setLayout] = useState<'grid' | 'list'>(() => window.localStorage.getItem(appLayoutStorageKey) === 'list' ? 'list' : 'grid');
-  const queryClient = useQueryClient();
-  const location = useLocation();
-  const navigate = useNavigate();
-  const appState = useApplicationStateRepository();
-  const jobsQuery = useAutarkOsJobsQuery();
-  const [backupAppId, setBackupAppId] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
-  const [collectionFilters, setCollectionFilters] = useState<ApplicationCollectionFilter[]>([]);
-  const [actionLoadingByAppId, setActionLoadingByAppId] = useState<Record<string, ApplicationRuntimeAction | null>>({});
-  const [settingsLoadingByAppId, setSettingsLoadingByAppId] = useState<Record<string, ApplicationSettingsAction | null>>({});
-  const [settingsDirtyByAppId, setSettingsDirtyByAppId] = useState<Record<string, boolean>>({});
-  const [trackedAppJobIds, setTrackedAppJobIds] = useState<string[]>([]);
-  const appliedDeepLinkKeyRef = useRef('');
-  const returnFocusRef = useRef<HTMLElement | null>(null);
-  const discardFocusRef = useRef<HTMLElement | null>(null);
-  const deepLinkTarget = useMemo(() => parseApplicationsDeepLink(location.search), [location.search]);
-
-  const items = useMemo(() => (
-    buildApplicationSurfaceItems({
-      applications: appState.applications,
-    })
-  ), [appState.applications]);
-
-  const managedItems = items;
-  const reviewApplications = useMemo(
-    () => appState.applications
-      .filter((application) => application.relationship === 'recovery_required'),
-    [appState.applications],
-  );
-  const installingApplications = appState.applications.filter((app) => app.operation.kind === 'installing' && !app.runtime);
-  const reviewAppId = useMemo(() => new URLSearchParams(location.search).get('review'), [location.search]);
-  const reviewedApplication = appState.applications.find((application) => (
-    application.id === reviewAppId
-    && (application.relationship === 'recovery_required' || application.relationship === 'blocked')
-  )) ?? null;
-  const visibleItems = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-    return items.filter((item) => {
-      if (!matchesCollectionFilters(item, collectionFilters)) {
-        return false;
-      }
-
-      if (!normalizedQuery) {
-        return true;
-      }
-
-      return [item.name, item.relationship, item.state, item.issues.map((issue) => issue.title).join(' '), item.access, item.backup, item.nextAction?.label ?? '', item.description]
-        .some((value) => value.toLowerCase().includes(normalizedQuery));
-    });
-  }, [collectionFilters, items, query]);
-
-  const selectedItem = findApplicationDeepLinkTarget(items, deepLinkTarget) ?? null;
-  const selectedItemIsVisible = Boolean(selectedItem && visibleItems.some((item) => item.id === selectedItem.id));
-  const managedCount = managedItems.length;
-  const attentionCount = items.filter((item) => item.issues.length > 0 || ['degraded', 'missing', 'unknown'].includes(item.state)).length;
-  const emptyState = emptyStateForApplicationCollection(collectionFilters, query);
-  const managedAppById = useMemo(() => new Map(appState.applications.filter(isManagedApplication)
-    .map(application => [application.id, application.runtime] as const)), [appState.applications]);
-  const selectedHasUnsavedSettings = Boolean(selectedItem && settingsDirtyByAppId[selectedItem.id]);
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
-    const next = parseApplicationsDeepLink(nextLocation.search);
-    return selectedHasUnsavedSettings && (currentLocation.pathname !== nextLocation.pathname
-      || next.id !== deepLinkTarget.id || next.kind !== deepLinkTarget.kind);
-  });
-
-  const focusApplicationItem = useCallback((item: ApplicationSurfaceItem) => {
-    navigate(applicationDeepLinkForSurfaceItem(item, { panel: 'manage' }), { replace: true });
-  }, [navigate]);
-
-  const handleSelectItem = useCallback((id: string) => {
-    const item = visibleItems.find((candidate) => candidate.id === id);
-    if (item) {
-      focusApplicationItem(item);
-    }
-  }, [focusApplicationItem, visibleItems]);
-
-  const closeManagement = useCallback(() => {
-    navigate('/apps', { replace: true });
-  }, [navigate]);
-
-  const handleCollectionFilterChange = useCallback((nextFilters: string[]) => {
-    const normalizedFilters = nextFilters.filter((filter): filter is ApplicationCollectionFilter => (
-      filter === 'managed' || filter === 'attention'
-    ));
-
-    setCollectionFilters(normalizedFilters);
-  }, []);
-
-  useEffect(() => {
-    if (!deepLinkTarget.kind || !deepLinkTarget.id) {
-      appliedDeepLinkKeyRef.current = '';
-      return;
-    }
-
-    if (!items.length || appliedDeepLinkKeyRef.current === deepLinkTarget.key) {
-      return;
-    }
-
-    const targetItem = findApplicationDeepLinkTarget(items, deepLinkTarget);
-    if (!targetItem) {
-      navigate('/apps', { replace: true });
-      return;
-    }
-
-    setQuery('');
-    const requiredFilter = filterForApplicationDeepLinkTarget(targetItem);
-    if (requiredFilter === 'managed') {
-      setCollectionFilters((current) => current.length === 0 || current.includes(requiredFilter) ? current : [...current, requiredFilter]);
-    }
-    appliedDeepLinkKeyRef.current = deepLinkTarget.key;
-  }, [deepLinkTarget, items, navigate]);
-
-  useEffect(() => {
-    if (!trackedAppJobIds.length) {
-      return;
-    }
-    const jobs = jobsQuery.data ?? [];
-    const completedJobs = jobs.filter((job) => trackedAppJobIds.includes(job.jobId) && terminalJob(job));
-    if (!completedJobs.length) {
-      return;
-    }
-    void invalidateApplicationState(queryClient);
-    void invalidateNetworkQueries(queryClient);
-    setTrackedAppJobIds((current) => current.filter((jobId) => !completedJobs.some((job) => job.jobId === jobId)));
-  }, [jobsQuery.data, queryClient, trackedAppJobIds]);
-
-  const setAppActionLoading = (appId: string, action: ApplicationRuntimeAction | null) => {
-    setActionLoadingByAppId((current) => ({ ...current, [appId]: action }));
-  };
-
-  const setSettingsLoading = (appId: string, action: ApplicationSettingsAction | null) => {
-    setSettingsLoadingByAppId((current) => ({ ...current, [appId]: action }));
-  };
-
-  const runManagedAction = async (appId: string, action: ManagedLifecycleAction) => {
-    setAppActionLoading(appId, action);
-
-    try {
-      const data = await InstalledAppsAPIClient.runAction(appId, action);
-      syncCanonicalAppMutationResult(queryClient, data);
-      setTrackedAppJobIds((current) => current.includes(data.jobId) ? current : [...current, data.jobId]);
-      showActionNotification(data);
-    } catch (err) {
-      showActionErrorNotification(err, 'App action failed');
-    } finally {
-      setAppActionLoading(appId, null);
-    }
-  };
-
-  const runRepair = async (appId: string) => {
-    setAppActionLoading(appId, 'repair');
-
-    try {
-      const job = await InstalledAppsAPIClient.repair(appId);
-      syncCanonicalAppMutationResult(queryClient, job);
-      setTrackedAppJobIds((current) => current.includes(job.jobId) ? current : [...current, job.jobId]);
-      showActionNotification(job);
-    } catch (err) {
-      showActionErrorNotification(err, 'Repair could not start');
-    } finally {
-      setAppActionLoading(appId, null);
-    }
-  };
-
-  const runBackup = async (appId: string, planId: string) => {
-    setAppActionLoading(appId, 'backup');
-
-    try {
-      const job = await BackupAPIClient.run(appId, planId);
-      syncCanonicalAppMutationResult(queryClient, job);
-      setTrackedAppJobIds((current) => current.includes(job.jobId) ? current : [...current, job.jobId]);
-      showActionNotification(job);
-      void invalidateBackupQueries(queryClient);
-    } catch (err) {
-      showActionErrorNotification(err, 'Backup could not start');
-      throw err;
-    } finally {
-      setAppActionLoading(appId, null);
-    }
-  };
-
-  async function requestSettingsPlan(appId: string, values: ApplicationSettingsFormValues): Promise<ApplicationSettingsImpact | null> {
-    const app = managedAppById.get(appId);
-    if (!app) {
-      return null;
-    }
-
-    setSettingsLoading(appId, 'planning');
-    try {
-      const nextSettings = settingsFromFormValues(app, values);
-      const plan = await InstalledAppsAPIClient.settingsChangePlan(appId, nextSettings);
-      return settingsImpactFromPlan(plan);
-    } finally {
-      setSettingsLoading(appId, null);
-    }
-  }
-
-  async function saveApplicationSettings(appId: string, values: ApplicationSettingsFormValues, planId: string) {
-    const app = managedAppById.get(appId);
-    if (!app) {
-      return;
-    }
-
-    const nextSettings = settingsFromFormValues(app, values);
-
-    setSettingsLoading(appId, 'saving');
-
-    try {
-      const updatedApp = await InstalledAppsAPIClient.updateSettings(appId, nextSettings, planId);
-      syncCanonicalAppMutationResult(queryClient, updatedApp);
-      setTrackedAppJobIds((current) => current.includes(updatedApp.jobId) ? current : [...current, updatedApp.jobId]);
-
-      showActionNotification(updatedApp);
-      void invalidateNetworkQueries(queryClient);
-    } catch (err) {
-      void invalidateApplicationState(queryClient);
-      if (axios.isAxiosError(err) && !err.response) {
-        showActionNotification({ ok: false, severity: 'error', title: 'Settings update could not be confirmed', message: 'The response was lost. Check Activity; retrying this same review retrieves the accepted job.' });
-      } else {
-        showActionErrorNotification(err, 'Settings update failed');
-      }
-      throw err;
-    } finally {
-      setSettingsLoading(appId, null);
-    }
-  }
-
-  const loadUninstallPlan = useCallback(async (appId: string) => {
-    const plan = await InstalledAppsAPIClient.uninstallPlan(appId);
-    return mapUninstallPlanToDestructiveActionPlan(plan);
-  }, []);
-
-  async function runUninstall(appId: string) {
-    try {
-      const job = await InstalledAppsAPIClient.uninstall(appId);
-      syncCanonicalAppMutationResult(queryClient, job);
-      setTrackedAppJobIds((current) => current.includes(job.jobId) ? current : [...current, job.jobId]);
-      showActionNotification(job);
-    } catch (err) {
-      showActionErrorNotification(err, 'Uninstall could not start');
-      throw err;
-    }
-  }
-
-  const handleStart = (id: string) => void runManagedAction(id, 'start');
-  const handleStop = (id: string) => void runManagedAction(id, 'stop');
-  const handleRestart = (id: string) => void runManagedAction(id, 'restart');
-  const handleRepair = (id: string) => void runRepair(id);
-  const handleDirtyChange = useCallback((id: string, dirty: boolean) => {
-    setSettingsDirtyByAppId((current) => current[id] === dirty ? current : { ...current, [id]: dirty });
-  }, []);
-  const handleCreateBackup = (id: string) => setBackupAppId(id);
-
-  const actions = {
-    onCreateBackup: handleCreateBackup,
-    onDirtyChange: handleDirtyChange,
-    onLoadUninstallPlan: loadUninstallPlan,
-    onRepair: handleRepair,
-    onRestart: handleRestart,
-    onRunUninstall: runUninstall,
-    onSaveSettings: saveApplicationSettings,
-    onSettingsPlanRequest: requestSettingsPlan,
-    onStart: handleStart,
-    onStop: handleStop,
-  };
-
-  const handleCardAction = (item: ApplicationSurfaceItem, actionId: string) => {
-    const id = item.sourceId || item.id;
-    if (actionId === 'start') return handleStart(id);
-    if (actionId === 'stop') return handleStop(id);
-    if (actionId === 'restart') return handleRestart(id);
-    if (actionId === 'repair') return handleRepair(id);
-    if (actionId === 'backup') return handleCreateBackup(id);
-    return undefined;
-  };
-
-  return (
-    <PageShell
-      className="lg:h-[calc(100dvh-7.25rem)] lg:min-h-0"
-      contained
-      contentClassName="gap-3 lg:h-full lg:min-h-0 lg:!overflow-hidden"
-    >
-      <ExtensionActionTarget actionId="review-app" routeId="apps">
-        <AppsPageHeader attentionCount={appState.freshness.hasUsableData ? attentionCount : null} managedCount={appState.freshness.hasUsableData ? managedCount : null}>
-          <ContextChip className="w-44" busy={installingApplications.length > 0} label={!appState.freshness.hasUsableData ? 'App status unavailable' : reviewApplications.length ? `${reviewApplications.length} to recover` : installingApplications.length ? `${installingApplications[0].name} ${installingApplications[0].operation.label?.toLowerCase() || 'installing'}` : attentionCount ? `${attentionCount} need review` : 'App status'} title="My Apps / Current status" tone={reviewApplications.length || attentionCount ? 'warning' : 'muted'}>
-            {reviewApplications.length > 0 && <p>Review apps from this installation before restoring management.</p>}
-            {reviewApplications.map((app) => <Button asChild key={app.id} size="sm" variant="outline"><Link to={app.primaryAction.href || `/apps?review=${encodeURIComponent(app.id)}`}>Review {app.name}</Link></Button>)}
-            {installingApplications.map((app) => {
-              const job = jobsQuery.data?.find((candidate) => candidate.jobId === app.operation.jobId);
-              return job ? <JobProgress compact job={job} key={app.id} subjectLabel={app.name} /> : <p key={app.id}>{app.name}: {app.operation.message || 'Preparing the app. Progress is also available in Activity.'}</p>;
-            })}
-            {attentionCount > 0 && <Button onClick={() => handleCollectionFilterChange(['attention'])} size="sm" type="button">Show apps needing review</Button>}
-            {!appState.freshness.hasUsableData && <p>Waiting for confirmed app information.</p>}
-            {appState.freshness.hasUsableData && !reviewApplications.length && !installingApplications.length && !attentionCount && <p>No apps need review.</p>}
-          </ContextChip>
-          <ComposeProjects />
-          <HomeShortcuts />
-        </AppsPageHeader>
-      </ExtensionActionTarget>
-
-      <div className="grid gap-3">
-        <SearchFilterBar
-          className="p-2"
-          actions={(
-            <div className="flex flex-wrap items-center gap-2">
-              <ApplicationCollectionFilterDropdown filters={collectionFilters} onChange={handleCollectionFilterChange} />
-              <ToggleGroup
-                aria-label="App view"
-                onValueChange={(value) => {
-                  if (value !== 'grid' && value !== 'list') return;
-                  setLayout(value);
-                  window.localStorage.setItem(appLayoutStorageKey, value);
-                }}
-                size="sm"
-                type="single"
-                value={layout}
-                variant="outline"
-              >
-                <ToggleGroupItem aria-label="Grid view" className="border-sky-400/40 bg-slate-800 text-sky-50 data-[state=on]:bg-cyan-300 data-[state=on]:text-slate-950" value="grid">
-                  <LayoutGrid className="size-4" />
-                </ToggleGroupItem>
-                <ToggleGroupItem aria-label="List view" className="border-sky-400/40 bg-slate-800 text-sky-50 data-[state=on]:bg-cyan-300 data-[state=on]:text-slate-950" value="list">
-                  <List className="size-4" />
-                </ToggleGroupItem>
-              </ToggleGroup>
+export function ApplicationsPage() {
+  const state = useApplicationStateRepository();
+  const catalog = useProjectCatalog();
+  const jobs = useAutarkOsJobsQuery();
+  const [search, setSearch] = useState('');
+  const [params, setParams] = useSearchParams();
+  const projects = state.applicationState?.projects ?? [];
+  const focus = params.get('focus')?.replace(/^managed:/, '') ?? params.get('review');
+  const selected = projects.find(app => app.id === focus);
+  const templates = new Map(catalog.data?.map(t => [t.id, t]));
+  const guide = selected?.template && templates.get(selected.template)?.guide;
+  const pending = activeJobs(jobs.data).filter(job => job.type === 'install_app' && job.subjectId?.startsWith('project-')
+    && !projects.some(app => app.id === job.subjectId));
+  const matches = projects.filter(app => app.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const stale = state.freshness.phase === 'stale';
+  return <PageShell>
+    <ExtensionActionTarget actionId="review-app" routeId="apps">
+      <PageHeader icon={AppWindow} title="My Apps" description="Open your apps and manage their services and data.">
+        <Control disabled={state.isFetching} onClick={() => void state.refresh().catch(() => undefined)}><RefreshCw />Refresh status</Control>
+        <Primary asChild><Link to="/discover"><Plus />Add app</Link></Primary>
+      </PageHeader>
+    </ExtensionActionTarget>
+    <ApplicationStateContent>
+      {stale && <p role="alert">Showing the last known status. Refresh before managing apps.</p>}
+      {pending.map(job => <JobProgress job={job} key={job.jobId} compact />)}
+      {!!state.applications.length && <ProjectPanel tone="warning">
+        <h2 className="font-semibold">Found on this server</h2>
+        <p className="my-2 text-sm">These resources are outside the current Compose library. Their files and containers have been left in place.</p>
+        {state.applications.map(app => <p key={app.id}>{app.name} · {app.relationshipLabel}</p>)}
+      </ProjectPanel>}
+      {!projects.length && !pending.length && <ProjectPanel className="grid justify-items-center gap-3 py-12 text-center">
+        <AppWindow className="size-10 text-primary" />
+        <h2 className="text-xl font-semibold">No apps installed yet</h2>
+        <p className="text-muted-foreground">Choose an app in Discover, enter an image or paste a Compose file.</p>
+        <Primary asChild><Link to="/discover">Open Discover</Link></Primary>
+      </ProjectPanel>}
+      {projects.length > 0 && <Input type="search" aria-label="Search my apps" placeholder="Search my apps" value={search} onChange={e => setSearch(e.target.value)} />}
+      {projects.length > 0 && !matches.length && <p>No apps match your search.</p>}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {matches.map(app => {
+          const url = !stale && app.status === 'Running' ? projectUrl(app) : null;
+          const job = activeJobs(jobs.data).find(item => item.subjectId === app.id);
+          return <ProjectPanel as="article" key={app.id} className="flex min-w-0 flex-col gap-3">
+            <div className="flex items-center gap-3">
+              <ProjectIcon template={templates.get(app.template ?? '')} />
+              <div className="min-w-0">
+                <h2 className="break-words text-base font-semibold">{app.name}</h2>
+                <span className="text-sm text-muted-foreground">{app.status} · {app.port ? (app.address === '127.0.0.1' ? 'Server only' : 'Local network') + ' · ' + app.port : 'No web interface'}</span>
+              </div>
             </div>
-          )}
-          filterAriaLabel="Filter app types"
-          onSearchChange={setQuery}
-          searchAriaLabel="Search managed apps"
-          searchPlaceholder="Search managed apps"
-          searchValue={query}
-        />
+            {job && <JobProgress job={job} subjectLabel={app.name} compact />}
+            <div className="mt-auto flex flex-wrap items-center gap-2">
+              {url && <ProjectOpenButton asChild><a target="_blank" rel="noopener noreferrer" href={url}>Open app</a></ProjectOpenButton>}
+              <Control asChild><Link to={applicationDeepLinkForManagedApp(app.id)}><Settings />Manage</Link></Control>
+            </div>
+          </ProjectPanel>;
+        })}
       </div>
-
-      <ApplicationStateContent>
-        <section className="grid min-h-0 flex-1 overflow-hidden">
-          {layout === 'grid' ? (
-            <BasicApplicationsView
-              actionLoadingByItemId={actionLoadingByAppId}
-              emptyState={emptyState}
-              items={visibleItems}
-              onAction={handleCardAction}
-              onSelect={handleSelectItem}
-              selectedId={selectedItemIsVisible ? selectedItem?.id : undefined}
-            />
-          ) : (
-            <div className="min-h-0 overflow-hidden">
-              <AdvancedApplicationsView
-                actions={actions}
-                actionLoadingByItemId={actionLoadingByAppId}
-                emptyState={emptyState}
-                items={visibleItems}
-                onSelect={handleSelectItem}
-                selectedId={selectedItemIsVisible ? selectedItem?.id : undefined}
-              />
-            </div>
-          )}
-
-        </section>
-        <Dialog open={Boolean(selectedItem)} onOpenChange={(open) => !open && closeManagement()}>
-          <DialogContent
-            className="flex h-[min(42rem,calc(100dvh-3rem))] w-[calc(100%-3rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl"
-            onOpenAutoFocus={() => { returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              const target = returnFocusRef.current;
-              if (target?.isConnected && target !== document.body) target.focus();
-              else document.querySelector<HTMLInputElement>('[aria-label="Search managed apps"]')?.focus();
-            }}
-          >
-            {selectedItem && <ApplicationManagementPanel
-              key={selectedItem.id}
-              actions={actions}
-              item={selectedItem}
-              loadingAction={actionLoadingByAppId[selectedItem.id]}
-              settingsLoadingAction={settingsLoadingByAppId[selectedItem.id]}
-              tabValue={deepLinkTarget.tab ?? 'overview'}
-              onTabValueChange={(tab) => navigate(applicationDeepLinkForSurfaceItem(selectedItem, { panel: 'manage', tab }), { replace: true })}
-            />}
-          </DialogContent>
-        </Dialog>
-      </ApplicationStateContent>
-
-      <AlertDialog open={blocker.state === 'blocked'} onOpenChange={(open) => !open && blocker.state === 'blocked' && blocker.reset()}>
-        <AlertDialogContent
-          onOpenAutoFocus={() => { discardFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            if (discardFocusRef.current?.isConnected) discardFocusRef.current.focus();
-          }}
-        >
-          <AlertDialogHeader>
-            <AlertDialogTitle>Discard unsaved app settings?</AlertDialogTitle>
-            <AlertDialogDescription>Your changes have not been saved. Keep editing or discard them to continue.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep editing</AlertDialogCancel>
-            <AlertDialogAction onClick={(event) => {
-              event.preventDefault();
-              if (blocker.state === 'blocked') blocker.proceed();
-            }}>Discard changes</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <ApplicationReviewDialog
-        application={reviewedApplication}
-        onOpenChange={(open) => !open && navigate('/apps', { replace: true })}
-        onRefresh={appState.refresh}
-        open={Boolean(reviewedApplication)}
-      />
-      {backupAppId && <BackupReviewDialog request={{ scope: 'app', appId: backupAppId }} onClose={() => setBackupAppId(null)} onConfirm={(planId) => runBackup(backupAppId, planId)} />}
-    </PageShell>
-  );
-};
-
-function ApplicationCollectionFilterDropdown({
-  filters,
-  onChange,
-}: {
-  filters: ApplicationCollectionFilter[];
-  onChange: (filters: string[]) => void;
-}) {
-  return (
-    <MultiSelect
-      onValueChange={onChange}
-      options={[
-        { label: 'Managed apps', value: 'managed' },
-        { label: 'Needs attention', value: 'attention' },
-      ]}
-      placeholder="All app types"
-      searchPlaceholder="Filter app types"
-      value={filters}
-    />
-  );
+      {selected && <Dialog open onOpenChange={open => { if (!open) setParams({}, { replace: true }); }}>
+        <DialogContent className="max-h-[90dvh] min-w-0 grid-cols-1 overflow-y-auto sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="break-words">{selected.name}</DialogTitle>
+            <DialogDescription>Running services may still need time to start or require setup inside the app.</DialogDescription>
+          </DialogHeader>
+          {guide && <a className="w-fit text-primary underline" href={guide} target="_blank" rel="noopener noreferrer">Setup guide ↗</a>}
+          {stale ? <p role="alert">App information is out of date. Close this window and refresh status.</p> : <ProjectControls project={selected} />}
+        </DialogContent>
+      </Dialog>}
+    </ApplicationStateContent>
+  </PageShell>;
 }

@@ -1,0 +1,13 @@
+name: Audiobookshelf
+category: Media
+description: Listen to your audiobooks and podcasts from a personal library.
+guide: https://audiobookshelf.org/docs/documentation/install/docker/
+source: Bundled
+web: app
+icon: /app-images/audiobookshelf.svg
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: UTC

@@ -1,0 +1,9 @@
+services:
+  app:
+    image: docker.io/lanol/filecodebox@sha256:aaec3804a07c04e932fab137e99c05d33bc6a9c7a20895526b937f0a1b12e170
+    ports:
+    - 127.0.0.1:${HOST_PORT}:12345
+    volumes:
+    - files:/app/data
+volumes:
+  files: {}

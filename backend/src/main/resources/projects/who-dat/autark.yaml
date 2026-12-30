@@ -1,0 +1,7 @@
+name: Who-Dat
+category: Utilities
+description: Look up public domain registration data through a local API. Open /docs for examples. Requires outbound connectivity
+  to registration services.
+guide: https://github.com/Lissy93/who-dat#readme
+source: Community
+web: app

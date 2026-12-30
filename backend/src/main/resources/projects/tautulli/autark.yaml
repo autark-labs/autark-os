@@ -1,0 +1,23 @@
+name: Tautulli
+category: Monitoring
+description: See viewing history for your existing Plex server.
+guide: https://docs.linuxserver.io/images/docker-tautulli/
+source: Bundled
+web: app
+icon: /app-images/tautulli.svg
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: Etc/UTC
+- key: PUID
+  label: File owner ID
+  type: number
+  advanced: true
+  default: '1000'
+- key: PGID
+  label: File group ID
+  type: number
+  advanced: true
+  default: '1000'

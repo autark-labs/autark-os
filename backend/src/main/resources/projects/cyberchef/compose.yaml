@@ -1,0 +1,5 @@
+services:
+  app:
+    image: docker.io/mpepping/cyberchef@sha256:a72b062daf98d4a3ccdd2fb7c02c6272f954812dfc9f2be3ee2f34fb3b9bb3d1
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8000

@@ -18,8 +18,6 @@ import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
 import org.yaml.snakeyaml.Yaml;
 
-import com.autarkos.discover.DiscoverSetupService;
-import com.autarkos.discover.DiscoverInstallPreviewService;
 import com.autarkos.marketplace.api.InstallOptionsRequest;
 import com.autarkos.marketplace.install.PortAllocator;
 import com.autarkos.marketplace.catalog.CatalogReview;
@@ -78,64 +76,6 @@ class SimpleCatalogContractTests {
     }
 
     @Test
-    void memosDefaultKeepsItsDashboardPrivateInDiscoverAndRuntime() {
-        var catalog = new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator());
-        var memos = catalog.findById("memos").orElseThrow();
-        var setup = new DiscoverSetupService(null, com.autarkos.testsupport.JpaTestRepositories.defaultProjectSettings());
-
-        assertThat(memos.access().defaultMode()).isEqualTo("private");
-        assertThat(InstallCustomizationResolver.accessMode(memos, null)).isEqualTo("private");
-        assertThat(setup.defaults(memos).stringValue("accessMode")).isEqualTo("private_only");
-    }
-
-    @Test
-    void allCatalogDefaultsAgreeAcrossSetupPreviewRuntimeAndCompose() throws Exception {
-        var catalog = new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator());
-        var settings = com.autarkos.testsupport.JpaTestRepositories.defaultProjectSettings();
-        var setup = new DiscoverSetupService(null, settings);
-        var preview = new DiscoverInstallPreviewService(null, setup);
-        var properties = new AutarkOsRuntimeProperties();
-        properties.setRuntimeRoot(root.toString());
-        var renderer = new ComposeRenderer(new RuntimeLayout(properties));
-        var lanDefaults = List.of("freshrss", "homepage", "gitea", "jellyfin", "uptime-kuma", "prowlarr", "radarr", "sonarr");
-
-        assertThat(BetaScope.CURRENT.apps()).hasSize(35);
-        for (var app : BetaScope.CURRENT.apps()) {
-            var manifest = catalog.findById(app.id()).orElseThrow();
-            String expected = lanDefaults.contains(app.id()) ? "local-and-private" : "private";
-            String setupValue = lanDefaults.contains(app.id()) ? "private_lan" : "private_only";
-            var answers = setup.defaults(manifest);
-            var choices = setup.schema(manifest).inputs().stream().filter(input -> input.id().equals("accessMode"))
-                    .findFirst().orElseThrow().options();
-            assertThat(answers.stringValue("accessMode")).as(app.id()).isEqualTo(setupValue);
-            assertThat(choices).filteredOn(option -> option.recommended()).extracting(option -> option.value())
-                    .as(app.id()).containsExactly(setupValue);
-            var options = preview.installOptions(manifest, answers);
-            assertThat(options.access().mode()).as(app.id()).isEqualTo(expected);
-
-            var ports = mock(PortAllocator.class);
-            when(ports.resolveServicePorts(manifest, null)).thenReturn(Map.of(manifest.runtime().containerName(), manifest.runtime().ports()));
-            when(ports.resolveServicePorts(manifest, options.ports())).thenReturn(Map.of(manifest.runtime().containerName(), manifest.runtime().ports()));
-            when(ports.accessUrl(manifest, manifest.runtime().ports())).thenReturn(manifest.accessUrl());
-            var resolver = new InstallCustomizationResolver(ports, settings);
-            var direct = resolver.resolve(manifest, null);
-            var fromDiscover = resolver.resolve(manifest, options);
-            assertThat(direct.accessMode()).as(app.id()).isEqualTo(expected).isEqualTo(fromDiscover.accessMode());
-            assertThat(direct.tailscaleEnabled()).as(app.id()).isTrue();
-            String compose = Files.readString(renderer.render(manifest, root.resolve(app.id()), direct));
-            String dashboardPort = Integer.toString(java.net.URI.create(manifest.accessUrl()).getPort());
-            var dashboardPorts = ComposeRenderer.scopedPorts(manifest, direct.ports(), direct.accessMode()).stream()
-                    .filter(port -> {
-                        String[] parts = port.split(":");
-                        return parts.length >= 2 && parts[parts.length - 2].equals(dashboardPort);
-                    }).toList();
-            assertThat(dashboardPorts).as(app.id()).isNotEmpty();
-            assertThat(dashboardPorts).as(app.id()).allMatch(port -> port.startsWith("127.0.0.1:") == expected.equals("private"));
-            dashboardPorts.forEach(port -> assertThat(compose).as(app.id()).contains("\"" + port + "\""));
-        }
-    }
-
-    @Test
     void explicitChoicesAndRuntimeLimitsAreNotReplacedByCatalogDefaults() {
         var catalog = new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator());
         var memos = catalog.findById("memos").orElseThrow();
@@ -154,10 +94,6 @@ class SimpleCatalogContractTests {
         var adguard = catalog.findById("adguard-home").orElseThrow();
         assertThatThrownBy(() -> InstallCustomizationResolver.accessMode(adguard, new InstallOptionsRequest.AccessOptions(true, "private")))
                 .hasMessageContaining("host networking");
-        var setup = new DiscoverSetupService(null, com.autarkos.testsupport.JpaTestRepositories.defaultProjectSettings());
-        assertThat(setup.schema(adguard).inputs().stream().filter(input -> input.id().equals("accessMode"))
-                .findFirst().orElseThrow().options()).extracting(option -> option.value())
-                .containsExactly("private_lan", "lan_only");
     }
 
     @Test
@@ -199,16 +135,10 @@ class SimpleCatalogContractTests {
             }
             assertThat(Files.isRegularFile(Path.of("../frontend/public" + manifest.image()))).as(app.id()).isTrue();
 
-            var access = new DiscoverSetupService(null, com.autarkos.testsupport.JpaTestRepositories.defaultProjectSettings()).schema(manifest).inputs().stream()
-                    .filter(input -> input.id().equals("accessMode")).findFirst().orElseThrow();
             if (manifest.usage().privateHttpsRequired()) {
-                assertThat(access.options()).extracting(option -> option.value())
-                        .containsExactly("private_only");
                 assertThat(ComposeRenderer.scopedPorts(manifest, runtime.ports(), "private").getFirst())
                         .startsWith("127.0.0.1:");
             } else if (manifest.access().privateDashboard()) {
-                assertThat(access.options()).extracting(option -> option.value())
-                        .containsExactly("private_only", "local_only");
                 assertThat(ComposeRenderer.scopedPorts(manifest, runtime.ports(), "network").getFirst())
                         .startsWith("127.0.0.1:");
             }

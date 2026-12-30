@@ -1,0 +1,7 @@
+name: LightAlert
+category: Monitoring
+description: Track check-ins from scheduled jobs. Configure jobs in the managed folder and arrange access to the local endpoint.
+  Experimental upstream project. Avoid relying on it for critical alerts.
+guide: https://github.com/aceberg/LightAlert#readme
+source: Community
+web: app

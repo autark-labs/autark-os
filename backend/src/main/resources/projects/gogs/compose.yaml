@@ -1,8 +1,10 @@
 services:
   git:
-    image: gogs/gogs:0.14.4
-    ports: ["127.0.0.1:${HOST_PORT}:3000"]
-    volumes: ["repositories:/data"]
+    image: docker.io/gogs/gogs@sha256:ad893b78298754fe83010b3fa3cfe6b3f6cf42dfb8944fdb42c9a75e7420056b
+    ports:
+    - 127.0.0.1:${HOST_PORT}:3000
+    volumes:
+    - repositories:/data
     environment:
       TZ: ${ZONE}
       PUID: ${USER_ID}

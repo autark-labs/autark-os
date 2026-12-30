@@ -2,30 +2,28 @@ import { useState } from 'react';
 import { apiErrorMessage } from '@/api/httpClient';
 import { JobProgress } from '@/components/autark-os/JobProgress';
 import { ProjectDarkControlButton as Control, ProjectOpenButton, ProjectWarningButton } from '@/components/primitives/ProjectButtons';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '@/components/ui/dialog';
 import { showActionNotification } from '@/lib/actionNotifications';
-import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
 import { useProjectAction } from '@/repositories/discoverRepository';
 import { terminalJob, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
-import type { ProjectAction, ProjectView } from '@/types/compose';
+import { projectUrl, type ProjectAction, type ProjectView } from '@/types/compose';
 
 export function ProjectEndpoint({ project }: { project: Pick<ProjectView, 'address' | 'port'> }) {
   if (!project.port) return <p>No published port or browser link</p>;
-  if (project.address === '127.0.0.1') return <p>Server only · 127.0.0.1:{project.port}</p>;
-  const url = 'http://' + project.address + ':' + project.port;
+  const url = projectUrl(project);
+  if (!url) return <p>Server only · 127.0.0.1:{project.port}</p>;
   return <div className="flex flex-wrap items-center gap-2">
     <ProjectOpenButton asChild><a target="_blank" rel="noopener noreferrer" href={url}>Open app</a></ProjectOpenButton>
     <span className="break-all text-xs">{url}</span>
   </div>;
 }
 
-function ProjectControls({ project }: { project: ProjectView }) {
+export function ProjectControls({ project }: { project: ProjectView }) {
   const [confirm, setConfirm] = useState(false);
   const mutation = useProjectAction();
   const jobs = useAutarkOsJobsQuery();
   const active = jobs.data?.find(j => j.subjectId === project.id && !terminalJob(j));
-  const recent = jobs.data?.find(j => j.jobId === mutation.data?.jobId);
-  const job = active ?? recent ?? mutation.data;
+  const recent = jobs.data?.find(j => j.subjectId === project.id);
+  const job = active ?? (recent?.status === 'failed' || recent?.jobId === mutation.data?.jobId ? recent : undefined);
   function run(action: ProjectAction) {
     mutation.mutate(action, { onSuccess: () => {
       setConfirm(false);
@@ -34,11 +32,19 @@ function ProjectControls({ project }: { project: ProjectView }) {
   }
   const id = project.id;
   const stopped = project.status === 'Stopped' || project.status === 'Not started';
-  return <article className="grid min-w-0 gap-3 rounded-lg border border-border p-3">
-    <h3 className="break-words font-medium">{project.name} · {project.status}</h3>
+  return <div className="grid min-w-0 gap-3">
+    <h3 className="font-medium">{project.status}</h3>
     <p className="break-words text-xs text-muted-foreground">{project.services.join(' / ')}</p>
     {job && <JobProgress job={job} subjectLabel={project.name} compact />}
     {project.status === 'Running' && <ProjectEndpoint project={project} />}
+    <details>
+      <summary className="cursor-pointer font-medium">Images and storage</summary>
+      <div className="mt-2 grid gap-2 rounded-lg bg-muted p-3 text-xs">
+        {project.images.map((image, i) => <code key={i} className="break-all">{image}</code>)}
+        <p>{project.volumes.length ? 'Persistent volumes · ' + project.volumes.join(', ') : 'No persistent volumes'}</p>
+        <p>Keep independent backups of your data and secrets.</p>
+      </div>
+    </details>
     {mutation.error && <p role="alert">{apiErrorMessage(mutation.error)}</p>}
     <fieldset disabled={mutation.isPending || !!active} className="flex min-w-0 flex-wrap gap-2">
       {confirm ? <>
@@ -53,23 +59,5 @@ function ProjectControls({ project }: { project: ProjectView }) {
         {!!project.services.length && <Control onClick={() => setConfirm(true)}>Remove containers</Control>}
       </>}
     </fieldset>
-  </article>;
-}
-
-export function ComposeProjects() {
-  const state = useApplicationStateRepository();
-  const projects = state.applicationState?.projects ?? [];
-  if (!projects.length) return null;
-  return <Dialog>
-    <DialogTrigger asChild><Control>Projects ({projects.length})</Control></DialogTrigger>
-    <DialogContent className="max-h-[90dvh] min-w-0 grid-cols-1 overflow-y-auto sm:max-w-xl">
-      <DialogHeader>
-        <DialogTitle>Compose projects</DialogTitle>
-        <DialogDescription>Running describes the containers. Apps may still be starting or need initial setup. Keep your own backups.</DialogDescription>
-      </DialogHeader>
-      {state.applicationState?.stale && <p role="alert">Showing the last known service status.</p>}
-      <Control disabled={state.isFetching} onClick={() => void state.refresh().catch(() => undefined)}>Refresh status</Control>
-      {projects.map(project => <ProjectControls key={project.id} project={project} />)}
-    </DialogContent>
-  </Dialog>;
+  </div>;
 }

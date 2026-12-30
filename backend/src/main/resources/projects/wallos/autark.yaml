@@ -1,0 +1,13 @@
+name: Wallos
+category: Productivity
+description: Track recurring subscriptions and household expenses.
+guide: https://github.com/ellite/Wallos
+source: Bundled
+web: app
+icon: /app-images/wallos.svg
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: Etc/UTC

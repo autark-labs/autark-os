@@ -1,8 +1,5 @@
-import { StarterApps } from "@/components/autark-os/StarterApps";
 import { useOutletContext } from 'react-router-dom';
-import { isManagedApplication } from '@/repositories/applicationStateRepository.logic';
 import { usePreloadAppPages } from '@/routePreload';
-import { useMemo } from 'react';
 import { apiErrorMessage } from '@/api/httpClient';
 import { HomeHero } from './components/HomeHero';
 import { HomeActivity, SystemStatusSummary, InstalledAppsLauncher } from './components/HomeDashboardPanels';
@@ -21,7 +18,6 @@ function OverviewPage() {
   const summary = summaryQuery.data ?? null;
   const summaryError = summaryQuery.error ? apiErrorMessage(summaryQuery.error, 'Home status could not be loaded.') : null;
 
-  const apps = useMemo(() => appState.applications.filter(isManagedApplication), [appState.applications]);
   const deviceName = summary?.deviceName || 'Autark-OS';
   const summaryAvailability = homeSummaryAvailability(summary, summaryError);
   const systemMetrics = homeSystemMetrics(summary, summaryAvailability);
@@ -37,11 +33,10 @@ function OverviewPage() {
           summaryAvailability={summaryAvailability}
           summary={summary}
         >
-          <ApplicationStateContent><InstalledAppsLauncher apps={apps} stale={appState.freshness.phase === 'stale'} /></ApplicationStateContent>
+          <ApplicationStateContent><InstalledAppsLauncher apps={appState.applicationState?.projects ?? []} stale={appState.freshness.phase === 'stale'} /></ApplicationStateContent>
         </HomeHero>
       </ExtensionActionTarget>
 
-      <StarterApps />
       <HomeActivity />
       {advanced && <SystemStatusSummary metrics={systemMetrics} />}
 

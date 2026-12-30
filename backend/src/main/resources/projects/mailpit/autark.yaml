@@ -1,0 +1,7 @@
+name: Mailpit
+category: Development
+description: Preview test emails sent through the HTTP API at /api/v1/send. Only the web UI and API are exposed. SMTP is unavailable
+  and messages are temporary.
+guide: https://github.com/axllent/mailpit#readme
+source: Community
+web: app

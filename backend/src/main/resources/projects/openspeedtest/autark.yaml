@@ -1,0 +1,7 @@
+name: OpenSpeedTest
+category: Monitoring
+description: Measure the connection between your browser and this server. Tunnels and reverse proxies affect results. Tests
+  can saturate the connection.
+guide: https://github.com/openspeedtest/Speed-Test
+source: Community
+web: app

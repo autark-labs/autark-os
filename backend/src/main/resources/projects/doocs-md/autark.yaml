@@ -1,0 +1,7 @@
+name: Doocs MD
+category: Productivity
+description: Format Markdown for publishing using the Chinese-language editor. Save drafts locally and copy formatted content
+  into your publishing tool.
+guide: https://github.com/doocs/md#readme
+source: Community
+web: app

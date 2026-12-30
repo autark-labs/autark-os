@@ -1,0 +1,7 @@
+name: go-httpbin
+category: Utilities
+description: Test HTTP clients with local request inspection, redirects and selectable response codes. Use sample data and
+  omit credentials.
+guide: https://github.com/mccutchen/go-httpbin#readme
+source: Community
+web: app

@@ -2800,7 +2800,7 @@ DOCTOR_USAGE
     return 1
   fi
 
-  if api_get /api/discover/apps >/dev/null; then
+  if api_get /api/discover/projects >/dev/null; then
     log "Marketplace catalog: reachable"
   else
     log "Marketplace catalog: unavailable"

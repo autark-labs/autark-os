@@ -1,3 +1,6 @@
 name: IT-Tools
-description: Format text and work with dates in your browser.
+category: Utilities
+description: A browser toolbox for converting text, formatting data and working with dates.
+guide: https://github.com/CorentinTh/it-tools#self-host
+source: Community
 web: tools

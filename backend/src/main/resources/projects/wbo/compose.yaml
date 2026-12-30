@@ -1,0 +1,5 @@
+services:
+  app:
+    image: docker.io/lovasoa/wbo@sha256:636212f5ffa8adf188907daaf7e40d191fb01ab1163417343eaf59f5f6380aaa
+    ports:
+    - 127.0.0.1:${HOST_PORT}:80

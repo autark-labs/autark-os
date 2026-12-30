@@ -1,0 +1,13 @@
+name: Komga
+category: Media
+description: Read and organize your own comics and ebooks.
+guide: https://komga.org/docs/installation/docker/
+source: Bundled
+web: app
+icon: /app-images/komga.svg
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: Etc/UTC

@@ -1,0 +1,5 @@
+services:
+  app:
+    image: docker.io/bentopdfteam/bentopdf-simple@sha256:f96da8c4a347880b891d66aa2ebfa6b63f76277dafcfcdfa40c8e6b92c59ef44
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8080

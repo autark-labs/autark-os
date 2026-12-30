@@ -1,0 +1,23 @@
+name: Heimdall
+category: Utilities
+description: Organize links to your frequently used websites and services.
+guide: https://docs.linuxserver.io/images/docker-heimdall/
+source: Bundled
+web: app
+icon: /app-images/heimdall.svg
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: UTC
+- key: PUID
+  label: File owner ID
+  type: number
+  advanced: true
+  default: '1000'
+- key: PGID
+  label: File group ID
+  type: number
+  advanced: true
+  default: '1000'

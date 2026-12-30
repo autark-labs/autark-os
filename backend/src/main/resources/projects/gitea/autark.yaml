@@ -1,0 +1,7 @@
+name: Gitea
+category: Development
+description: A lightweight private GitHub-style home for your code. HTTP Git only. SSH is not published.
+guide: https://docs.gitea.com/
+source: Bundled
+web: app
+icon: /app-images/gitea.svg

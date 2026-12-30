@@ -1,0 +1,7 @@
+name: Exercise Diary
+category: Home
+description: Track daily exercise and review activity history. The journal uses managed storage. Keep the interface private
+  because authentication is off by default.
+guide: https://github.com/aceberg/ExerciseDiary#readme
+source: Community
+web: app

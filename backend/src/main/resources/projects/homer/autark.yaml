@@ -1,0 +1,7 @@
+name: Homer
+category: Monitoring
+description: Explore a static start page for homelab links. Starts with sample assets. This preview has no persistent custom
+  configuration. Keep a separate copy of your YAML.
+guide: https://github.com/bastienwirtz/homer#readme
+source: Community
+web: app

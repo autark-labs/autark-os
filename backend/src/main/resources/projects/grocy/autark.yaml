@@ -1,0 +1,23 @@
+name: Grocy
+category: Productivity
+description: Track household groceries, shopping lists, and chores.
+guide: https://docs.linuxserver.io/images/docker-grocy/
+source: Bundled
+web: app
+icon: /app-images/grocy.svg
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: UTC
+- key: PUID
+  label: File owner ID
+  type: number
+  advanced: true
+  default: '1000'
+- key: PGID
+  label: File group ID
+  type: number
+  advanced: true
+  default: '1000'

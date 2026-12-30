@@ -1,0 +1,13 @@
+services:
+  app:
+    image: deluan/navidrome@sha256:38dc2727bfcfd5ede290f8ada114fc90368146f265ae4701ddddbcbe2a44ee52
+    ports:
+    - 127.0.0.1:${HOST_PORT}:4533
+    volumes:
+    - data:/data
+    - music:/music
+    environment:
+      TZ: ${TZ}
+volumes:
+  data: {}
+  music: {}

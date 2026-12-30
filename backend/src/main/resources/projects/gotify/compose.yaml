@@ -1,0 +1,11 @@
+services:
+  app:
+    image: gotify/server@sha256:44fc5bbd1c0618878e33073d38c2c13126b48f245c3fe12236b1da48eb203b86
+    ports:
+    - 127.0.0.1:${HOST_PORT}:80
+    volumes:
+    - data:/app/data
+    environment:
+      TZ: ${TZ}
+volumes:
+  data: {}

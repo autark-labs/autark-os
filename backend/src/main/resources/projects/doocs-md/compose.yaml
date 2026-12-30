@@ -1,0 +1,5 @@
+services:
+  app:
+    image: docker.io/doocs/md@sha256:b63c1e83fa8eec776d6b90a8862bca135eeb5588579079c405deb7c97202bfdd
+    ports:
+    - 127.0.0.1:${HOST_PORT}:80

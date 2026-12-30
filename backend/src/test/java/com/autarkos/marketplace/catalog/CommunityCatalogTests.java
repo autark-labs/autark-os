@@ -26,13 +26,11 @@ import com.autarkos.activity.ActivityLogService;
 import com.autarkos.apps.*;
 import com.autarkos.apps.recovery.AppRecoveryService;
 import com.autarkos.backups.BackupService;
-import com.autarkos.discover.*;
 import com.autarkos.jobs.AutarkOsJobService;
 import com.autarkos.marketplace.api.MarketplaceExceptionHandler;
 import com.autarkos.marketplace.install.*;
 import com.autarkos.marketplace.install.models.InstallModels;
 import com.autarkos.marketplace.install.models.RuntimeModels;
-import com.autarkos.marketplace.plan.InstallPlanService;
 import com.autarkos.marketplace.runtime.AutarkOsRuntimeProperties;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
 import com.autarkos.system.ProjectSettingsRepository;
@@ -42,11 +40,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 class CommunityCatalogTests {
     private static final String ID = "it-tools";
-    private static final String URL = "/api/discover/apps/" + ID;
     @TempDir Path root;
     private RuntimeLayout layout;
     private byte[] bytes;
-    private final MarketplaceInstallService installer = mock(MarketplaceInstallService.class);
 
     @BeforeEach
     void load() throws Exception {
@@ -87,19 +83,6 @@ class CommunityCatalogTests {
         assertThat(runtime.environment()).containsExactly("PUID=1000", "PGID=1000", "TZ=Etc/UTC");
         assertThat(recipe.changesFrom(bytes)).anyMatch(s -> s.contains("ghcr.io/"))
                 .anyMatch(s -> s.contains("TZ=Etc/UTC")).anyMatch(s -> s.contains("/music"));
-        var api = api(approved(managed()));
-        var response = api.perform(post(URL + "/install-preview")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.valid").value(true))
-                .andExpect(jsonPath("$.warnings[1].message").value(org.hamcrest.Matchers.containsString("user ID 1000")))
-                .andReturn().getResponse();
-        api.perform(post(URL + "/install-preview").contentType("application/json")
-                .content("{\"answers\":{\"PUID\":\"0\"}}")).andExpect(status().isBadRequest());
-        String planId = new ObjectMapper().readTree(response.getContentAsByteArray()).get("planId").asText();
-        var changed = new String(managed(), StandardCharsets.UTF_8).replace(",\"TZ\"", "").getBytes(StandardCharsets.UTF_8);
-        api(approved(changed)).perform(post(URL + "/install").contentType("application/json")
-                .content("{\"planId\":\"" + planId + "\",\"communityAcknowledged\":true}"))
-                .andExpect(status().isConflict());
-        verifyNoInteractions(installer);
     }
 
     @Test
@@ -136,9 +119,6 @@ class CommunityCatalogTests {
             assertThatThrownBy(() -> CommunityDefinition.parse(rejected)).isInstanceOf(IllegalArgumentException.class);
         }
         var definition = replace("\"secrets\": []", "\"secrets\": [], \"generatedSecrets\": [\"APP_KEY\"]");
-        var api = api(approved(definition));
-        api.perform(post(URL + "/install-preview")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.warnings[1].message").value(org.hamcrest.Matchers.containsString("APP_KEY")));
         assertThat(CommunityDefinition.parse(definition).changesFrom(bytes)).hasSize(1);
         assertThat(layout.appRoot(ID).resolve(".autark-secrets.env")).doesNotExist();
     }
@@ -156,14 +136,7 @@ class CommunityCatalogTests {
                 Map.of(ID, "stale"), List.of(bytes));
         for (var catalog : List.of(beta, untrusted)) {
             assertThat(catalog.findAll().stream().filter(app -> catalog.allowsInstall(app.id()))).hasSize(35);
-            var api = api(catalog);
-            api.perform(get(URL)).andExpect(status().isNotFound());
-            api.perform(get(URL + "/setup-schema")).andExpect(status().isConflict());
-            for (String path : List.of("/install-preview", "/install")) {
-                api.perform(post(URL + path).contentType("application/json").content(bytes)).andExpect(status().isConflict());
-            }
         }
-        verifyNoInteractions(installer);
     }
 
     @Test
@@ -190,47 +163,6 @@ class CommunityCatalogTests {
     }
 
     @Test
-    void discoverAndPreviewAgreeAndChangedPermissionsRequireANewReview() throws Exception {
-        var api = api(approved(bytes));
-        api.perform(get(URL)).andExpect(status().isOk()).andExpect(jsonPath("$.policy.source").value("community"))
-                .andExpect(jsonPath("$.policy.eligible").value(true)).andExpect(jsonPath("$.policy.verified").value(false))
-                .andExpect(jsonPath("$.policy.capabilities.access").value("unknown"))
-                .andExpect(jsonPath("$.policy.capabilities.restore").value("unknown"))
-                .andExpect(jsonPath("$.policy.homeIntegration").value("unknown"))
-                .andExpect(jsonPath("$.app.documentationUrl").value("https://github.com/CorentinTh/it-tools#self-host"));
-        var result = api.perform(post(URL + "/install-preview")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.valid").value(true)).andExpect(jsonPath("$.policy.hostArchitecture").value("amd64"))
-                .andExpect(jsonPath("$.policy.version").value("2024.10.22-7ca5933"))
-                .andExpect(jsonPath("$.warnings[0].message").value(org.hamcrest.Matchers.containsString("own risk")))
-                .andExpect(jsonPath("$.installOptions.backup.enabled").value(false))
-                .andExpect(jsonPath("$.technicalDetails.technical.ports[0]").value(org.hamcrest.Matchers.startsWith("127.0.0.1:")))
-                .andReturn();
-        for (var answers : List.of(Map.of("accessMode", "lan_only"), Map.of("backupPolicy", "enabled_first_checkpoint"),
-                Map.of("hostPath", "/etc"))) {
-            api.perform(post(URL + "/install-preview").contentType("application/json")
-                    .content(new ObjectMapper().writeValueAsBytes(Map.of("answers", answers)))).andExpect(status().isBadRequest());
-        }
-        String planId = new ObjectMapper().readTree(result.getResponse().getContentAsByteArray()).get("planId").asText();
-        api.perform(post(URL + "/install").contentType("application/json").content("{\"planId\":\"" + planId + "\"}"))
-                .andExpect(status().isBadRequest());
-        String body = "{\"planId\":\"" + planId + "\",\"communityAcknowledged\":true}";
-        api(approved(withFolder())).perform(post(URL + "/install").contentType("application/json").content(body))
-                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("install_plan_changed"));
-        verifyNoInteractions(installer);
-        when(installer.installReviewed(any(), any(), any(), any())).thenAnswer(invocation -> {
-            MarketplaceInstallService.Review review = invocation.getArgument(3);
-            var plan = review.recheck().get();
-            review.saveSetup().run();
-            return new InstallModels.InstallResult(ID, "IT-Tools", "installed", "Installed.", plan.customization().accessUrl(),
-                    plan, List.of(), List.of(), null, null);
-        });
-        api.perform(post(URL + "/install").contentType("application/json").content(body)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.subjectId").value(ID));
-        verify(installer).installReviewed(any(), any(), any(), any());
-        assertThat(JpaTestRepositories.discoverSetupRepository(layout).recordByAppId(ID)).isPresent();
-    }
-
-    @Test
     void savedReleaseCanProveStorageAfterCatalogWithdrawal() throws Exception {
         for (var definition : List.of(bytes, withFolder(), managed())) {
             var catalog = approved(definition);
@@ -240,10 +172,7 @@ class CommunityCatalogTests {
             var storage = new ManagedStorageContractService(new ManifestYamlReader(), new ManifestValidator(), null, null);
             assertThat(storage.findManifest(folder)).contains(app);
             var resolver = new InstallCustomizationResolver(new PortAllocator(), JpaTestRepositories.defaultProjectSettings());
-            var setup = new DiscoverSetupService(null, JpaTestRepositories.defaultProjectSettings());
-            var plan = new DiscoverInstallPreviewService(new InstallPlanService(layout, resolver), setup)
-                    .preview(app, null, catalog.requireInstall(ID));
-            var compose = new ComposeRenderer(layout).render(app, folder, resolver.resolve(app, plan.installOptions()));
+            var compose = new ComposeRenderer(layout).render(app, folder, resolver.resolve(app, null));
             assertThat(Files.readString(compose)).contains(app.runtime().image(), "127.0.0.1:");
             var installed = new InstalledApp(ID, app.name(), "running", folder.toString(), app.runtime().composeProject(), "", Instant.now());
             var metadata = new RuntimeModels.AppRuntimeMetadata("app", ID, "host", installed.composeProject(), app.version(),
@@ -260,19 +189,6 @@ class CommunityCatalogTests {
             Files.writeString(compose, "services: {}");
             assertThatThrownBy(() -> storage.require(installed, metadata, false)).isInstanceOf(InstallationException.class);
         }
-    }
-
-    @Test
-    void managedFoldersCannotResolveToHostLinks() throws Exception {
-        var catalog = approved(withFolder());
-        var app = catalog.findById(ID).orElseThrow();
-        var appRoot = Files.createDirectories(layout.appRoot(ID));
-        Files.createSymbolicLink(appRoot.resolve("data"), root);
-        var resolver = new InstallCustomizationResolver(new PortAllocator(), JpaTestRepositories.defaultProjectSettings());
-        var setup = new DiscoverSetupService(null, JpaTestRepositories.defaultProjectSettings());
-        var previews = new DiscoverInstallPreviewService(new InstallPlanService(layout, resolver), setup);
-        assertThatThrownBy(() -> previews.preview(app, null, catalog.requireInstall(ID)))
-                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -299,25 +215,6 @@ class CommunityCatalogTests {
             assertThat(ports.add(port)).isTrue();
             assertThat(app.accessUrl()).isEqualTo("http://localhost:" + port);
             assertThat(CommunityDefinition.parse(raw).manifest().runtime().ports()).isEqualTo(app.runtime().ports());
-        }
-    }
-
-    @Test
-    void hostMountsFailForBothSources() {
-        var catalog = approved(bytes);
-        var resolver = new InstallCustomizationResolver(new PortAllocator(), JpaTestRepositories.defaultProjectSettings());
-        var setup = new DiscoverSetupService(null, JpaTestRepositories.defaultProjectSettings());
-        var previews = new DiscoverInstallPreviewService(new InstallPlanService(layout, resolver), setup);
-        for (String id : List.of(ID, "homepage")) {
-            var app = catalog.findById(id).orElseThrow();
-            var policy = catalog.requireInstall(id);
-            var plan = previews.preview(app, null, policy).technicalDetails();
-            var t = plan.technical();
-            var unsafe = new com.autarkos.marketplace.plan.TechnicalInstallPlan(t.runtimeRoot(), t.composeProject(),
-                    t.containers(), t.network(), t.ports(), List.of("/var/run/docker.sock:/var/run/docker.sock"), t.labels(), t.backupPaths());
-            var changed = new com.autarkos.marketplace.plan.InstallPlan(id, app.name(), plan.friendly(), unsafe,
-                    plan.customization(), plan.warnings());
-            assertThatThrownBy(() -> policy.requirePlan(app, changed)).isInstanceOf(IllegalArgumentException.class);
         }
     }
 
@@ -407,40 +304,7 @@ class CommunityCatalogTests {
         var catalog = new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator(), env);
         assertThat(catalog.allowsInstall(ID)).isFalse();
         assertThat(catalog.requireInstall(id).source()).isEqualTo("custom");
-        var api = api(catalog);
-        var url = "/api/discover/apps/" + id;
-        api.perform(get(url)).andExpect(status().isOk()).andExpect(jsonPath("$.app.source").value("Custom"));
-        var result = api.perform(post(url + "/install-preview")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.installOptions.backup.enabled").value(false))
-                .andExpect(jsonPath("$.technicalDetails.technical.ports[0]").value(org.hamcrest.Matchers.startsWith("127.0.0.1:")))
-                .andReturn();
-        var planId = mapper.readTree(result.getResponse().getContentAsByteArray()).get("planId").asText();
-        api.perform(post(url + "/install").contentType("application/json")
-                .content(mapper.writeValueAsBytes(Map.of("planId", planId)))).andExpect(status().isBadRequest());
         Files.writeString(file, "{}");
-        api.perform(post(url + "/install").contentType("application/json")
-                .content(mapper.writeValueAsBytes(Map.of("planId", planId, "communityAcknowledged", true))))
-                .andExpect(status().isBadRequest());
-        verifyNoInteractions(installer);
         assertThat(RecipeCatalog.load(env).definitions()).isEmpty();
-    }
-
-    private MockMvc api(MarketplaceCatalogService catalog) {
-        var state = mock(ApplicationStateService.class);
-        var managed = mock(ManagedAppAttestationService.class);
-        when(managed.attest((InstalledApp) null)).thenReturn(new ManagedAppAttestationService.Result(false, "missing", "", null, null, null));
-        var inventory = new ApplicationInventoryService(catalog, mock(InstalledAppRepository.class),
-                managed, mock(AppRecoveryService.class), mock(BackupService.class),
-                mock(ProjectSettingsRepository.class));
-        when(state.snapshot()).thenAnswer(invocation -> new ApplicationState(
-                inventory.apps(DockerInventoryTestData.empty(), List.of(), List.of(), Map.of()), Instant.now()));
-        var settings = JpaTestRepositories.defaultProjectSettings();
-        var setup = new DiscoverSetupService(JpaTestRepositories.discoverSetupRepository(layout), settings);
-        var preview = new DiscoverInstallPreviewService(
-                new InstallPlanService(layout, new InstallCustomizationResolver(new PortAllocator(), settings)), setup);
-        var jobs = new AutarkOsJobService(JpaTestRepositories.jobRepository(layout), Runnable::run, true);
-        var service = new DiscoverService(catalog, state, setup, preview, installer, jobs);
-        return MockMvcBuilders.standaloneSetup(new DiscoverController(service, catalog))
-                .setControllerAdvice(new MarketplaceExceptionHandler(mock(ActivityLogService.class))).build();
     }
 }

@@ -1,0 +1,9 @@
+services:
+  app:
+    image: docker.io/aceberg/lightalert@sha256:d62b6c526788663404da9fcde657ed2f5d33b2a3cc07f67b426b9b692cb01cd2
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8846
+    volumes:
+    - checks:/data/LightAlert
+volumes:
+  checks: {}

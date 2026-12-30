@@ -1,0 +1,9 @@
+services:
+  app:
+    image: docker.io/jlesage/thunderbird@sha256:444604986b057cef299d84fc0bbc1376794b948be27fcacd1701459ac4c6095a
+    ports:
+    - 127.0.0.1:${HOST_PORT}:5800
+    volumes:
+    - profile:/config
+volumes:
+  profile: {}

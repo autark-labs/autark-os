@@ -1,19 +1,27 @@
 name: Gogs
-description: Host Git repositories. Finish account and database setup inside Gogs.
+category: Development
+description: Host Git repositories over HTTP. Choose SQLite in the setup wizard and set the public URL to your access address.
+  Create the admin account immediately. Git over SSH is unavailable.
+guide: https://github.com/gogs/gogs#readme
+source: Community
 web: git
 configuration:
-  - key: ZONE
-    label: Time zone
-    type: select
-    options: [Etc/UTC, America/Toronto, Europe/London, Asia/Tokyo]
-    required: true
-  - key: USER_ID
-    label: File owner ID
-    type: number
-    advanced: true
-    default: 1000
-  - key: GROUP_ID
-    label: File group ID
-    type: number
-    advanced: true
-    default: 1000
+- key: ZONE
+  label: Time zone
+  type: select
+  options:
+  - Etc/UTC
+  - America/Toronto
+  - Europe/London
+  - Asia/Tokyo
+  required: true
+- key: USER_ID
+  label: File owner ID
+  type: number
+  advanced: true
+  default: 1000
+- key: GROUP_ID
+  label: File group ID
+  type: number
+  advanced: true
+  default: 1000

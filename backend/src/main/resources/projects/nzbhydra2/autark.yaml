@@ -1,0 +1,23 @@
+name: NZBHydra 2
+category: Media
+description: Search multiple Usenet indexers. Add your own indexer accounts. Protect the configuration and use the dedicated
+  downloads folder for exports.
+guide: https://github.com/linuxserver/docker-nzbhydra2#application-setup
+source: Community
+web: app
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: Etc/UTC
+- key: PUID
+  label: File owner ID
+  type: number
+  advanced: true
+  default: '1000'
+- key: PGID
+  label: File group ID
+  type: number
+  advanced: true
+  default: '1000'

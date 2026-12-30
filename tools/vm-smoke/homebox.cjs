@@ -7,7 +7,7 @@ const { setTimeout: wait } = require('node:timers/promises');
 
 const [, , phase, dashboardPort, appPort, version, buildSha, source] = process.argv;
 const custom = source === 'custom';
-let appId = 'homebox';
+let appId;
 const dashboard = 'http://127.0.0.1:' + dashboardPort;
 const home = 'http://127.0.0.1:' + appPort;
 const button = (page, name) => page.getByRole('button', { name, exact: true });
@@ -19,7 +19,7 @@ const state = phase === 'cold-boot' ? read('private.json') : {
   admin: random() + 'Ab1!', password: random() + 'Ab1!', email: random() + '@example.invalid',
   title: 'Cordless drill ' + random().slice(0, 8),
 };
-const pepper = 'HBOX_AUTH_API_KEY_PEPPER';
+const pepper = 'API_KEY_PEPPER';
 let browser, page;
 
 function progress(message) {
@@ -78,100 +78,13 @@ async function connect() {
     await button(page, 'Review setup').click();
     await button(page, 'Finish setup').click();
     await button(page, 'Finish setup').waitFor({ state: 'hidden' });
-    check((await api('apps')).length === 0, 'Found existing apps');
-    const initial = await api('discover/apps/catalog/status');
-    check(initial.configurable && initial.state === 'disabled', 'Expected owner opt-in');
-    if (custom) await createCustom();
-    else await enableCommunity();
-    check((await api('apps')).length === 0, 'Opt-in installed an app');
-  }
-  if (custom) {
-    const entries = (await api('discover/apps/catalog/custom')).entries;
-    check(entries.length === 1 && entries[0].approved, 'Private approval missing');
-    appId = entries[0].definition.id;
-    check(/^custom-app-[a-f0-9]{32}$/.test(appId), 'Unexpected private ID');
-    check((await api('discover/apps/catalog/status')).state === 'disabled', 'Community unexpectedly enabled');
+    check(!(await api('application-state/refresh', {})).projects.length, 'Expected an empty library');
   } else {
-    await until('signed Community catalog', async () => {
-      const catalog = await api('discover/apps/catalog/status');
-      if (catalog.state !== 'current') return false;
-      result.catalogRevision = catalog.revision;
-      return true;
-    });
+    appId = state.appId;
+    check(/^project-[a-f0-9]{32}$/.test(appId), 'Missing project ID');
   }
-  const apps = await api('discover/apps');
-  const hb = apps.find(item => item.app.id === appId);
-  check(hb?.policy.source === (custom ? 'custom' : 'community') && hb.app.runtime.generatedSecrets.includes(pepper),
-    'Homebox recipe missing or incompatible');
-  result.homebox = hb.app.version;
-  result.communityCount = apps.filter(item => item.policy.source === 'community').length;
-  result.total = apps.length;
-  result.source = hb.policy.source;
-  if (!custom) check(hb.app.category === 'Home & health', 'Unexpected Homebox category');
-}
-
-async function enableCommunity() {
-  progress('Enabling Community through Discover');
-  await page.goto(dashboard + '/discover');
-  await button(page, 'Community apps').click();
-  await button(page, 'Enable Community').click();
-  await button(page, 'Select Homebox').waitFor({ timeout: 60000 });
-  const choose = async (name, option) => {
-    await page.getByRole('combobox', { name, exact: true }).click();
-    await page.getByRole('option', { name: option, exact: true }).click();
-  };
-  await choose('Category', 'Home & health');
-  await choose('Publisher', 'sysadminsmedia');
-  await choose('Source', 'Community');
-  await button(page, 'Select Homebox').waitFor();
-}
-
-async function createCustom() {
-  progress('Creating a private Homebox recipe through Discover');
-  await page.goto(dashboard + '/discover');
-  await button(page, 'Custom apps').click();
-  const dialog = page.getByRole('dialog');
-  const fill = (label, text) => dialog.getByLabel(label).fill(text);
-  await fill('App name', 'Private inventory');
-  await fill('Public image', 'sysadminsmedia/homebox');
-  await fill('Version tag', '0.27.1');
-  await fill('HTTP port', '7745');
-  await dialog.locator('summary').click();
-  await button(dialog, 'Add folder').click();
-  await fill('Folder name', 'inventory');
-  await fill('Container path', '/data');
-  await fill('Generated secret names', pepper);
-  await fill('Health check path', '/api/v1/status');
-  await button(dialog, 'Review recipe').click();
-  const save = button(dialog, 'Approve and save');
-  await save.waitFor();
-  check(await save.isDisabled() && (await dialog.innerText()).includes('sha256:'), 'Missing digest or consent');
-  await dialog.getByRole('checkbox').press('Space');
-  await save.click();
-  await button(page, 'Select Private inventory').waitFor();
-}
-
-async function revokeAndRestore() {
-  progress('Exporting, revoking and re-approving the exact private recipe');
-  await page.goto(dashboard + '/discover');
-  const dialog = page.getByRole('dialog');
-  await button(page, 'Custom apps').click();
-  await dialog.getByRole('button', { name: /Private inventory.*Approved/ }).click();
-  const [file] = await Promise.all([page.waitForEvent('download'), button(dialog, 'Export recipe').click()]);
-  const exported = read(await file.path());
-  check(exported.id === 'homebox' && exported.generatedSecrets.includes(pepper) && !exported.secrets.length
-    && !JSON.stringify(exported).includes(appId), 'Unexpected contribution export');
-  await button(dialog, 'Revoke approval').click();
-  await button(dialog, 'Confirm revocation').click();
-  await dialog.waitFor({ state: 'hidden' });
-  check(!(await api('discover/apps')).some(a => a.app.id === appId), 'Revoked listing remained visible');
-  check((await api('apps/' + appId)).state === 'ready', 'Revocation changed the running app');
-  await button(page, 'Custom apps').click();
-  await dialog.getByRole('button', { name: /Private inventory.*Revoked/ }).click();
-  await dialog.getByRole('checkbox').click();
-  await button(dialog, 'Restore approval').click();
-  await button(page, 'Select Private inventory').waitFor();
-  result.revocation = true;
+  const catalog = await api('discover/projects');
+  check(catalog.some(entry => entry.id === 'homebox'), 'Homebox template missing');
 }
 
 async function job(current) {
@@ -188,24 +101,38 @@ async function job(current) {
 
 async function install() {
   progress('Approving Homebox in Discover');
-  await page.goto(dashboard + '/discover?detail=' + appId);
-  const settings = page.getByRole('region', { name: 'Installation settings', exact: true });
-  const accept = settings.getByRole('checkbox', { name: /accept the risks and permissions/ });
+  await page.goto(dashboard + '/discover');
+  const settings = page.getByRole('dialog');
+  if (custom) {
+    await button(page, 'Use an image').click();
+    await settings.getByLabel('Project name').fill('Homebox');
+    await settings.getByLabel('Image reference').fill('sysadminsmedia/homebox:0.27.1');
+    await settings.getByLabel('Container HTTP port').fill('7745');
+    await settings.getByLabel('Persistent folder').fill('/data');
+    await settings.getByLabel('Environment settings').fill('HBOX_AUTH_API_KEY_PEPPER=${API_KEY_PEPPER}');
+    await button(settings, 'Review').click();
+  } else {
+    await button(page, 'Set up Homebox').click();
+  }
+  const accept = settings.getByRole('checkbox', { name: /trust these images/ });
   await accept.waitFor();
   const submit = button(settings, 'Install');
   check(await submit.isDisabled() && (await settings.innerText()).includes(pepper),
     'Missing risk acknowledgement or secret disclosure');
   await accept.click();
   const [response] = await Promise.all([
-    page.waitForResponse(r => r.url().endsWith('/' + appId + '/install')), submit.click(),
+    page.waitForResponse(r => r.url().endsWith('/projects/install')), submit.click(),
   ]);
   check(response.ok(), 'Install request rejected');
-  await job(await response.json());
+  const queued = await response.json();
+  check(/^project-[a-f0-9]{32}$/.test(queued.subjectId), 'Unexpected project ID');
+  appId = state.appId = queued.subjectId;
+  await job(queued);
 }
 
 // Follow the actual loopback mapping. A reinstall may choose another free port.
 async function withHomebox(action) {
-  const container = ssh('guest', 'sudo -n docker ps -q --filter name=_' + appId);
+  const container = ssh('guest', 'sudo -n docker ps -q --filter label=autark-os.app-id=' + appId);
   check(/^[a-f0-9]{12}$/.test(container), 'Expected one Homebox container');
   const binding = ssh('guest', 'sudo -n docker port ' + container + ' 7745/tcp');
   check(/^127\.0\.0\.1:\d+$/.test(binding), 'Homebox must be loopback-only');
@@ -289,10 +216,10 @@ async function verify(container, revoke = false) {
 }
 
 function checkStorage() {
-  const evidence = ssh('guest', 'sudo -n sh -ec \'cd /var/lib/autark-os/apps/' + appId + '; ' +
-    'test "$(stat -c %u:%a .autark-secrets.env)" = 0:600; test -s inventory/homebox.db; ' +
-    'stat -c %i inventory/homebox.db; sha256sum .autark-secrets.env\'');
-  if (state.storage) check(evidence === state.storage, 'Secret or database replaced');
+  const evidence = ssh('guest', 'sudo -n stat -c %a /var/lib/autark-os/projects/' + appId + '/.env && ' +
+    'sudo -n sha256sum /var/lib/autark-os/projects/' + appId + '/.env');
+  check(evidence.startsWith('600'), 'Secret file permissions changed');
+  if (state.storage) check(evidence === state.storage, 'Secret replaced');
   state.storage = evidence;
 }
 
@@ -304,25 +231,22 @@ async function run() {
     await install();
     checkStorage();
     await withHomebox(async container => { await populate(container); await verify(container); });
-    if (custom) await revokeAndRestore();
-    await job(await api('apps/' + appId + '/restart', {}));
+    const project = 'discover/projects/' + appId;
+    await job(await api(project + '/restart', {}));
     checkStorage();
     await withHomebox(verify);
-    const plan = await api('apps/' + appId + '/uninstall-plan');
-    check(plan.safetyCheckpointPlanned === false, 'Expected data retention without a checkpoint');
-    await job(await api('apps/' + appId + '/stop', {}));
-    await job(await api('apps/' + appId + '/uninstall', {}));
-    check((await api('apps')).length === 0 && !ssh('guest', 'sudo -n docker ps -aq --filter name=_' + appId),
-      'Homebox still present');
+    await job(await api(project + '/stop', {}));
+    await job(await api(project + '/remove', {}));
+    check(!ssh('guest', 'sudo -n docker ps -aq --filter label=autark-os.app-id=' + appId), 'Homebox still present');
     state.removed = true;
     checkStorage();
-    await install();
-    checkStorage();
+    await job(await api(project + '/start', {}));
     await withHomebox(verify);
+    checkStorage();
     save('private.json', state);
   } else {
     checkStorage();
-    await until('ready after cold boot', async () => (await api('apps/' + appId)).state === 'ready');
+    await until('ready after cold boot', async () => (await api('application-state/refresh', {})).projects.some(app => app.id === appId && app.status === 'Running'));
     await withHomebox(container => verify(container, true));
   }
   await api('admin/security/logout', {});

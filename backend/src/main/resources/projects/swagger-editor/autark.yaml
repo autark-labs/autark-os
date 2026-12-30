@@ -1,0 +1,7 @@
+name: Swagger Editor
+category: Development
+description: Write and validate OpenAPI definitions in the browser. Import a file or paste a specification and export your
+  edits.
+guide: https://github.com/swagger-api/swagger-editor#readme
+source: Community
+web: app

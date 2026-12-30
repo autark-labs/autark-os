@@ -1,0 +1,7 @@
+name: Vaultwarden
+category: Security
+description: Use a private HTTPS endpoint before entering sensitive information. This template only publishes HTTP. Store family or team passwords safely without relying on a cloud account.
+guide: https://github.com/dani-garcia/vaultwarden/wiki
+source: Bundled
+web: app
+icon: /app-images/vaultwarden.svg

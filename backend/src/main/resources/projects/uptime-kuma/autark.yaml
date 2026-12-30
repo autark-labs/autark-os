@@ -1,0 +1,7 @@
+name: Uptime Kuma
+category: Monitoring
+description: Know when a service is down before someone else notices.
+guide: https://github.com/louislam/uptime-kuma/wiki
+source: Bundled
+web: app
+icon: /app-images/uptime-kuma.svg

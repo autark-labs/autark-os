@@ -1,0 +1,9 @@
+services:
+  app:
+    image: docker.io/aceberg/clickahabit@sha256:eefdd77c3a2da006e32651929dfba8e6e8fafcc4a535a1383d247a1d1c41c34a
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8852
+    volumes:
+    - habits:/data/ClickAHabit
+volumes:
+  habits: {}

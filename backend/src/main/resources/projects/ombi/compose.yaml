@@ -1,0 +1,13 @@
+services:
+  app:
+    image: docker.io/linuxserver/ombi@sha256:d493ea6aeeb50f92e22c6c0c9ef70b630b0b2cc7446aa999b056631bb3c115cc
+    ports:
+    - 127.0.0.1:${HOST_PORT}:3579
+    volumes:
+    - state:/config
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+volumes:
+  state: {}

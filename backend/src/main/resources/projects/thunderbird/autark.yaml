@@ -1,0 +1,7 @@
+name: Thunderbird
+category: Communication
+description: Connect a mailbox to a server-hosted mail client. The profile persists. Anyone who can reach the desktop can
+  access your session. Use only on a private single-user server.
+guide: https://github.com/jlesage/docker-thunderbird#readme
+source: Community
+web: app

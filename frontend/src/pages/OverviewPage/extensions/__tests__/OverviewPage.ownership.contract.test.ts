@@ -9,7 +9,7 @@ function source(relativePath: string) {
   return readFileSync(resolve(root, relativePath), 'utf8');
 }
 
-test('Home is managed-only while My Apps prompts only for executable recovery', () => {
+test('Home and My Apps show the same owned projects, with older resources kept separate', () => {
   const home = source('pages/OverviewPage/OverviewPage.tsx');
   const applications = source('pages/ApplicationsPage/ApplicationsPage.tsx');
   const repository = source('repositories/applicationStateRepository.ts');
@@ -17,5 +17,7 @@ test('Home is managed-only while My Apps prompts only for executable recovery', 
   assert.match(repository, /applications: applications\(state\)/);
   assert.doesNotMatch(repository, /pinnedExternalServices/);
   assert.doesNotMatch(home, /foundServices|observedServices|pinnedExternalServices|Pinned services/);
-  assert.match(applications, /reviewApplications = useMemo\([\s\S]*application\.relationship === 'recovery_required'/);
+  assert.match(home, /appState\.applicationState\?\.projects/);
+  assert.match(applications, /state\.applicationState\?\.projects/);
+  assert.match(applications, /Found on this server/);
 });

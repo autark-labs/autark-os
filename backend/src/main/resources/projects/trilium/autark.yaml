@@ -1,0 +1,13 @@
+name: Trilium Notes
+category: Productivity
+description: Keep a personal knowledge base with linked notes and attachments.
+guide: https://docs.triliumnotes.org/user-guide/setup/server/installation/docker
+source: Bundled
+web: app
+icon: /app-images/trilium.svg
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: UTC

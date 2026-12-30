@@ -1,0 +1,9 @@
+services:
+  app:
+    image: actualbudget/actual-server:26.6.0
+    ports:
+    - 127.0.0.1:${HOST_PORT}:5006
+    volumes:
+    - data:/data
+volumes:
+  data: {}

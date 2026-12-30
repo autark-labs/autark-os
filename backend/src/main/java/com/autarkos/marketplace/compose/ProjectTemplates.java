@@ -5,8 +5,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.IntUnaryOperator;
 
-import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
-import com.autarkos.marketplace.model.ApplicationManifest;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.stereotype.Component;
@@ -17,50 +15,31 @@ import static com.autarkos.marketplace.compose.ComposePlan.require;
 class ProjectTemplates {
     record Field(String key, String label, String type, List<String> options, boolean required, boolean advanced,
                  @com.fasterxml.jackson.annotation.JsonProperty("default") String initial) {}
-    record Metadata(String name, String description, String web, List<Field> configuration) {}
-    record Template(String id, String name, String description, String web, List<Field> fields, String yaml) {}
+    record Metadata(String name, String description, String web, String category, String icon, String guide, String source, List<Field> configuration) {}
+    record Template(String id, String name, String description, String web, String category, String icon, String guide, String source,
+                    List<Field> fields, @com.fasterxml.jackson.annotation.JsonIgnore String yaml) {}
     record Draft(String template, Map<String, String> values, String name, String image, Integer webPort,
                  String folder, String environment, String yaml, boolean lan) {}
 
-    private final MarketplaceCatalogService catalog;
     private final List<Template> packaged = new ArrayList<>();
 
-    ProjectTemplates(MarketplaceCatalogService catalog) throws IOException {
-        this.catalog = catalog;
+    ProjectTemplates() throws IOException {
         var json = new ObjectMapper();
         for (var resource : new PathMatchingResourcePatternResolver().getResources("classpath:/projects/*/compose.yaml")) {
             String[] parts = resource.getURL().getPath().split("/");
             String id = parts[parts.length - 2];
             var file = resource.createRelative("autark.yaml");
             var info = file.exists() ? json.convertValue(ComposePlan.parse(file.getContentAsString(StandardCharsets.UTF_8)), Metadata.class)
-                    : new Metadata(id.substring(0, 1).toUpperCase(Locale.ROOT) + id.substring(1), "No published port.", "", null);
-            packaged.add(new Template(id, info.name(), info.description(), info.web(),
+                    : new Metadata(id.substring(0, 1).toUpperCase(Locale.ROOT) + id.substring(1), "", "", null, null, null, null, null);
+            packaged.add(new Template(id, info.name(), info.description(), Objects.toString(info.web(), ""),
+                    Objects.toString(info.category(), "Other"), info.icon(), info.guide(), info.source(),
                     info.configuration() == null ? List.of() : info.configuration(), resource.getContentAsString(StandardCharsets.UTF_8)));
         }
         packaged.sort(Comparator.comparing(Template::name));
     }
 
     List<Template> list() {
-        var templates = new ArrayList<>(packaged);
-        catalog.findAll().stream().filter(ApplicationManifest::externalRecipe)
-                .filter(app -> catalog.allowsInstall(app.id()))
-                .filter(app -> packaged.stream().noneMatch(t -> t.id().equals(app.id())))
-                .map(this::fromRecipe).forEach(templates::add);
-        return templates;
-    }
-
-    // Import only image, environment, named folders and HTTP target. No host paths or installer hooks.
-    private Template fromRecipe(ApplicationManifest app) {
-        var runtime = app.runtime();
-        List<String> mounts = runtime.volumes().stream().map(v -> v.substring(runtime.runtimeRoot().length() + 1)).toList();
-        var environment = new ArrayList<>(runtime.environment());
-        var fields = new ArrayList<Field>();
-        for (String key : runtime.generatedSecrets()) {
-            environment.add(key + "=${" + key + "}");
-            fields.add(new Field(key, key, "secret", null, false, false, null));
-        }
-        var yaml = single(runtime.image(), Integer.valueOf(runtime.ports().getFirst().split(":")[1]), mounts, environment);
-        return new Template("recipe-" + app.id(), app.name(), app.description(), "app", fields, yaml);
+        return List.copyOf(packaged);
     }
 
     private String single(String image, Integer port, List<String> mounts, List<String> env) {
@@ -81,6 +60,7 @@ class ProjectTemplates {
 
     ComposePlan resolve(Draft draft, String address, IntUnaryOperator ports) {
         if (draft.template() == null) {
+            require(draft.yaml() == null || draft.image() == null, "Choose either an image or Compose YAML.");
             String text = draft.yaml();
             if (text == null) {
                 require(draft.image() != null, "Enter an image reference.");
@@ -90,6 +70,7 @@ class ProjectTemplates {
             }
             return ComposePlan.build(draft.name(), text, Map.of(), null, address, ports);
         }
+        require(draft.yaml() == null && draft.image() == null, "Switch to the editor before changing the source.");
         Template template = list().stream().filter(t -> t.id().equals(draft.template())).findFirst()
                 .orElseThrow(() -> new ComposePlan.Invalid("Reopen Discover to select an available project."));
         var answers = draft.values() == null ? Map.<String, String>of() : draft.values();

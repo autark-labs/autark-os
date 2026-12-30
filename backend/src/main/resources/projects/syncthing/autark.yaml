@@ -1,0 +1,8 @@
+name: Syncthing
+category: Productivity
+description: Private file sync without a cloud storage account. Only the web console is published. Direct inbound sync and
+  LAN discovery ports are closed.
+guide: https://docs.syncthing.net/
+source: Bundled
+web: app
+icon: /app-images/syncthing.svg

@@ -1,0 +1,9 @@
+services:
+  app:
+    image: docker.io/aceberg/homelists@sha256:04008692787f30b9455fca5b3b76270707831e3b3c2f7cc9c58866d0b50af7b8
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8842
+    volumes:
+    - supplies:/data/homelists
+volumes:
+  supplies: {}

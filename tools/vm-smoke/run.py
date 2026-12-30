@@ -187,7 +187,7 @@ cat /etc/debian_version
 def main():
     parser = argparse.ArgumentParser(prog="tools/smoke-vm", description=__doc__)
     parser.add_argument("directory", type=Path, help="trusted release or native artifact directory")
-    parser.add_argument("--custom", action="store_true", help="Create and test a private Homebox recipe instead of enabling Community")
+    parser.add_argument("--custom", action="store_true", help="Use image entry for Homebox instead of its catalog template")
     parser.add_argument("--base", type=Path, default=BASE, help="Debian 12 AMD64 qcow2 beside SHA512SUMS")
     args = parser.parse_args()
     os.umask(0o077)

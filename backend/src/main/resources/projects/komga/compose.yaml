@@ -1,0 +1,13 @@
+services:
+  app:
+    image: gotson/komga@sha256:9cf102f5fb78e2e020700c53eca757e4f4d4e347121b0a16380822760337cca9
+    ports:
+    - 127.0.0.1:${HOST_PORT}:25600
+    volumes:
+    - config:/config
+    - data:/data
+    environment:
+      TZ: ${TZ}
+volumes:
+  config: {}
+  data: {}

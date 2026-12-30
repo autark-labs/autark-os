@@ -240,7 +240,7 @@ export function NotificationCenterPopover({ compact = false }: { compact?: boole
             </div>
           </section>}
           {dismissalSessionOnly && <p role="status" className="py-2 text-xs text-muted-foreground">Browser storage is unavailable. Dismissals last until you reload.</p>}
-          {active.map((job) => <div key={job.jobId} className="flex gap-2 border-t border-border py-3"><Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" /><div className="min-w-0"><p className="text-xs font-medium">{jobTypeLabel(job.type)}{job.subjectId ? ` · ${job.subjectId}` : ''}</p><p className="mt-1 text-xs text-muted-foreground">{job.status === 'queued' ? 'Queued' : currentJobStepText(job, 'Working')}</p><CancelQueuedInstall job={job} /><JobSteps job={job} /></div></div>)}
+          {active.map((job) => <div key={job.jobId} className="flex gap-2 border-t border-border py-3"><Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" /><div className="min-w-0"><p className="text-xs font-medium">{jobTypeLabel(job.type)}{job.subjectId && !job.subjectId.startsWith('project-') ? ` · ${job.subjectId}` : ''}</p><p className="mt-1 text-xs text-muted-foreground">{job.status === 'queued' ? 'Queued' : currentJobStepText(job, 'Working')}</p><CancelQueuedInstall job={job} /><JobSteps job={job} /></div></div>)}
           {!checking && !unavailable && !current && active.length === 0 && <p className="flex items-center gap-2 py-5 text-xs text-muted-foreground"><Check className="size-4" />{recommendation.data?.id === 'no-action-needed' ? 'Nothing needs your attention.' : 'No new notices. Dismissed notices are in History.'}</p>}
         </TabsContent>
         <TabsContent value="history" className="min-h-0 overflow-y-auto overscroll-contain">
@@ -257,7 +257,7 @@ export function NotificationCenterPopover({ compact = false }: { compact?: boole
               <p>{new Date(item.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' })}</p>
               <p className="break-words leading-relaxed">{item.message || item.title}</p>
               {item.nextAction && actionButton(item.nextAction)}
-              {item.job && <><RecoveryLinks job={item.job} onNavigate={() => setOpen(false)} /><p>{item.job.status}{item.job.subjectId ? ` · ${item.job.subjectId}` : ''}</p><JobSteps job={item.job} /></>}
+              {item.job && <><RecoveryLinks job={item.job} onNavigate={() => setOpen(false)} /><p>{item.job.status}{item.job.subjectId && !item.job.subjectId.startsWith('project-') ? ` · ${item.job.subjectId}` : ''}</p><JobSteps job={item.job} /></>}
             </div>
           </details>)}
           {!history.isPending && !jobs.isPending && !history.isError && !jobs.isError && rows.length === 0 && <p className="py-4 text-xs text-muted-foreground">No history yet.</p>}
@@ -275,7 +275,7 @@ function ResultIcon({ severity }: { severity: string }) {
 
 function RecoveryLinks({ job, onNavigate }: { job: AutarkOsJob; onNavigate: () => void }) {
   if (job.type === 'install_app' && job.status === 'failed' && job.subjectId) {
-    return <Link className="underline" to={`/discover?detail=${encodeURIComponent(job.subjectId)}`} onClick={onNavigate}>Review and retry</Link>;
+    return <Link className="underline" to={applicationDeepLinkForManagedApp(job.subjectId)} onClick={onNavigate}>Review in My Apps</Link>;
   }
   const pending = job.steps.filter(step => step.recovery && step.status !== 'succeeded');
   const appIds = [...new Set(pending.map(step => step.recovery!.appId))];

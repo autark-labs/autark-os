@@ -1,0 +1,17 @@
+services:
+  app:
+    image: docker.io/linuxserver/lazylibrarian@sha256:e3c15f4c67dc323af7c25d7c04100ac5eb241c9614b3e017a470f18df424701d
+    ports:
+    - 127.0.0.1:${HOST_PORT}:5299
+    volumes:
+    - state:/config
+    - downloads:/downloads
+    - books:/books
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+volumes:
+  state: {}
+  downloads: {}
+  books: {}

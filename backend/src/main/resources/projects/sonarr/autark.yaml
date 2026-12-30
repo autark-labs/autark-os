@@ -1,0 +1,13 @@
+name: Sonarr
+category: Media
+description: Keep TV libraries organized and monitored from one dashboard.
+guide: https://wiki.servarr.com/sonarr
+source: Bundled
+web: app
+icon: /app-images/sonarr.svg
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: UTC

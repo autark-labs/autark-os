@@ -1,0 +1,7 @@
+name: Adminer
+category: Development
+description: Manage an existing database from a browser. Bring a reachable database and credentials. This recipe does not
+  create a database.
+guide: https://github.com/docker-library/docs/blob/master/adminer/README.md
+source: Community
+web: app

@@ -1,0 +1,7 @@
+name: Raneto
+category: Productivity
+description: Build a Markdown knowledge base. Change the default login before use. The managed state folder holds configuration
+  and articles.
+guide: https://github.com/linuxserver/docker-raneto#application-setup
+source: Community
+web: app

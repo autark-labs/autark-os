@@ -22,7 +22,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import com.autarkos.backups.BackupRepository;
 import com.autarkos.database.AutarkOsDataSourceConfiguration;
 import com.autarkos.database.AutarkOsDatabase;
-import com.autarkos.discover.DiscoverSetupRepository;
 import com.autarkos.host.ObservedServiceRepository;
 import com.autarkos.jobs.AutarkOsJobRepository;
 import com.autarkos.marketplace.install.InstalledAppRepository;
@@ -66,10 +65,6 @@ public final class JpaTestRepositories {
 
     public static DeviceTrustRepository deviceTrustRepository(RuntimeLayout layout) {
         return context(layout).getBean(DeviceTrustRepository.class);
-    }
-
-    public static DiscoverSetupRepository discoverSetupRepository(RuntimeLayout layout) {
-        return context(layout).getBean(DiscoverSetupRepository.class);
     }
 
     public static ObservedServiceRepository observedServiceRepository(RuntimeLayout layout) {
@@ -123,7 +118,6 @@ public final class JpaTestRepositories {
             AutarkOsJobRepository.class,
             ProjectSettingsRepository.class,
             DeviceTrustRepository.class,
-            DiscoverSetupRepository.class,
             ObservedServiceRepository.class,
             InstalledAppRepository.class,
             JpaProEntitlementStore.class
@@ -152,7 +146,6 @@ public final class JpaTestRepositories {
                     "com.autarkos.jobs",
                     "com.autarkos.system",
                     "com.autarkos.network.devices",
-                    "com.autarkos.discover",
                     "com.autarkos.host",
                     "com.autarkos.marketplace.install",
                     "com.autarkos.pro.entitlement");

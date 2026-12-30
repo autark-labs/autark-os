@@ -1,0 +1,5 @@
+services:
+  app:
+    image: docker.io/lissy93/who-dat@sha256:643c032d3a488b37ce014c624689d01c248531e9a04014f64ce1a0e772ca6a4a
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8080

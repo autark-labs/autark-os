@@ -23,14 +23,9 @@ public class RuntimeDirectoryManager {
     }
 
     public Path prepare(ApplicationManifest manifest) {
-        return prepare(manifest, false);
-    }
-
-    Path prepare(ApplicationManifest manifest, boolean guided) {
         Path appRoot = runtimeLayout.appRoot(manifest.id());
-        Path marker = appRoot.resolve(GuidedInstallV1.MARKER);
-        if (guided ? !Files.isRegularFile(marker, NOFOLLOW_LINKS)
-                : !Files.notExists(marker, NOFOLLOW_LINKS)) {
+        Path marker = appRoot.resolve(".guided-install");
+        if (!Files.notExists(marker, NOFOLLOW_LINKS)) {
             throw new InstallationException("The saved setup does not match this installation. Review My Apps.");
         }
         try {

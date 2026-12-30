@@ -1,0 +1,15 @@
+services:
+  app:
+    image: lscr.io/linuxserver/radarr:version-6.2.1.10461
+    ports:
+    - 127.0.0.1:${HOST_PORT}:7878
+    volumes:
+    - config:/config
+    - movies:/movies
+    - downloads:/downloads
+    environment:
+      TZ: ${TZ}
+volumes:
+  config: {}
+  movies: {}
+  downloads: {}

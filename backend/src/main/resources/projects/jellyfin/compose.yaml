@@ -1,0 +1,13 @@
+services:
+  app:
+    image: jellyfin/jellyfin:10.11.11
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8096
+    volumes:
+    - config:/config
+    - cache:/cache
+    - media:/media
+volumes:
+  config: {}
+  cache: {}
+  media: {}

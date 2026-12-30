@@ -1,0 +1,7 @@
+name: FileCodeBox
+category: Productivity
+description: Share files or text using a pickup code. Change the default admin credentials first and set upload limits. Transfers
+  are stored in the managed files folder.
+guide: https://hub.docker.com/r/lanol/filecodebox
+source: Community
+web: app

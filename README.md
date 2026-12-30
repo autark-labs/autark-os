@@ -21,7 +21,7 @@ Autark-OS should help users answer four questions quickly:
 
 ## Where Community Edition is headed
 
-The [CE roadmap](docs/roadmap.md) focuses on Docker Compose projects. Contributors describe services in Compose and owner questions in optional YAML. The pilot tests one form across five projects. Image entry and advanced Compose editing are planned. Pro focuses on curated household workflows.
+The [CE roadmap](docs/roadmap.md) focuses on Docker Compose projects. Contributors describe services in Compose and owner questions in optional YAML. Discover accepts [catalog templates](backend/src/main/resources/projects), images and editable Compose YAML. My Apps manages all three through the same project controls. Pro focuses on curated household workflows.
 
 ## Current Status
 

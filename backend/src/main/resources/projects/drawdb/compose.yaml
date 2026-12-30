@@ -1,0 +1,5 @@
+services:
+  app:
+    image: ghcr.io/drawdb-io/drawdb@sha256:8239ebdde4e23b35da2e68fc6ea158bffb6e59dad09abc7d1b1234d66ce6fbd4
+    ports:
+    - 127.0.0.1:${HOST_PORT}:80

@@ -1,0 +1,13 @@
+name: changedetection.io
+category: Productivity
+description: Watch web pages for text changes and send alerts through your chosen notification service.
+guide: https://github.com/dgtlmoon/changedetection.io/wiki
+source: Bundled
+web: app
+icon: /app-images/changedetection-io.svg
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: UTC

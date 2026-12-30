@@ -1,0 +1,5 @@
+services:
+  app:
+    image: docker.io/swaggerapi/swagger-ui@sha256:a6c9dae9b7bf7aa691ad8cf76574d0a9c3c8ce6e0d3946d6bb55acc36f24c4e5
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8080

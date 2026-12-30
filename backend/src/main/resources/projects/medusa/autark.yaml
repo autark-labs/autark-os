@@ -1,0 +1,23 @@
+name: Medusa
+category: Media
+description: Organize a TV library and track episodes. Use /tv as the root folder and /downloads for incoming files. Configure
+  any outside services separately.
+guide: https://github.com/linuxserver/docker-medusa#application-setup
+source: Community
+web: app
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: Etc/UTC
+- key: PUID
+  label: File owner ID
+  type: number
+  advanced: true
+  default: '1000'
+- key: PGID
+  label: File group ID
+  type: number
+  advanced: true
+  default: '1000'

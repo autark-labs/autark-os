@@ -1,0 +1,7 @@
+name: VLC
+category: Web & feeds
+description: Open network streams in a browser-hosted media player. No host media folders are shared. Preferences persist.
+  Keep the desktop private because it has no login by default.
+guide: https://github.com/jlesage/docker-vlc#readme
+source: Community
+web: app

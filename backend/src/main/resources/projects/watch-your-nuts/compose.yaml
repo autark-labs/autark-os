@@ -1,0 +1,9 @@
+services:
+  app:
+    image: docker.io/aceberg/watchyournuts@sha256:220279d047fb7e5f5a986d487ea145b38115122ca98177c69b2d12b2e60747bd
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8860
+    volumes:
+    - meals:/data/WatchYourNuts
+volumes:
+  meals: {}

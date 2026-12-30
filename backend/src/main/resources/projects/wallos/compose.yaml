@@ -1,0 +1,13 @@
+services:
+  app:
+    image: bellamy/wallos@sha256:0f049dbab45b9f8e8d43b84fd1b77ef9e55909bd1a384a0f4fe8597ab68a1d5d
+    ports:
+    - 127.0.0.1:${HOST_PORT}:80
+    volumes:
+    - db:/var/www/html/db
+    - logos:/var/www/html/images/uploads/logos
+    environment:
+      TZ: ${TZ}
+volumes:
+  db: {}
+  logos: {}

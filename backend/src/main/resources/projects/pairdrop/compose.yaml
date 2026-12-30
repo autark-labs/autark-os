@@ -1,0 +1,9 @@
+services:
+  app:
+    image: docker.io/linuxserver/pairdrop@sha256:e8b4f12dd28a89277916014e8a579b5ad94c87baec28b859ee45bbea2608021f
+    ports:
+    - 127.0.0.1:${HOST_PORT}:3000
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}

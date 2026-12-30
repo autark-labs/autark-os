@@ -1,0 +1,5 @@
+services:
+  app:
+    image: docker.io/library/adminer@sha256:fddec136d213b480afcd54831b7c52bf7a6eeb95540dc6f7690a5ac381367d4a
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8080

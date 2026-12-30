@@ -1,11 +1,9 @@
-import { StarterReview } from '@/components/autark-os/StarterApps';
 import { appDrive, type DriveChoice } from '@/api/appDrive';
 import { AppDrivePicker, useAppDrives } from '@/components/autark-os/AppDrivePicker';
 import { formatStorageBytes } from '@/pages/StoragePage/StoragePage.presentation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SetupProgress } from './SetupProgress';
 import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
-import betaScope from '@beta-scope';
 import type { ReactNode } from 'react';
 import { CheckCircle2, ChevronLeft, ChevronRight, HardDrive, Loader2, ServerCog, ShieldCheck } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -36,7 +34,6 @@ type OnboardingWizardProps = {
   onComplete: (connectTailscale: boolean) => void;
 };
 
-const starterApps = betaScope.apps.filter((app) => app.starter);
 
 function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
   const [state, setState] = useState<OnboardingState | null>(null);
@@ -83,8 +80,6 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
   const isReviewStep = (state?.currentStep ?? 0) >= REVIEW_STEP;
   const canFinish = Boolean(readiness?.canCompleteOnboarding && (!readiness.finishAnywayRequiresAdvanced || advancedFinish));
   const existing = inventory.applications.filter(app => app.relationship !== 'available');
-  const choices = starterApps.filter(app => !existing.some(item => item.id === app.id));
-  const selected = choices.filter(app => draft.selectedApps.includes(app.id));
 
   async function reconnectDrive() {
     setSaving(true);
@@ -133,7 +128,7 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
           backupPosture: draft.backupPosture,
           automaticBackupsEnabled: draft.backupPosture !== 'later' && draft.automaticBackups,
           privateAccessChoice: draft.privateAccessChoice,
-          recommendedApps: selected.map(app => app.id),
+          recommendedApps: [],
           completedSteps: completedOnboardingSteps(state.tailscaleConnected),
         }),
       });
@@ -148,7 +143,7 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
     }
   }
 
-  const finish = useCallback(async (start?: () => Promise<void>) => {
+  const finish = useCallback(async () => {
     if (!state || !readiness) return;
     if (!readiness.canCompleteOnboarding) {
       setError(readiness.summary);
@@ -162,14 +157,12 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
     setError(null);
     try {
       const completed = await SystemAPIClient.completeOnboarding(advancedFinish);
-      await start?.();
       onComplete(completed.privateAccessChoice === 'setup-now' && !completed.tailscaleConnected);
     } catch (saveError) {
       // Completion may have committed before its response was lost. This small
       // durable read does not depend on the host checks that may currently fail.
       const progress = await SystemAPIClient.setupProgress().catch(() => null);
       if (progress?.setupComplete) {
-        await start?.();
         onComplete(state.privateAccessChoice === 'setup-now' && !state.tailscaleConnected);
         return;
       }
@@ -186,20 +179,11 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
     }
   }, [advancedFinish, checkDrives, onComplete, readiness, state]);
 
-  const FinishButton = selected.length ? ProjectDarkControlButton : ProjectPrimaryButton;
 
   const updateDraft = useCallback((updates: Partial<OnboardingDraft>) => {
     setDraft((currentDraft) => ({ ...currentDraft, ...updates }));
   }, []);
 
-  const toggleApp = useCallback((appId: string) => {
-    setDraft((currentDraft) => ({
-      ...currentDraft,
-      selectedApps: currentDraft.selectedApps.includes(appId)
-        ? currentDraft.selectedApps.filter((id) => id !== appId)
-        : [...currentDraft.selectedApps, appId],
-    }));
-  }, []);
 
   if (loading) return <OnboardingLoadingState />;
   if (!state) return <OnboardingLoadError message={error || 'Setup could not be loaded.'} onRetry={() => void load()} />;
@@ -215,7 +199,7 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
 
         <WizardCard icon={isReviewStep ? ShieldCheck : ServerCog}
           title={isReviewStep ? 'Review your choices' : 'Make it yours'}
-          text={isReviewStep ? 'Your settings are saved. Only apps you approve will be installed.' : 'Choose how this server stores your data.'}>
+          text={isReviewStep ? 'Your settings are saved. Add apps in Discover after setup.' : 'Choose how this server stores your data.'}>
           <fieldset className="grid min-w-0 gap-5" disabled={saving}>
             {(existing.length > 0 || setupStatus?.existingInstall?.resources?.length || setupStatus?.existingInstall?.conflict) ? (
               <aside className="rounded-xl border border-amber-300/30 bg-amber-500/10 p-4 text-sm text-amber-100">
@@ -223,7 +207,7 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                 {existing.map(app => <p key={app.id}>{app.name} · {app.relationshipLabel}</p>)}
                 {setupStatus?.existingInstall?.resources?.filter(resource => !existing.some(app => app.evidence?.resourceId === resource.id))
                   .map(resource => <p key={resource.id}>{resource.label} · {resource.summary}</p>)}
-                <p className="mt-2">Setup leaves existing apps and files in place. Review them in My Apps after setup.</p>
+                <p className="mt-2">Setup leaves existing apps and files in place. Files from older installations stay on the server.</p>
               </aside>
             ) : null}
             {!inventory.freshness.isCurrent && (
@@ -231,7 +215,7 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
             )}
             {isReviewStep ? (
               <ReviewStep advancedFinish={advancedFinish} draft={draft} onAdvancedFinishChange={setAdvancedFinish}
-                readiness={readiness} state={state} starterCount={selected.length} />
+                readiness={readiness} state={state} />
             ) : (
               <>
                 <DeviceStep deviceName={draft.deviceName} onDeviceNameChange={deviceName => updateDraft({ deviceName })} />
@@ -250,21 +234,12 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                     <AccessStep draft={draft} onChange={updateDraft} state={state} />
                   </div>
                 </details>
-                {!!choices.length && <div className="grid gap-3">
-                  <h3 className="font-semibold">Choose your first apps</h3>
-                  <p className="text-sm text-slate-300">Choose any apps or start empty. Nothing installs until you approve it.</p>
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    {choices.map(app => <ChoiceCard active={draft.selectedApps.includes(app.id)} detail={app.detail} key={app.id} label={app.label} onClick={() => toggleApp(app.id)} />)}
-                  </div>
-                  {selected.length > 0 && <ProjectDarkControlButton onClick={() => updateDraft({ selectedApps: [] })} type="button">Clear shortlist</ProjectDarkControlButton>}
-                </div>}
               </>
             )}
             <details className="text-sm text-slate-300" open={!readiness?.canCompleteOnboarding || undefined}>
               <summary className="cursor-pointer font-semibold">Server checks · {readiness?.headline}</summary>
               <ReadinessStep state={state} />
             </details>
-            {isReviewStep && !!selected.length && !missingDrive && <StarterReview revision="initial" ids={selected.map(app => app.id)} disabled={saving || !canFinish} finish={finish} />}
           </fieldset>
         </WizardCard>
 
@@ -280,10 +255,10 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
             <ProjectPrimaryButton disabled={saving} onClick={() => void reconnectDrive()} type="button">Check reconnected drive</ProjectPrimaryButton>
           </div> : isReviewStep ? (
             <DisabledAction disabled={saving || !canFinish} reason={saving ? 'Autark-OS is already saving setup.' : readiness?.summary || 'Review setup before finishing.'}>
-              <FinishButton disabled={saving || !canFinish} onClick={() => void finish()} type="button">
+              <ProjectPrimaryButton disabled={saving || !canFinish} onClick={() => void finish()} type="button">
                 {saving ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
-                {selected.length ? 'Save for later' : advancedFinish ? 'Finish anyway' : 'Finish setup'}
-              </FinishButton>
+                {advancedFinish ? 'Finish anyway' : 'Finish setup'}
+              </ProjectPrimaryButton>
             </DisabledAction>
           ) : (
             <ProjectPrimaryButton disabled={saving} onClick={() => void move(true)} type="button">
@@ -381,7 +356,7 @@ function BackupsStep({ state, draft, onChange }: { state: OnboardingState; draft
   );
 }
 
-function ReviewStep({ advancedFinish, draft, onAdvancedFinishChange, readiness, state, starterCount }: { starterCount: number; advancedFinish: boolean; draft: OnboardingDraft; onAdvancedFinishChange: (value: boolean) => void; readiness: OnboardingState['doctor']['readiness'] | undefined; state: OnboardingState }) {
+function ReviewStep({ advancedFinish, draft, onAdvancedFinishChange, readiness, state }: { advancedFinish: boolean; draft: OnboardingDraft; onAdvancedFinishChange: (value: boolean) => void; readiness: OnboardingState['doctor']['readiness'] | undefined; state: OnboardingState }) {
   return (
     <div className="grid gap-4">
       <div className="grid gap-3 rounded-xl border border-sky-400/25 bg-slate-800 p-4 text-sm">
@@ -390,7 +365,6 @@ function ReviewStep({ advancedFinish, draft, onAdvancedFinishChange, readiness, 
         <SummaryLine label="Access" value={privateAccessSummary(draft.privateAccessChoice, state.tailscaleConnected)} />
         <SummaryLine label="Backups" value={backupSummary(draft.backupPosture, draft.automaticBackups)} />
         {draft.backupPosture === 'external' && <SummaryLine label="Folder" value={draft.backupDestination} />}
-        <SummaryLine label="Starter apps" value={starterCount ? starterCount + ' selected' : 'No starter apps'} />
       </div>
       <p className="text-sm text-slate-300">Choosing a backup schedule does not create a backup. Check Backups for verified restore points.</p>
       {readiness?.finishAnywayRequiresAdvanced && readiness.canCompleteOnboarding && <label className="flex gap-3 rounded-xl border border-amber-300/25 bg-amber-500/10 p-4 text-sm text-amber-100"><Checkbox checked={advancedFinish} onCheckedChange={(checked) => onAdvancedFinishChange(Boolean(checked))} /><span><span className="block font-semibold">Finish with optional work remaining</span><span className="mt-1 block leading-6">You can return to Access or Diagnostics after setup to finish the remaining optional checks.</span></span></label>}

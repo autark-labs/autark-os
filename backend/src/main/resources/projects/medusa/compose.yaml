@@ -1,0 +1,17 @@
+services:
+  app:
+    image: docker.io/linuxserver/medusa@sha256:1c1c6fcea9a8017811c580fb8778dd5f22fc9baa9a99f71e09e5bad2a5c3b48c
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8081
+    volumes:
+    - state:/config
+    - downloads:/downloads
+    - tv:/tv
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+volumes:
+  state: {}
+  downloads: {}
+  tv: {}

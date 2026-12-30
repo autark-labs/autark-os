@@ -1,0 +1,5 @@
+name: Mosquitto
+description: Run a private MQTT message broker without publishing a web port.
+category: Development
+guide: https://mosquitto.org/documentation/
+source: Bundled

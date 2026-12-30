@@ -1,0 +1,7 @@
+name: Whoami
+category: Utilities
+description: View the headers and connection details a reverse proxy sends to a service. Keep the endpoint private because
+  it reflects request headers.
+guide: https://github.com/traefik/whoami#readme
+source: Community
+web: app

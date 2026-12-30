@@ -93,9 +93,7 @@ test('shared surface components provide typed accessible primitives', () => {
 
 test('active pages delegate status and metadata badges to the shared semantic primitives', () => {
   const pages = [
-    'src/pages/ApplicationsPage/components/AppStateBadges.tsx',
     'src/pages/BackupsPage/BackupsPage.components.tsx',
-    'src/pages/MarketplacePage/MarketplaceAppList.tsx',
     'src/pages/MonitoringPage/MonitoringActivitySections.tsx',
     'src/pages/NetworkPage/NetworkPage.tsx',
     'src/pages/SettingsPage/SettingsPage.tsx',
@@ -129,10 +127,8 @@ test('active pages use shared surface components instead of local page state car
     assert.match(source(page), /PageLoadError/, `${page} should use PageLoadError`);
   }
 
-  assert.match(source('src/pages/MarketplacePage/MarketplaceAppDetail.tsx'), /ResponsiveDetailsSheet/);
-  assert.match(source('src/pages/ApplicationsPage/ApplicationReviewDialog.tsx'), /DialogContent/);
-  assert.match(source('src/pages/ApplicationsPage/managementTabs/ApplicationGuideTab.tsx'), /CopyField/);
-  assert.match(source('src/pages/ApplicationsPage/managementTabs/ApplicationLinksTab.tsx'), /CopyField/);
+  assert.match(source('src/pages/MarketplacePage/ComposeDialog.tsx'), /DialogContent/);
+  assert.match(source('src/pages/ApplicationsPage/ApplicationsPage.tsx'), /DialogContent/);
   assert.match(source('src/components/autark-os/NotificationCenter.tsx'), /useRecommendedActionQuery/);
   assert.match(source('src/pages/OverviewPage/components/HomeDashboardPanels.tsx'), /InstalledAppsLauncher/);
 });

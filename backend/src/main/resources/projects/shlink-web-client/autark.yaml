@@ -1,0 +1,6 @@
+name: Shlink Web Client
+category: Communication
+description: Manage short links from a browser. Add an existing Shlink server and its API key. Only the web client is included.
+guide: https://github.com/shlinkio/shlink-web-client#readme
+source: Community
+web: app

@@ -1,0 +1,7 @@
+name: Stirling PDF
+category: Utilities
+description: Handle common PDF tasks without uploading files to random websites.
+guide: https://docs.stirlingpdf.com/
+source: Bundled
+web: app
+icon: /app-images/stirling-pdf.svg

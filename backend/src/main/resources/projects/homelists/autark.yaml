@@ -1,0 +1,7 @@
+name: HomeLists
+category: Home
+description: Count pantry items and household supplies. Lists are kept in a managed SQLite database. Restrict access to trusted
+  users.
+guide: https://github.com/aceberg/HomeLists#readme
+source: Community
+web: app

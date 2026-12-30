@@ -1,0 +1,7 @@
+name: Memos
+category: Productivity
+description: A private notes app for thoughts, links, snippets, and logs.
+guide: https://www.usememos.com/docs
+source: Bundled
+web: app
+icon: /app-images/memos.svg

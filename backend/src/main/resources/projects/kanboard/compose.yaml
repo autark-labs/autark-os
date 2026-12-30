@@ -1,0 +1,15 @@
+services:
+  app:
+    image: kanboard/kanboard@sha256:8df6c4339134b6c196da9a262daa42ab8ce395f528a48d4a3dd7038c296f34c1
+    ports:
+    - 127.0.0.1:${HOST_PORT}:80
+    volumes:
+    - data:/var/www/app/data
+    - plugins:/var/www/app/plugins
+    - certs:/etc/nginx/ssl
+    environment:
+      PLUGIN_INSTALLER: 'false'
+volumes:
+  data: {}
+  plugins: {}
+  certs: {}

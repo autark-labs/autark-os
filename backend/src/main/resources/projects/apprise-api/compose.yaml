@@ -1,0 +1,15 @@
+services:
+  app:
+    image: docker.io/linuxserver/apprise-api@sha256:ddc8156610083dc5790172b66a8b9fbdfa929f2fae9a6f029546e224899948d1
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8000
+    volumes:
+    - state:/config
+    - attachments:/attachments
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+volumes:
+  state: {}
+  attachments: {}

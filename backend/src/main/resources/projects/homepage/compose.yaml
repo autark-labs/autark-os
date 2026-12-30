@@ -1,0 +1,11 @@
+services:
+  app:
+    image: ghcr.io/gethomepage/homepage:v1.13.2
+    ports:
+    - 127.0.0.1:${HOST_PORT}:3000
+    volumes:
+    - config:/app/config
+    environment:
+      HOMEPAGE_ALLOWED_HOSTS: ${HOSTS}
+volumes:
+  config: {}

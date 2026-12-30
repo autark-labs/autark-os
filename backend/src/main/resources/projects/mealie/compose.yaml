@@ -1,0 +1,14 @@
+services:
+  app:
+    image: ghcr.io/mealie-recipes/mealie@sha256:8b02290f4d1806f02acac6f25f6d48a3c965612fda1f8e914d5af533276f8688
+    ports:
+    - 127.0.0.1:${HOST_PORT}:9000
+    volumes:
+    - data:/app/data
+    environment:
+      ALLOW_SIGNUP: 'false'
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+volumes:
+  data: {}

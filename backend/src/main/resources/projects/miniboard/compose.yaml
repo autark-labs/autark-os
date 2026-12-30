@@ -1,0 +1,9 @@
+services:
+  app:
+    image: docker.io/aceberg/miniboard@sha256:8e5de7201d2571b99ec42408d73813efb15efd74e3447c4870c925c24db8b90d
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8849
+    volumes:
+    - dashboard:/data/miniboard
+volumes:
+  dashboard: {}

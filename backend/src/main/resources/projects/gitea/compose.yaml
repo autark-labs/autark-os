@@ -1,0 +1,9 @@
+services:
+  app:
+    image: gitea/gitea:1.26.4
+    ports:
+    - 127.0.0.1:${HOST_PORT}:3000
+    volumes:
+    - data:/data
+volumes:
+  data: {}

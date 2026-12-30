@@ -1,0 +1,13 @@
+name: Radarr
+category: Media
+description: Keep movie libraries organized and ready for your media server.
+guide: https://wiki.servarr.com/radarr
+source: Bundled
+web: app
+icon: /app-images/radarr.svg
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: UTC

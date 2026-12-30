@@ -1,0 +1,23 @@
+name: mStream
+category: Media
+description: Stream music from a private library. Copy your music into the managed music folder and configure /music in the
+  web interface. Set a password before sharing.
+guide: https://github.com/linuxserver/docker-mstream#application-setup
+source: Community
+web: app
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: Etc/UTC
+- key: PUID
+  label: File owner ID
+  type: number
+  advanced: true
+  default: '1000'
+- key: PGID
+  label: File group ID
+  type: number
+  advanced: true
+  default: '1000'

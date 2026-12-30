@@ -1,0 +1,7 @@
+name: ClickAHabit
+category: Home
+description: Track daily habits and counters on a calendar. History stays in the managed habits folder. Keep it private because
+  the app has no login.
+guide: https://github.com/aceberg/ClickAHabit#readme
+source: Community
+web: app

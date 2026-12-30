@@ -1,0 +1,7 @@
+name: InfluxDB
+category: Monitoring
+description: Store time series and build dashboards. Complete the initial owner, organization and bucket setup promptly. The
+  managed folder keeps database files. Save tokens and CLI settings separately.
+guide: https://hub.docker.com/_/influxdb
+source: Community
+web: app

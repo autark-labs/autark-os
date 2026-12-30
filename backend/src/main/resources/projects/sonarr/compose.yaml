@@ -1,0 +1,15 @@
+services:
+  app:
+    image: lscr.io/linuxserver/sonarr:version-4.0.19.2979
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8989
+    volumes:
+    - config:/config
+    - tv:/tv
+    - downloads:/downloads
+    environment:
+      TZ: ${TZ}
+volumes:
+  config: {}
+  tv: {}
+  downloads: {}

@@ -1,0 +1,17 @@
+services:
+  app:
+    image: docker.io/linuxserver/mylar3@sha256:14edec2bf3f3ee2c074452f64fc40926666d0474b3d9b30e860b5616eeaf5bb8
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8090
+    volumes:
+    - state:/config
+    - comics:/comics
+    - downloads:/downloads
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+volumes:
+  state: {}
+  comics: {}
+  downloads: {}

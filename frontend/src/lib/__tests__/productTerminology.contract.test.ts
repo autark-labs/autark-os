@@ -11,16 +11,15 @@ function source(relativePath: string) {
 
 test('active product copy distinguishes managed apps, recovery, and conflicts', () => {
   const firstRunGuide = source('../docs/first-run.md');
-  const applicationsHeader = source('src/pages/ApplicationsPage/components/AppsPageHeader.tsx');
-  const recoveryDialog = source('src/pages/ApplicationsPage/ApplicationReviewDialog.tsx');
+  const applicationsHeader = source('src/pages/ApplicationsPage/ApplicationsPage.tsx');
   const installer = source('../scripts/autark-os-gui-installer.sh');
 
   assert.match(firstRunGuide, /\*\*Managed app\*\*/);
   assert.match(firstRunGuide, /\*\*Recovery required\*\*/);
   assert.match(firstRunGuide, /\*\*Blocked\*\*/);
   assert.doesNotMatch(firstRunGuide, /Linked service/);
-  assert.match(applicationsHeader, /Open, manage, and monitor apps installed by Autark-OS\./);
-  assert.match(recoveryDialog, /Bring this app under your current Autark-OS installation/);
+  assert.match(applicationsHeader, /Open your apps and manage their services and data\./);
+  assert.match(applicationsHeader, /Found on this server/);
   assert.match(installer, /Discover app installs/);
   assert.doesNotMatch(installer, /Marketplace app installs/);
 });

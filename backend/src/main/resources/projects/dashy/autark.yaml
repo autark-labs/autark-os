@@ -1,0 +1,7 @@
+name: Dashy
+category: Monitoring
+description: Organize service links and widgets in a browser dashboard. Use local saves or export your configuration. Server-side
+  edits can be lost on container replacement.
+guide: https://github.com/Lissy93/dashy#readme
+source: Community
+web: app

@@ -1,0 +1,7 @@
+name: Pgweb
+category: Development
+description: Browse tables and run SQL against an existing PostgreSQL server. Enter connection details on first use and restrict
+  dashboard access.
+guide: https://github.com/sosedoff/pgweb#readme
+source: Community
+web: app

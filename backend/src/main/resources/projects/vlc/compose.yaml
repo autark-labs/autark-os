@@ -1,0 +1,9 @@
+services:
+  app:
+    image: docker.io/jlesage/vlc@sha256:43940e6c271323d55100e0d0f682bfbf96740b09a377c24cfd115df090af06ed
+    ports:
+    - 127.0.0.1:${HOST_PORT}:5800
+    volumes:
+    - profile:/config
+volumes:
+  profile: {}

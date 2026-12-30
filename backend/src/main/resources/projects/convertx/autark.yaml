@@ -1,0 +1,21 @@
+name: ConvertX
+category: Productivity
+description: Convert documents, images and media. Create the first account over localhost or HTTPS. Back up the managed data
+  folder with the generated signing secret. Large conversions use significant CPU and disk.
+guide: https://github.com/c4illin/convertx#readme
+source: Community
+web: app
+configuration:
+- key: JWT_SECRET
+  label: Generated secret
+  type: secret
+- key: PUID
+  label: File owner ID
+  type: number
+  advanced: true
+  default: '1000'
+- key: PGID
+  label: File group ID
+  type: number
+  advanced: true
+  default: '1000'

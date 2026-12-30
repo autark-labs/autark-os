@@ -1,0 +1,11 @@
+services:
+  app:
+    image: lscr.io/linuxserver/prowlarr:version-2.4.0.5397
+    ports:
+    - 127.0.0.1:${HOST_PORT}:9696
+    volumes:
+    - config:/config
+    environment:
+      TZ: ${TZ}
+volumes:
+  config: {}

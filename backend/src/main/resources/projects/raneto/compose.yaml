@@ -1,0 +1,9 @@
+services:
+  app:
+    image: docker.io/linuxserver/raneto@sha256:cbbd5fde822b5ef5b56af1c0b43a173a983540a14e710113813767dfdfa45b8f
+    ports:
+    - 127.0.0.1:${HOST_PORT}:3000
+    volumes:
+    - state:/config
+volumes:
+  state: {}

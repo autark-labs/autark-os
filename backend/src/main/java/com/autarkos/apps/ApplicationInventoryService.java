@@ -220,11 +220,7 @@ public class ApplicationInventoryService {
         return switch (relationship) {
             case MANAGED -> managedActions(backupCheck, runtime, operation, shared);
             case RECOVERY_REQUIRED -> recoveryActions(observedService, reviewExistingHref);
-            case BLOCKED -> existingServiceActions(
-                    observedService,
-                    reviewExistingHref,
-                    separateCopyAllowed(observedService),
-                    appId);
+            case BLOCKED -> existingServiceActions(observedService, reviewExistingHref);
             case AVAILABLE -> List.of(reviewSetup(appId));
         };
     }
@@ -317,15 +313,12 @@ public class ApplicationInventoryService {
         return "Review Diagnostics for the latest runtime evidence.";
     }
 
-    private List<ApplicationAction> existingServiceActions(ObservedService observedService, String reviewExistingHref, boolean allowSeparateCopy, String appId) {
+    private List<ApplicationAction> existingServiceActions(ObservedService observedService, String reviewExistingHref) {
         java.util.ArrayList<ApplicationAction> actions = new java.util.ArrayList<>();
         if (observedService != null && observedService.url() != null && !observedService.url().isBlank()) {
             actions.add(open(observedService.url()));
         }
         actions.add(reviewExisting(reviewExistingHref));
-        if (allowSeparateCopy) {
-            actions.add(installCopy(appId));
-        }
         return List.copyOf(actions);
     }
 
@@ -336,13 +329,6 @@ public class ApplicationInventoryService {
         }
         actions.add(new ApplicationAction("recover", "Recover app", "route", reviewExistingHref, null, false, ""));
         return List.copyOf(actions);
-    }
-
-    private boolean separateCopyAllowed(ObservedService observedService) {
-        return observedService != null
-                && !AutarkOsStates.OwnershipState.LEGACY_AUTARK_OS.equals(observedService.ownershipState())
-                && !AutarkOsStates.OwnershipState.FOREIGN_AUTARK_OS.equals(observedService.ownershipState())
-                && !AutarkOsStates.OwnershipState.OWNED_MANAGED.equals(observedService.ownershipState());
     }
 
     private ApplicationAction primaryAction(
@@ -381,13 +367,6 @@ public class ApplicationInventoryService {
 
     private ApplicationAction reviewExisting(String href) {
         return new ApplicationAction("review_existing", "Review existing service", "route", href, null, false, "");
-    }
-
-    private ApplicationAction installCopy(String appId) {
-        if (!catalogService.allowsInstall(appId)) {
-            return reviewSetup(appId);
-        }
-        return new ApplicationAction("install_copy", "Install second copy anyway", "install", "/api/discover/apps/" + appId + "/install", "POST", false, "");
     }
 
     private String relationshipLabel(ApplicationRelationship relationship) {

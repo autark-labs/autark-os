@@ -1,0 +1,7 @@
+name: SearXNG
+category: Web & feeds
+description: Search several engines from one private page. Uses default settings. Upstream engines can limit results and server
+  configuration is temporary.
+guide: https://docs.searxng.org/admin/installation-docker.html
+source: Community
+web: app

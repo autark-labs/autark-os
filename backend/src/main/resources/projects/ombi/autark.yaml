@@ -1,0 +1,23 @@
+name: Ombi
+category: Media
+description: Collect movie and TV requests. Complete the setup wizard and connect your existing media server. Back up the
+  state folder.
+guide: https://github.com/linuxserver/docker-ombi#application-setup
+source: Community
+web: app
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: Etc/UTC
+- key: PUID
+  label: File owner ID
+  type: number
+  advanced: true
+  default: '1000'
+- key: PGID
+  label: File group ID
+  type: number
+  advanced: true
+  default: '1000'

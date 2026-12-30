@@ -1,0 +1,13 @@
+name: Navidrome
+category: Media
+description: Stream your personal music collection through a web player or compatible client.
+guide: https://www.navidrome.org/docs/installation/docker/
+source: Bundled
+web: app
+icon: /app-images/navidrome.svg
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: UTC

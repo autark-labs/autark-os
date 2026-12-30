@@ -25,13 +25,10 @@ test('Discover waits for a successful canonical snapshot and locks installs whil
   const page = source('pages/MarketplacePage/MarketplacePage.tsx');
   const repository = source('repositories/discoverRepository.ts');
 
-  assert.match(page, /useDiscoverAppsQuery\(applicationState\)/);
-  assert.match(repository, /enabled = freshness\.hasUsableData/);
-  assert.match(page, /selectedAppInstallLocked = !applicationState\.freshness\.isCurrent/);
+  assert.match(page, /<ApplicationStateContent>/);
+  assert.match(page, /disabled=\{!inventory\.freshness\.isCurrent\}/);
   assert.match(page, /Refresh app information before reviewing or starting an install/);
-  assert.match(repository, /queryKey: discoverQueryKeys\.apps/);
-  assert.doesNotMatch(repository, /applicationStateUpdatedAt/);
-  assert.match(repository, /enabled,/);
+  assert.match(repository, /queryKey: \['discover', 'projects'\]/);
 });
 
 test('app-specific empty states require a successful canonical snapshot', () => {

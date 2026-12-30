@@ -14,6 +14,10 @@ export type ProjectTemplate = {
   description: string;
   fields: ProjectField[];
   web: string;
+  category: string;
+  guide?: string;
+  source?: string;
+  icon?: string;
 };
 
 export type ProjectDraft = {
@@ -47,8 +51,16 @@ export type ProjectView = {
   name: string;
   status: string;
   services: string[];
+  images: string[];
+  volumes: string[];
+  template?: string;
   address: string;
   port: number;
 };
 
 export type ProjectAction = { reviewId: string } | { id: string; action: 'start' | 'stop' | 'restart' | 'remove' };
+
+export function projectUrl(project: Pick<ProjectView, 'address' | 'port'>) {
+  if (!project.port || !project.address || project.address === '127.0.0.1') return null;
+  return 'http://' + project.address + ':' + project.port;
+}

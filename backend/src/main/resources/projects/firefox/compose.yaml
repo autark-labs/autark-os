@@ -1,0 +1,9 @@
+services:
+  app:
+    image: docker.io/jlesage/firefox@sha256:1a9120b786a1c03521d91fa5977543947a33abe7c03462e40de6f320864610e9
+    ports:
+    - 127.0.0.1:${HOST_PORT}:5800
+    volumes:
+    - profile:/config
+volumes:
+  profile: {}

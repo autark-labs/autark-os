@@ -1,0 +1,7 @@
+name: SyncLounge
+category: Web & feeds
+description: Synchronize Plex playback with friends. Bring your own Plex account and accessible media server. Other viewers
+  need a route to this instance.
+guide: https://github.com/linuxserver/docker-synclounge#application-setup
+source: Community
+web: app

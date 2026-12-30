@@ -1,0 +1,6 @@
+name: go-LinkSaver
+category: Web & feeds
+description: Collect bookmarks in a lightweight web interface. Links are stored in SQLite. Keep the service private.
+guide: https://github.com/aceberg/go-LinkSaver#readme
+source: Community
+web: app

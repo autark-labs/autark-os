@@ -1,0 +1,17 @@
+services:
+  app:
+    image: docker.io/linuxserver/sickgear@sha256:17f331d1bc68ce2d86d46554cd830949aeb8bf1db49c58febddb918ad925625e
+    ports:
+    - 127.0.0.1:${HOST_PORT}:8081
+    volumes:
+    - state:/config
+    - tv:/tv
+    - downloads:/downloads
+    environment:
+      PUID: ${PUID}
+      PGID: ${PGID}
+      TZ: ${TZ}
+volumes:
+  state: {}
+  tv: {}
+  downloads: {}

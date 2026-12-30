@@ -1,0 +1,5 @@
+services:
+  app:
+    image: docker.io/gotenberg/gotenberg@sha256:6073304b61e6d264ba82e7f4efb0f419f866a15c6986662a0bc6606dd807ac78
+    ports:
+    - 127.0.0.1:${HOST_PORT}:3000

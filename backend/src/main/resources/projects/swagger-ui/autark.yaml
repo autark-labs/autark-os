@@ -1,0 +1,7 @@
+name: Swagger UI
+category: Development
+description: Explore an OpenAPI document and try requests from your browser. Replace the example URL with an API specification
+  that permits browser access.
+guide: https://github.com/swagger-api/swagger-ui#readme
+source: Community
+web: app

@@ -1,0 +1,7 @@
+name: WBO
+category: Productivity
+description: Sketch together on a temporary whiteboard. Anyone with access and the board name can edit it. Export the drawing
+  before replacing or removing the container.
+guide: https://github.com/lovasoa/whitebophir#readme
+source: Community
+web: app

@@ -1,0 +1,13 @@
+name: Prowlarr
+category: Media
+description: Manage media indexers once and share them with compatible apps.
+guide: https://wiki.servarr.com/prowlarr
+source: Bundled
+web: app
+icon: /app-images/prowlarr.svg
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: UTC

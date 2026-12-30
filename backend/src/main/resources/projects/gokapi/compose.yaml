@@ -1,0 +1,13 @@
+services:
+  app:
+    image: f0rc3/gokapi@sha256:7303dc0e658b8442f00d8363937ac0ffca3b4690930801b47aac6c0631d0cbcf
+    ports:
+    - 127.0.0.1:${HOST_PORT}:53842
+    volumes:
+    - data:/app/data
+    - config:/app/config
+    environment:
+      TZ: ${TZ}
+volumes:
+  data: {}
+  config: {}

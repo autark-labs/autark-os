@@ -1,0 +1,23 @@
+name: Transmission
+category: Media
+description: Download and share authorized torrents.
+guide: https://docs.linuxserver.io/images/docker-transmission/
+source: Bundled
+web: app
+icon: /app-images/transmission.svg
+configuration:
+- key: TZ
+  label: Time zone
+  type: text
+  advanced: true
+  default: Etc/UTC
+- key: PUID
+  label: File owner ID
+  type: number
+  advanced: true
+  default: '1000'
+- key: PGID
+  label: File group ID
+  type: number
+  advanced: true
+  default: '1000'

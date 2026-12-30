@@ -1,0 +1,7 @@
+name: Kanboard
+category: Productivity
+description: Organize projects on a Kanban board
+guide: https://docs.kanboard.org/v1/admin/docker/
+source: Bundled
+web: app
+icon: /app-images/kanboard.svg

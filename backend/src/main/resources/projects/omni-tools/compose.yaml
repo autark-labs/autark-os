@@ -1,0 +1,5 @@
+services:
+  app:
+    image: docker.io/iib0011/omni-tools@sha256:85f0e052a97326396c753e39de0ef74631c0783999ccca81ebc36262903ec9fa
+    ports:
+    - 127.0.0.1:${HOST_PORT}:80

@@ -1,0 +1,7 @@
+name: FreshRSS
+category: Productivity
+description: Follow blogs, news, and releases from one private reader.
+guide: https://freshrss.github.io/FreshRSS/
+source: Bundled
+web: app
+icon: /app-images/freshrss.svg
