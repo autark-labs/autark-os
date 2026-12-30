@@ -1,7 +1,8 @@
 # Autark-OS Architecture
 
-Autark-OS is a local appliance runtime. A browser UI asks one local backend to
-manage a small catalog of self-hosted applications. The product uses Docker,
+This page describes the released beta. For CE development, see the [Compose project plan](roadmap.md) and [isolated pilot](../tools/compose-pilot/README.md).
+
+The beta dashboard asks one local backend to manage self-hosted applications. The product uses Docker,
 SQLite, systemd, and Tailscale directly instead of recreating their jobs in
 another control plane.
 

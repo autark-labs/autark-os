@@ -1,0 +1,4 @@
+services:
+  tools:
+    image: corentinth/it-tools:2024.10.22-7ca5933
+    ports: ["127.0.0.1:${HOST_PORT}:80"]

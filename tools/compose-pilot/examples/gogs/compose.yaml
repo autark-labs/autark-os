@@ -1,0 +1,11 @@
+services:
+  git:
+    image: gogs/gogs:0.14.4
+    ports: ["127.0.0.1:${HOST_PORT}:3000"]
+    volumes: ["repositories:/data"]
+    environment:
+      TZ: ${ZONE}
+      PUID: ${USER_ID}
+      PGID: ${GROUP_ID}
+volumes:
+  repositories: {}

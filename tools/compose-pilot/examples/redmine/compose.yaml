@@ -1,0 +1,23 @@
+services:
+  tracker:
+    image: redmine:6-alpine
+    depends_on: [db]
+    restart: on-failure
+    ports: ["127.0.0.1:${HOST_PORT}:3000"]
+    volumes: ["files:/usr/src/redmine/files"]
+    environment:
+      REDMINE_DB_POSTGRES: db
+      REDMINE_DB_USERNAME: redmine
+      REDMINE_DB_DATABASE: redmine
+      REDMINE_DB_PASSWORD: ${DATABASE_PASSWORD}
+      REDMINE_SECRET_KEY_BASE: ${SESSION_KEY}
+  db:
+    image: postgres:16-alpine
+    volumes: ["database:/var/lib/postgresql/data"]
+    environment:
+      POSTGRES_USER: redmine
+      POSTGRES_DB: redmine
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD}
+volumes:
+  files: {}
+  database: {}

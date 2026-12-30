@@ -1,0 +1,7 @@
+name: Homebox
+description: Keep a household inventory. Register the first account before sharing access.
+web: inventory
+configuration:
+  - key: API_KEY_PEPPER
+    label: API key protection
+    type: secret
