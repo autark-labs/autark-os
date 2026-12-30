@@ -41,10 +41,12 @@ If you are unsure, open a short issue describing the problem and the change you 
 ### 2. Fork, Branch, And Open A Pull Request
 
 1. Fork the repository.
-2. Create a focused branch.
+2. Create a focused branch in your fork from the latest upstream `development`.
 3. Make the smallest useful change.
 4. Validate it locally.
-5. Open a pull request against `main`.
+5. Open a pull request against `development`.
+
+Maintainers push locally validated changes to `development` in focused commits. The shared repository keeps two branches. Changes reach `main` through a separate merge from `development`.
 
 Keep pull requests focused. A good PR usually does one thing: fixes one bug, adds one catalog app, improves one flow, or refactors one bounded area.
 

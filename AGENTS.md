@@ -4,6 +4,12 @@ Guidance for AI coding agents working in this repository.
 
 Autark-OS should feel like a calm, powerful appliance: install an app, open it, access it safely, and recover it when something goes wrong. Code should protect that product promise. Favor readable implementation, clear user states, and small validated slices over broad rewrites.
 
+## Branch workflow
+
+- Do routine work on `development`. Check the current branch and working tree before editing. Keep unrelated local changes out of commits.
+- Validate each focused change locally, commit it and push to `origin/development` as work is completed. Check that the remote has the commit.
+- Keep `main` for deliberate promotions from `development` when the maintainer requests a merge. Keep the shared repository to these two branches.
+
 ---
 
 ## 1. Core Product Principles
