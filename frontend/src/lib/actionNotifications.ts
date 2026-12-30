@@ -59,6 +59,10 @@ export function showProjectProgress(job: AutarkOsJob, queued: number, paused: bo
   });
 }
 
+export function openInstallActivity() {
+  window.dispatchEvent(new CustomEvent(OPEN_ACTIVITY_EVENT, { detail: { tab: 'now' } }));
+}
+
 export function dismissActionPopup() { toast.dismiss(resultToastId); }
 
 export function createNotificationReceipt(notification: ActionNotification, jobId?: string): NotificationReceipt {

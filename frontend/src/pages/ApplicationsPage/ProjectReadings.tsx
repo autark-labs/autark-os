@@ -13,7 +13,7 @@ const accents: Record<string, string> = {
   navidrome: colors[2],
 };
 
-export function projectColor(project: ProjectView) {
+export function projectColor(project: Pick<ProjectView, 'template' | 'id'>) {
   const key = project.template || project.id;
   const index = [...key].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) | 0, 0);
   return accents[key] ?? colors[Math.abs(index) % colors.length];
@@ -74,8 +74,8 @@ export function AppTotals({
   );
 }
 
-export function ProjectReadings({ project, samples }: { project: ProjectView; samples?: ProjectUsage[] }) {
-  const history = projectStopped(project) ? [] : (samples ?? []);
+export function ProjectReadings({ project, samples }: { project?: ProjectView; samples?: ProjectUsage[] }) {
+  const history = !project || projectStopped(project) ? [] : (samples ?? []);
   const latest = history.at(-1);
   const peak = Math.max(1, ...history.map(sample => sample.cpuPercent));
   const points = history
@@ -89,7 +89,7 @@ export function ProjectReadings({ project, samples }: { project: ProjectView; sa
       <div>
         Memory<b className="mt-0.5 block text-base tracking-tight">{latest ? memory(latest.memoryBytes) : '—'}</b>
       </div>
-      {history.length > 1 ? (
+      {project && history.length > 1 ? (
         <svg
           aria-label="Recent CPU usage"
           role="img"
@@ -102,7 +102,7 @@ export function ProjectReadings({ project, samples }: { project: ProjectView; sa
         </svg>
       ) : (
         <span className="min-w-0 flex-1 text-right text-xs opacity-75">
-          {latest ? 'Collecting history' : projectStopped(project) ? '' : 'Usage unavailable'}
+          {latest ? 'Collecting history' : !project || projectStopped(project) ? '' : 'Usage unavailable'}
         </span>
       )}
     </div>

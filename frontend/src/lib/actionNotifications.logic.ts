@@ -65,6 +65,11 @@ export function projectJobName(job: ActionNotificationJob) {
   return label.match(/^(?:Install|Redeploy|start|stop|restart|remove|Back up) (.+)$/i)?.[1];
 }
 
+export function installationTemplate(job: ActionNotificationJob) {
+  const step = job.steps?.[0]?.id;
+  return step?.startsWith('compose:') ? step.slice('compose:'.length) : undefined;
+}
+
 const projectActions: Record<string, [string, string, string]> = {
   install_app: ['Install', 'Installing', 'installed'],
   save_app_settings: ['Redeploy', 'Redeploying', 'redeployed'],
@@ -75,6 +80,12 @@ const projectActions: Record<string, [string, string, string]> = {
   backup: ['Back up', 'Backing up', 'backed up'],
   backup_restore: ['Restore', 'Restoring', 'restored'],
 };
+
+export function projectJobPhase(job: ActionNotificationJob) {
+  if (job.status === 'queued') return 'Queued';
+  if (job.type === 'uninstall_app') return 'Removing';
+  return projectActions[job.type ?? '']?.[1] ?? 'Updating';
+}
 
 function projectFeedback(job: ActionNotificationJob, subject?: string) {
   const name = subject || projectJobName(job);

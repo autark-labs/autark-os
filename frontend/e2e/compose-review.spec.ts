@@ -410,3 +410,55 @@ test('one project popup follows the job through queue, progress and completion w
   await expect(page.locator('summary').filter({ hasText: 'Test app installed' })).toHaveCount(1);
   expect(receipts).toBe(0);
 });
+
+for (const width of [320, 1440]) {
+  test('My Apps keeps one fixed-height card through an install at ' + width + 'px', async ({ page }, testInfo) => {
+    await installMockApi(page, 'idle');
+    await page.setViewportSize({ width, height: 900 });
+    const project = { ...plan, id: 'project-test', template: template.id, status: 'Running', services: ['web'] };
+    const job = {
+      jobId: 'install', subjectId: project.id, status: 'queued', type: 'install_app',
+      steps: [{ id: 'compose:test', status: 'pending', label: 'Install Test app' }],
+      createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    };
+    let registered = false;
+    await page.route('**/api/discover/projects', route => route.fulfill({ json: [template] }));
+    await page.route('**/api/jobs', route => route.fulfill({ json: [job] }));
+    await page.route('**/api/application-state**', route => route.fulfill({ json: {
+      updatedAt: new Date().toISOString(), applications: [], projects: registered ? [project] : [],
+    } }));
+    await page.goto('/apps');
+    const card = page.getByRole('article').filter({ hasText: template.name });
+    const status = card.getByRole('status');
+    const height = () => card.evaluate(el => el.getBoundingClientRect().height);
+    await expect(status).toHaveText('Queued');
+    await expect(card.getByRole('progressbar')).toHaveCount(0);
+    await card.getByRole('button', { name: 'View activity' }).click();
+    await expect(page.getByRole('dialog', { name: 'Activity' })).toContainText('Test app queued');
+    await page.keyboard.press('Escape');
+    const queuedHeight = await height();
+
+    job.status = 'running';
+    await expect(status).toHaveText('Installing');
+    await expect(status.getByRole('progressbar')).toBeVisible();
+    expect(await height()).toEqual(queuedHeight);
+    registered = true;
+    await page.getByRole('button', { name: 'Refresh status' }).click();
+    await expect(card.getByRole('link', { name: 'Manage Test app' })).toBeVisible();
+    await expect(card).toHaveCount(1);
+    await expect(status).toHaveText('Installing');
+    await expect(card).not.toContainText('Running');
+    await expect(card.locator('.feedback-card')).toHaveCount(0);
+    await expect(card.getByRole('link', { name: 'Open' })).toHaveCount(0);
+    expect(await height()).toEqual(queuedHeight);
+    expect(await status.getByText('Installing').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(await status.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await card.screenshot({ path: testInfo.outputPath('installing-card.png') });
+
+    job.status = 'succeeded';
+    await expect(status).toHaveText('Running');
+    await expect(card.getByRole('progressbar')).toHaveCount(0);
+    expect(await height()).toEqual(queuedHeight);
+    expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  });
+}

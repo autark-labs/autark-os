@@ -1,10 +1,12 @@
 import { useState, type CSSProperties } from 'react';
-import { AppWindow, ArrowUpRight, ChevronRight, Plus, RefreshCw, Settings2 } from 'lucide-react';
+import { AppWindow, ArrowUpRight, ChevronRight, Clock3, LoaderCircle, Plus, RefreshCw, Settings2 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { apiErrorMessage } from '@/api/httpClient';
 import { ApplicationStateContent } from '@/components/autark-os/ApplicationStateNotice';
 import { ProjectControls, StartProject, useLifecycleAction } from '@/components/autark-os/ComposeProjects';
-import { JobProgress } from '@/components/autark-os/JobProgress';
+import { JobTrack } from '@/components/autark-os/JobFeedback';
+import { openInstallActivity } from '@/lib/actionNotifications';
+import { installationTemplate, projectJobName, projectJobPhase } from '@/lib/actionNotifications.logic';
 import { RestoreProject } from '@/components/autark-os/ProjectBackup';
 import { ProjectIcon } from '@/components/autark-os/ProjectIcon';
 import { ProjectDialogContent, ProjectDialogBody } from '@/components/autark-os/ProjectDialogContent';
@@ -24,55 +26,74 @@ import { EditProjectDialog } from '../MarketplacePage/ComposeDialog';
 import { applicationDeepLinkForManagedApp } from './extensions/ApplicationsPage.deepLinks';
 import { AppTotals, projectColor, ProjectReadings } from './ProjectReadings';
 
+function CardStatus({ status, job }: { status?: string; job?: AutarkOsJob }) {
+  const queued = job?.status === 'queued';
+  const phase = job ? projectJobPhase(job) : status;
+  const color = job ? 'text-cyan-200' : status === 'Running' ? 'text-emerald-200' : 'text-slate-300';
+  return (
+    <span role="status" className={'flex h-4 items-center gap-1.5 text-xs ' + color}>
+      {!job ? <span className="size-1.5 rounded-full bg-current" /> : queued ? (
+        <Clock3 aria-hidden className="size-3.5 shrink-0" />
+      ) : (
+        <LoaderCircle aria-hidden className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
+      )}
+      <span className="shrink-0">{phase}</span>
+      {job && !queued && <JobTrack label={phase + ' progress'} />}
+    </span>
+  );
+}
+
 function ProjectCard({
+  name,
   app,
   template,
   samples,
   job,
   stale,
 }: {
-  app: ProjectView;
+  name: string;
+  app?: ProjectView;
   template?: ProjectTemplate;
   samples?: ProjectUsage[];
   job?: AutarkOsJob;
   stale: boolean;
 }) {
   const { mutation, run } = useLifecycleAction();
-  const url = app.status === 'Running' ? projectUrl(app) : null;
-  const manage = applicationDeepLinkForManagedApp(app.id);
-  const ready = !stale && !job && !mutation.isPending;
+  const url = app && projectUrl(app);
+  const manage = app && applicationDeepLinkForManagedApp(app.id);
+  const ready = app && !stale && !job && !mutation.isPending;
   const quick = 'relative flex items-center gap-1 rounded-full bg-slate-700/80 px-4 py-2 text-cyan-200 hover:bg-slate-600';
   return (
     <article
       className="project-card relative flex min-w-0 flex-col gap-5 rounded-2xl border border-white/10 p-5"
-      style={{ '--project-tone': projectColor(app) } as CSSProperties}
+      style={{ '--project-tone': projectColor(app ?? { id: job?.subjectId ?? name, template: template?.id }) } as CSSProperties}
     >
       <div className="flex items-center gap-3">
-        <ProjectIcon template={template} name={app.name} />
-        <div className="min-w-0">
-          <h2 className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{app.name}</h2>
-          <span
-            className={'flex items-center gap-1.5 text-xs ' + (app.status === 'Running' ? 'text-emerald-200' : 'text-slate-300')}
-          >
-            <span className="size-1.5 rounded-full bg-current" />
-            {app.status}
-          </span>
+        <ProjectIcon template={template} name={name} />
+        <div className="min-w-0 flex-1">
+          <h2 className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{name}</h2>
+          <CardStatus status={app?.status} job={job} />
         </div>
         <ChevronRight className="ml-auto size-4 shrink-0 text-slate-300" />
       </div>
       <ProjectReadings project={app} samples={samples} />
-      {job && <JobProgress job={job} subjectLabel={app.name} compact />}
       {mutation.error && <p role="alert">{apiErrorMessage(mutation.error)}</p>}
-      <div className="mt-auto flex min-h-12 items-center justify-between gap-2 border-t border-white/10 pt-3 text-[13px] font-semibold">
-        <Link
-          className="flex items-center gap-2 text-slate-200 after:absolute after:inset-0 after:rounded-2xl hover:text-white"
-          aria-label={'Manage ' + app.name}
-          to={manage}
-        >
-          <Settings2 className="size-4" />
-          Manage
-        </Link>
-        {ready &&
+      <div className="mt-auto flex min-h-[3.125rem] items-center justify-between gap-2 border-t border-white/10 pt-3 text-[13px] font-semibold">
+        {manage ? (
+          <Link
+            className="flex items-center gap-2 text-slate-200 after:absolute after:inset-0 after:rounded-2xl hover:text-white"
+            aria-label={'Manage ' + name}
+            to={manage}
+          >
+            <Settings2 className="size-4" />
+            Manage
+          </Link>
+        ) : (
+          <button className="cursor-pointer text-cyan-200 after:absolute after:inset-0 hover:text-white" onClick={openInstallActivity}>
+            View activity
+          </button>
+        )}
+        {ready && manage &&
           (projectStopped(app) ? (
             <StartProject start={() => run(app, 'start')} />
           ) : url ? (
@@ -107,12 +128,20 @@ export function ApplicationsPage() {
   const templates = new Map(catalog.data?.map(t => [t.id, t]));
   const template = templates.get(selected?.template ?? '');
   const active = activeJobs(jobs.data);
-  const pending = active.filter(
-    job => ['install_app', 'backup_restore'].includes(job.type) && job.subjectId?.startsWith('project-') && !projects.some(app => app.id === job.subjectId),
-  );
+  const query = search.trim().toLowerCase();
+  // A queued install has an ID before its project appears in the inventory.
+  const pending = active
+    .filter(job => ['install_app', 'backup_restore'].includes(job.type) &&
+      job.subjectId?.startsWith('project-') && !projects.some(app => app.id === job.subjectId))
+    .map(job => {
+      const template = templates.get(installationTemplate(job) ?? '');
+      const name = projectJobName(job) ?? template?.name ?? (job.type === 'backup_restore' ? 'Restored app' : 'New app');
+      return { job, template, name };
+    });
+  const pendingMatches = pending.filter(item => !filter && item.name.toLowerCase().includes(query));
   const matches = projects.filter(
     app =>
-      app.name.toLowerCase().includes(search.trim().toLowerCase()) &&
+      app.name.toLowerCase().includes(query) &&
       (!filter ||
         (filter === 'Server only'
           ? projectAudience(app) === 'Server only'
@@ -151,9 +180,6 @@ export function ApplicationsPage() {
       </ExtensionActionTarget>
       <ApplicationStateContent>
         {stale && <p role="alert">Showing the last known status. Refresh before managing apps.</p>}
-        {pending.map(job => (
-          <JobProgress job={job} key={job.jobId} compact />
-        ))}
         {!!state.applications.length && (
           <ProjectPanel tone="warning">
             <h2 className="font-semibold">Found on this server</h2>
@@ -177,15 +203,19 @@ export function ApplicationsPage() {
             </Primary>
           </ProjectPanel>
         )}
-        {projects.length > 0 && (
+        {(projects.length > 0 || pending.length > 0) && (
           <>
-            <AppTotals projects={projects} samples={samples} capacity={metrics.data?.totalMemoryBytes} />
+            {!!projects.length && <AppTotals projects={projects} samples={samples} capacity={metrics.data?.totalMemoryBytes} />}
             <LibraryFilters filters={['Running', 'Stopped', 'Server only']} value={filter} change={setFilter} />
-            {!matches.length && <p>No apps match your search.</p>}
+            {!matches.length && !pendingMatches.length && <p>No apps match your search.</p>}
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(19rem,100%),1fr))] gap-5">
+              {pendingMatches.map(item => (
+                <ProjectCard key={item.job.subjectId} {...item} stale={stale} />
+              ))}
               {matches.map(app => (
                 <ProjectCard
                   key={app.id}
+                  name={app.name}
                   app={app}
                   stale={stale}
                   template={templates.get(app.template ?? '')}

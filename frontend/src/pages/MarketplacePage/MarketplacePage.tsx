@@ -12,12 +12,12 @@ import { ProjectDarkControlButton as Control } from '@/components/primitives/Pro
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { ExtensionActionTarget } from '@/extensions/ExtensionActionTarget';
 import { ExtensionSlot } from '@/extensions/ExtensionSlot';
-import { OPEN_ACTIVITY_EVENT } from '@/lib/actionNotifications';
+import { openInstallActivity } from '@/lib/actionNotifications';
+import { installationTemplate } from '@/lib/actionNotifications.logic';
 import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
 import { useProjectCatalog } from '@/repositories/discoverRepository';
 import { activeJobs, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
 import { downloadSize, type ProjectTemplate } from '@/types/compose';
-import type { AutarkOsJob } from '@/types/jobs';
 import { applicationDeepLinkForManagedApp } from '../ApplicationsPage/extensions/ApplicationsPage.deepLinks';
 import { ComposeDialog } from './ComposeDialog';
 import { Cinema, Vinyl } from './StoreArtwork';
@@ -30,15 +30,6 @@ const collections = [
   { title: 'Build your homelab', ids: ['uptime-kuma', 'gogs', 'it-tools', 'redmine', 'mosquitto', 'gitea'] },
 ];
 const featured = new Set(collections.flatMap(group => group.ids));
-
-function openInstallActivity() {
-  window.dispatchEvent(new CustomEvent(OPEN_ACTIVITY_EVENT, { detail: { tab: 'now' } }));
-}
-
-function installationTemplate(job: AutarkOsJob) {
-  const step = job.steps[0]?.id;
-  return step?.startsWith('compose:') ? step.slice('compose:'.length) : undefined;
-}
 
 export default function MarketplacePage() {
   const catalog = useProjectCatalog();

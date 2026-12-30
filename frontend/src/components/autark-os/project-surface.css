@@ -193,3 +193,13 @@ main.library-page > div {
 .project-card {
   background: linear-gradient(140deg, color-mix(in srgb, var(--project-tone), #142136 19%), #142136 57%);
 }
+.project-card .job-track {
+  flex: 0 1 4rem;
+  min-width: 0;
+  height: 4px;
+  margin: 0 0 0 0.125rem;
+  background: #ffffff30;
+}
+.project-card .job-track::after {
+  background-color: var(--color-cyan-300);
+}
