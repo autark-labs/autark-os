@@ -5,6 +5,10 @@ import type { AutarkOsJob } from '@/types/jobs';
 const projects = '/api/discover/projects';
 
 export const DiscoverAPIClient = {
+  async projectLogs(id: string, service: string, signal: AbortSignal) {
+    return (await httpClient.get<string[]>(projects + '/' + id + '/logs', { params: { service }, signal })).data;
+  },
+
   async projectUsage() {
     return (await httpClient.get<Record<string, ProjectUsage>>(projects + '/usage')).data;
   },
@@ -25,7 +29,7 @@ export const DiscoverAPIClient = {
   async runProject(action: ProjectAction) {
     if ('reviewId' in action) {
       const path = action.projectId ? '/' + action.projectId + '/redeploy' : '/install';
-      return (await httpClient.post<AutarkOsJob>(projects + path, { reviewId: action.reviewId, approved: true })).data;
+      return (await httpClient.post<AutarkOsJob>(projects + path, { reviewId: action.reviewId, approved: true, manageYaml: action.manageYaml })).data;
     }
     return (await httpClient.post<AutarkOsJob>([projects, action.id, action.action].join('/'), {})).data;
   },

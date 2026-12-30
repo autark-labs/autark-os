@@ -36,6 +36,7 @@ class ProjectEditTests {
     private final DockerInventoryService inventory = mock(DockerInventoryService.class);
     private final SystemCommandRunner commands = mock(SystemCommandRunner.class);
     @TempDir Path root;
+    private DockerOwnershipService owner;
     private ComposeProjects projects;
     private ComposeProjects.Registration saved;
     private String project;
@@ -47,7 +48,7 @@ class ProjectEditTests {
     void install() throws Exception {
         var layout = mock(RuntimeLayout.class);
         when(layout.runtimeRoot()).thenReturn(root);
-        var owner = new DockerOwnershipService(() -> new AutarkOsIdentity("instance", "test", root.toString(),
+        owner = new DockerOwnershipService(() -> new AutarkOsIdentity("instance", "test", root.toString(),
                 "hash", Instant.now(), 1), () -> "test", false);
         project = owner.composeProject(ID);
         projects = new ComposeProjects(layout, owner, inventory, docker, commands, tailscale);
@@ -137,7 +138,7 @@ class ProjectEditTests {
         when(docker.stop(any(), eq(project))).thenReturn(OK);
         var success = new TailscaleServeResult(true, URL, "", List.of());
         when(tailscale.serveHttps(18080)).thenReturn(success);
-        assertThat(projects.redeploy(ID, saved.revision(), plan)).isTrue();
+        projects.redeploy(ID, saved.revision(), plan);
         var installed = projects.current(ID, null);
         assertThat(ProjectEdit.settings(installed, templates).privateAccess()).isTrue();
         assertThat(projects.views(live).getFirst().privateUrl()).isNull();
@@ -150,15 +151,78 @@ class ProjectEditTests {
         verify(docker, never()).down(any(), any());
         routes(LINK);
         when(tailscale.disableHttps(18080, 18080)).thenReturn(success);
-        assertThat(projects.apply(ID, "stop")).isTrue();
+        projects.apply(ID, "stop");
         assertThat(dir.resolve("private-link")).doesNotExist();
         routes();
-        assertThat(projects.apply(ID, "start")).isTrue();
+        projects.apply(ID, "start");
         verify(tailscale, times(2)).serveHttps(18080);
         routes(LINK);
-        assertThat(projects.redeploy(ID, installed.revision(), saved.plan())).isTrue();
+        projects.redeploy(ID, installed.revision(), saved.plan());
         assertThat(projects.views(live).getFirst().privateAccess()).isFalse();
         assertThat(dir.resolve("private-link")).doesNotExist();
+    }
+
+    private void inspect(String containerId, String service) throws Exception {
+        var labels = owner.labels(ID, ID, project);
+        labels.put("com.docker.compose.project", project);
+        labels.put("com.docker.compose.service", service);
+        String row = containerId + "\t" + new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(labels);
+        when(commands.run("docker", "inspect", "--type=container", "--format", "{{.Id}}\t{{json .Config.Labels}}",
+                "--", "inventory")).thenReturn(new SystemCommandRunner.CommandExecutionResult(0, row));
+    }
+
+    @Test
+    void serviceLogsPinTheOwnedContainerAndFilterCredentials() throws Exception {
+        String containerId = "a".repeat(64);
+        when(inventory.requireFresh()).thenReturn(running("127.0.0.1:18080->7745/tcp"));
+        inspect(containerId, "inventory");
+        String key = Files.readString(dir.resolve(".env")).trim().split("=")[1];
+        when(commands.run("docker", "logs", "--tail", "80", "--", containerId)).thenReturn(
+                new SystemCommandRunner.CommandExecutionResult(0, List.of("Ready", "password: private data",
+                        "Bearer abc", "key " + key, "http://test:pass@example.com", "peer 192.168.1.2",
+                        "oops [line truncated]"), false),
+                new SystemCommandRunner.CommandExecutionResult(1, "raw Docker error " + key));
+        var logs = projects.logs(ID, "inventory");
+        assertThat(logs).contains("Ready", "peer [lan-ip-redacted]");
+        assertThat(String.join(" ", logs)).doesNotContain(key, "abc", "private data", "test:pass", "oops");
+        assertThatThrownBy(() -> projects.logs(ID, "inventory")).hasMessageContaining("could not read")
+                .hasMessageNotContaining("raw Docker").hasMessageNotContaining(key);
+    }
+
+    @Test
+    void noLogReadForMissingForeignOrReplacedContainers() throws Exception {
+        assertThatThrownBy(() -> projects.logs(ID, "--all")).hasMessageContaining("Choose a service");
+        assertThatThrownBy(() -> projects.logs(ID, "inventory")).hasMessageContaining("no container");
+        when(inventory.requireFresh()).thenReturn(DockerInventorySnapshot.available(Instant.now(), "instance",
+                List.of(container("inventory", "Up", DockerResourceOwnership.FOREIGN))));
+        assertThatThrownBy(() -> projects.logs(ID, "inventory")).isInstanceOf(ComposePlan.Invalid.class);
+        verifyNoInteractions(commands);
+        when(inventory.requireFresh()).thenReturn(running(""));
+        inspect("b".repeat(64), "database");
+        assertThatThrownBy(() -> projects.logs(ID, "inventory")).hasMessageContaining("container changed");
+        verify(commands, never()).run(eq("docker"), eq("logs"), anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void failureGuidanceNeverEchoesDockerOutput() {
+        assertThat(ComposeProjects.failureHint(List.of("unauthorized: private data"), "other"))
+                .contains("registry").doesNotContain("private data");
+        assertThat(ComposeProjects.failureHint(List.of("bind: address already in use"), "other")).contains("port");
+        assertThat(ComposeProjects.failureHint(List.of("no matching manifest for linux/arm64"), "other")).contains("processor");
+        assertThat(ComposeProjects.failureHint(List.of("no space left on device"), "other")).contains("storage");
+        assertThat(ComposeProjects.failureHint(List.of("arbitrary credentials"), "other")).isEqualTo("other");
+    }
+
+    @Test
+    void previewAndFailedDeployDoNotTransferSettingsOwnership() throws Exception {
+        var next = edited();
+        assertThat(next.ownerManaged()).isTrue();
+        assertThat(ProjectEdit.changes(saved.plan(), next)).anyMatch(line -> line.contains("settings form"));
+        assertThat(projects.current(ID, null).plan().ownerManaged()).isFalse();
+        when(docker.up(any(), eq(project))).thenReturn(FAILURE, OK);
+        when(docker.stop(any(), eq(project))).thenReturn(OK);
+        assertThatThrownBy(() -> projects.redeploy(ID, saved.revision(), next)).hasMessageContaining("restored");
+        assertThat(ProjectEdit.settings(projects.current(ID, null), templates).ownerManaged()).isFalse();
     }
 
     private ComposePlan edited() {
@@ -168,25 +232,51 @@ class ProjectEditTests {
     }
 
     @Test
-    void rawThenGuidedEditPreserveTheInstalledDocumentAndSecrets() throws Exception {
+    void approvedYamlHandoffDisablesGuidedRewritesAndRetainsDataAndKeys() throws Exception {
         String env = Files.readString(dir.resolve(".env"));
         when(docker.up(dir.resolve("compose.yaml"), project)).thenReturn(OK);
-        assertThat(projects.redeploy(ID, saved.revision(), edited())).isTrue();
+        projects.redeploy(ID, saved.revision(), edited());
         var next = projects.current(ID, null);
         var settings = ProjectEdit.settings(next, templates);
-        assertThat(settings.fields()).singleElement().satisfies(field -> assertThat(field.initial()).isEqualTo("Europe/London"));
+        assertThat(settings.ownerManaged()).isTrue();
+        assertThat(settings.fields()).isEmpty();
+        assertThat(settings.yaml()).contains("Europe/London");
         assertThat(settings.yaml()).contains("${API_KEY_PEPPER}", "inventory:/data").doesNotContain("AUTARK_GENERATED_", "labels:");
         assertThat(next.template()).isEqualTo("homebox");
         assertThat(next.revision()).isNotEqualTo(saved.revision());
         var change = new ProjectEdit(next.revision(), "Lab", Map.of("inventory.TZ", "Asia/Tokyo"), 18082, null, true, false);
-        var plan = change.resolve(next, templates, "192.168.1.10", i -> i);
-        assertThat(projects.redeploy(ID, next.revision(), plan)).isTrue();
+        assertThatThrownBy(() -> change.resolve(next, templates, "192.168.1.10", i -> i)).hasMessageContaining("Edit Compose");
+        var yaml = settings.yaml().replace("Europe/London", "Asia/Tokyo").replace("18080:", "18082:");
+        var plan = new ProjectEdit(next.revision(), "Lab", null, null, yaml, true, false)
+                .resolve(next, templates, "192.168.1.10", i -> i);
+        projects.redeploy(ID, next.revision(), plan);
         assertThat(Files.readString(dir.resolve("compose.yaml"))).contains("Asia/Tokyo", "192.168.1.10:18082:7745",
                 "inventory:/data", "AUTARK_GENERATED_API_KEY_PEPPER").doesNotContain(env.trim().split("=")[1]);
         assertThat(Files.readString(dir.resolve(".env"))).isEqualTo(env);
         assertThatThrownBy(() -> projects.redeploy(ID, saved.revision(), edited())).hasMessageContaining("Settings changed");
         verify(docker, times(2)).up(dir.resolve("compose.yaml"), project);
         verify(docker, never()).down(any(), any());
+    }
+
+    @Test
+    void removingAndStartingContainersRetainsOwnerYamlAndGeneratedKeys() throws Exception {
+        Path file = dir.resolve("compose.yaml");
+        when(docker.up(file, project)).thenReturn(OK);
+        when(docker.restart(file, project)).thenReturn(OK);
+        when(docker.down(file, project)).thenReturn(OK);
+        projects.redeploy(ID, saved.revision(), edited());
+        var approved = projects.current(ID, null);
+        String keys = Files.readString(dir.resolve(".env"));
+        projects.apply(ID, "restart");
+        projects.apply(ID, "remove");
+        assertThat(projects.current(ID, null)).isEqualTo(approved);
+        projects.apply(ID, "start");
+        verify(docker).restart(file, project);
+        verify(docker).down(file, project);
+        verify(docker, times(2)).up(file, project);
+        assertThat(projects.current(ID, null).plan().ownerManaged()).isTrue();
+        assertThat(Files.readString(file)).contains("inventory:/data", "Europe/London");
+        assertThat(Files.readString(dir.resolve(".env"))).isEqualTo(keys);
     }
 
     @Test
@@ -207,7 +297,8 @@ class ProjectEditTests {
         Path file = dir.resolve("compose.yaml");
         String yaml = Files.readString(file);
         when(docker.pull(any(), eq(project))).thenReturn(FAILURE, OK);
-        assertThat(projects.redeploy(ID, saved.revision(), edited())).isFalse();
+        assertThatThrownBy(() -> projects.redeploy(ID, saved.revision(), edited()))
+                .hasMessageContaining("download the image").hasMessageNotContaining("private diagnostics");
         verify(docker, never()).up(any(), any());
         when(docker.up(file, project)).thenReturn(FAILURE, OK);
         when(docker.stop(file, project)).thenReturn(OK);

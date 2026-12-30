@@ -70,7 +70,7 @@ function initialDraft({ installed, source, template }: Props): ProjectDraft {
       name: installed.name,
       lan: installed.lan,
       privateAccess: installed.privateAccess,
-      ...(source === 'compose' ? { yaml: installed.yaml } : { hostPort: installed.port || undefined }),
+      ...(source === 'compose' || installed.ownerManaged ? { yaml: installed.yaml } : { hostPort: installed.port || undefined }),
     };
   if (template) return { template: template.id };
   return source === 'image' ? { image: '' } : { yaml: '' };
@@ -212,6 +212,15 @@ function ProjectWorkflow(props: Props) {
             </dl>
           )}
         </DialogHeader>
+        {draft.yaml !== undefined && !installed?.ownerManaged && (
+          <div className="project-decision">
+            <h3 className="font-semibold">You’ll manage the Compose file</h3>
+            <p className="mt-1 text-sm">
+              After you {installed ? 'redeploy' : 'install'}, future changes use the Compose editor. The guided settings form
+              will be unavailable. Autark still manages access, saved folders and generated keys.
+            </p>
+          </div>
+        )}
         {review ? (
           <ProjectReview
             review={review}
@@ -262,7 +271,11 @@ function ProjectWorkflow(props: Props) {
               checked={trusted}
               onCheckedChange={v => setTrusted(v === true)}
             />
-            <span>I trust this software and will handle setup and backups.</span>
+            <span>
+              {plan?.ownerManaged
+                ? 'I trust this software and will manage its Compose file and backups.'
+                : 'I trust this software and will handle setup and backups.'}
+            </span>
           </label>
         )}
         {review && plan ? (
@@ -277,7 +290,7 @@ function ProjectWorkflow(props: Props) {
                 disabled={!!lockReason}
                 onClick={() =>
                   install.mutate(
-                    { reviewId: review.id, projectId: draft.projectId },
+                    { reviewId: review.id, projectId: draft.projectId, manageYaml: plan.ownerManaged },
                     {
                       onSuccess: () => {
                         close();

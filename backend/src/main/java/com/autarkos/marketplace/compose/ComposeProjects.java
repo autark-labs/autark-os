@@ -43,7 +43,7 @@ public class ComposeProjects {
     }
     public record View(String id, String name, String status, String address, int port, List<String> services, String template,
                        List<String> images, Set<String> volumes, boolean privateAccess, String privateUrl,
-                       String accessIssue, List<String> internalPorts) {}
+                       String accessIssue, List<String> internalPorts, boolean ownerManaged, List<String> logServices) {}
 
     public ComposeProjects(RuntimeLayout layout, DockerOwnershipService owner, DockerInventoryService inventory,
                            DockerComposeExecutor docker, SystemCommandRunner commands, TailscaleService tailscale) {
@@ -152,7 +152,8 @@ public class ComposeProjects {
                                     .map(port -> service.service() + ":" + port)).distinct().toList() : List.<String>of();
                     result.add(new View(saved.id(), plan.name(), status, plan.address(), plan.port(),
                             services.stream().map(s -> s.service() + " · " + s.state()).toList(), saved.template(), plan.images(), plan.volumes(),
-                            plan.privateUrl() != null, url, issue, internal));
+                            plan.privateUrl() != null, url, issue, internal, plan.ownerManaged(),
+                            services.stream().map(s -> s.service()).distinct().sorted().toList()));
                 } catch (IOException | IllegalArgumentException | HostInventoryException invalid) {
                     // Never adopt a foreign or incomplete registration.
                 }
@@ -197,6 +198,22 @@ public class ComposeProjects {
         }
         access.disconnect(plan);
         Files.delete(dir.resolve("private-link"));
+    }
+
+    List<String> logs(String id, String service) {
+        try {
+            var saved = current(id, null);
+            var declared = ComposePlan.mapping(ComposePlan.parse(saved.plan().yaml()).get("services"));
+            require(declared.containsKey(service), "Choose a service from this project.");
+            var matches = containers(id, inventory.requireFresh()).stream()
+                    .filter(c -> service.equals(c.runtimeStatus().service())).toList();
+            require(matches.size() == 1, "This service changed or has no container. Refresh My Apps and try again.");
+            return ProjectLogs.read(commands, owner, id, service, matches.getFirst().observed().name());
+        } catch (ComposePlan.Invalid invalid) {
+            throw invalid;
+        } catch (IOException | RuntimeException failure) {
+            throw new ComposePlan.Invalid("Could not verify this service. Check Docker and refresh My Apps.");
+        }
     }
 
     // Only sample while My Apps is open. A stats failure must never block inventory refresh.
@@ -250,12 +267,29 @@ public class ComposeProjects {
         return saved;
     }
 
-    private boolean prepare(Path compose, String project) {
-        return commands.run("docker", "compose", "-p", project, "-f", compose.toString(), "config", "--quiet").successful()
-                && docker.pull(compose, project).successful();
+    private void prepare(Path compose, String project) {
+        require(commands.run("docker", "compose", "-p", project, "-f", compose.toString(), "config", "--quiet").successful(),
+                "Docker could not validate the Compose file. Check the service settings and generated keys before retrying.");
+        var pull = docker.pull(compose, project);
+        if (!pull.successful()) throw new ComposePlan.Invalid(failureHint(pull.output(),
+                "Could not download the image. Check the image name, tag and server connection, then retry."));
     }
 
-    boolean redeploy(String id, String revision, ComposePlan plan) throws IOException {
+    // Classify failures without putting Docker output or environment values in Activity.
+    static String failureHint(List<String> output, String fallback) {
+        String text = String.join(" ", output).toLowerCase(Locale.ROOT);
+        if (text.contains("no space left")) return "The server ran out of storage. Free space and try again.";
+        if (text.contains("port is already allocated") || text.contains("address already in use"))
+            return "The server port is in use. Choose a different port and review the change.";
+        if (text.contains("no matching manifest") || text.contains("exec format error"))
+            return "This image may not support your server’s processor. Choose a compatible image or tag.";
+        if (text.contains("pull access denied") || text.contains("unauthorized"))
+            return "The registry denied access. Check the image name and the server’s registry permissions.";
+        if (text.contains("manifest unknown")) return "The registry could not find this image version. Check the tag or digest.";
+        return fallback;
+    }
+
+    void redeploy(String id, String revision, ComposePlan plan) throws IOException {
         var saved = current(id, revision);
         ProjectEdit.changes(saved.plan(), plan);
         String project = owner.composeProject(id);
@@ -267,7 +301,7 @@ public class ComposeProjects {
         Path registration = Files.createTempFile(dir, "proposed-", ".json");
         try {
             Files.writeString(staged, plan.runtimeYaml(owner.labels(id, id, project)));
-            if (!prepare(staged, project)) return false;
+            prepare(staged, project);
             current(id, revision);
             var original = containers(id, inventory.requireFresh());
             boolean changingLink = !Objects.equals(saved.plan().privateUrl(), plan.privateUrl());
@@ -280,12 +314,14 @@ public class ComposeProjects {
                 Files.move(staged, compose, ATOMIC_MOVE);
                 var next = new Registration(id, saved.instance(), plan, checksum(dir), saved.template(), UUID.randomUUID().toString());
                 Files.write(registration, JSON.writeValueAsBytes(next));
-                if (docker.up(compose, project).successful()) {
-                    Files.move(registration, dir.resolve("project.json"), ATOMIC_MOVE);
-                    committed = true;
-                    connect(dir, id, plan);
-                    return true;
+                var result = docker.up(compose, project);
+                if (!result.successful()) {
+                    throw new ComposePlan.Invalid("Redeploy failed. The previous configuration was restored. "
+                            + failureHint(result.output(), "Check service logs in My Apps before trying again."));
                 }
+                Files.move(registration, dir.resolve("project.json"), ATOMIC_MOVE);
+                committed = true;
+                connect(dir, id, plan);
             } finally {
                 if (!committed) {
                     Files.move(backup, compose, ATOMIC_MOVE);
@@ -294,7 +330,6 @@ public class ComposeProjects {
                 }
                 Files.deleteIfExists(backup);
             }
-            throw new ComposePlan.Invalid("Redeploy failed. The previous configuration was restored. Check My Apps.");
         } finally {
             Files.deleteIfExists(staged);
             Files.deleteIfExists(registration);
@@ -309,7 +344,7 @@ public class ComposeProjects {
         require(restored, "Previous settings restored, but services need attention. Check My Apps.");
     }
 
-    boolean apply(String id, String action) throws IOException {
+    void apply(String id, String action) throws IOException {
         var plan = current(id, null).plan();
         Path dir = root.resolve(id);
         String project = owner.composeProject(id);
@@ -319,14 +354,18 @@ public class ComposeProjects {
         boolean closing = "stop".equals(action) || "remove".equals(action);
         if (closing) disconnect(dir, plan);
         else if ("install".equals(action) || "start".equals(action)) access.check(plan, ownsLink(dir, plan));
-        boolean applied = switch (action) {
-            case "stop" -> docker.stop(compose, project).successful();
-            case "restart" -> docker.restart(compose, project).successful();
-            case "remove" -> docker.down(compose, project).successful();
-            case "install", "start" -> prepare(compose, project) && docker.up(compose, project).successful();
+        var result = switch (action) {
+            case "stop" -> docker.stop(compose, project);
+            case "restart" -> docker.restart(compose, project);
+            case "remove" -> docker.down(compose, project);
+            case "install", "start" -> {
+                prepare(compose, project);
+                yield docker.up(compose, project);
+            }
             default -> throw new ComposePlan.Invalid("Unsupported action.");
         };
-        if (applied && !closing) connect(dir, id, plan);
-        return applied;
+        if (!result.successful()) throw new ComposePlan.Invalid(failureHint(result.output(),
+                "Docker could not " + action + " this app. Check the services and logs in My Apps."));
+        if (!closing) connect(dir, id, plan);
     }
 }

@@ -26,6 +26,7 @@ export type ProjectTemplate = {
 };
 
 export type ProjectSettings = {
+  ownerManaged?: boolean;
   revision: string;
   name: string;
   fields: ProjectField[];
@@ -56,6 +57,7 @@ export type ProjectReview = {
   changes: string[];
   id: string;
   plan: {
+    ownerManaged?: boolean;
     name: string;
     images: string[];
     volumes: string[];
@@ -72,6 +74,8 @@ export type ProjectView = {
   name: string;
   status: string;
   services: string[];
+  logServices?: string[];
+  ownerManaged?: boolean;
   privateAccess?: boolean;
   privateUrl?: string | null;
   accessIssue?: string | null;
@@ -84,7 +88,7 @@ export type ProjectView = {
 };
 
 export type ProjectAction =
-  { reviewId: string; projectId?: string } | { id: string; action: 'start' | 'stop' | 'restart' | 'remove' };
+  { reviewId: string; projectId?: string; manageYaml?: boolean } | { id: string; action: 'start' | 'stop' | 'restart' | 'remove' };
 
 export function projectAudience(project: ProjectView) {
   if (!project.port) return 'No web page';

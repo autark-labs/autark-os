@@ -7,6 +7,7 @@ import { showActionNotification } from '@/lib/actionNotifications';
 import { useProjectAction } from '@/repositories/discoverRepository';
 import { terminalJob, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
 import { projectAudience, projectStopped, projectUrl, type ProjectView } from '@/types/compose';
+import { ProjectLogs } from './ProjectLogs';
 import { centerInDialog, ProjectDisclosure } from './ProjectDialogContent';
 
 type Lifecycle = 'start' | 'stop' | 'restart' | 'remove';
@@ -81,7 +82,7 @@ export function ProjectControls({
   }, [mutation.error]);
   function connection() {
     if (stopped) return ['This app is stopped', 'Start it when you want to use it again.'];
-    if (!live) return [project.status, 'Check the service status below.'];
+    if (!live) return [project.status, 'Check Services & storage, then open Service logs for the affected service.'];
     if (project.accessIssue) return ['Check app access', project.accessIssue];
     if (!project.port)
       return [
@@ -172,7 +173,7 @@ export function ProjectControls({
                           </a>
                         </Button>
                       ) : (
-                        <Button className="project-primary" onClick={() => onEdit(false)}>
+                        <Button className="project-primary" onClick={() => onEdit(!!project.ownerManaged)}>
                           Change access
                         </Button>
                       ))}
@@ -191,15 +192,20 @@ export function ProjectControls({
           )}
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" className="flex-1" onClick={() => onEdit(false)}>
-            <Settings2 />
-            Edit settings
-          </Button>
+          {!project.ownerManaged && (
+            <Button variant="outline" className="flex-1" onClick={() => onEdit(false)}>
+              <Settings2 />
+              Edit settings
+            </Button>
+          )}
           <Button variant="outline" className="flex-1" onClick={() => onEdit(true)}>
             <FileCode2 />
             Edit Compose
           </Button>
         </div>
+        {project.ownerManaged && (
+          <p className="text-sm text-slate-700">You manage the Compose file. Use Edit Compose for settings and access.</p>
+        )}
       </fieldset>
       <div className="grid grid-cols-1 [&_details+details]:border-t-0">
         <ProjectDisclosure icon={Boxes} title="Services & storage">
@@ -209,6 +215,7 @@ export function ProjectControls({
           <p>{project.volumes.length ? 'Saved folders · ' + project.volumes.join(', ') : 'No saved folders'}</p>
           <p>Keep separate backups of your data and private keys.</p>
         </ProjectDisclosure>
+        <ProjectLogs key={project.id} id={project.id} services={project.logServices ?? []} />
         <ProjectDisclosure icon={Code2} title="Technical details">
           {project.port > 0 && webAddress && !project.accessIssue && (
             <p>

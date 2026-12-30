@@ -28,6 +28,17 @@ export function useProjectSettings(id: string) {
   });
 }
 
+export function useProjectLogs(id: string, service: string) {
+  return useQuery({
+    queryKey: ['project-logs', id, service],
+    queryFn: ({ signal }) => DiscoverAPIClient.projectLogs(id, service, signal),
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+}
+
 export function useProjectPreview() {
   return useMutation({ mutationFn: DiscoverAPIClient.reviewProject });
 }

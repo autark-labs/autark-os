@@ -82,7 +82,8 @@ class ProjectTemplates {
                 List<String> env = draft.environment() == null ? List.of() : draft.environment().lines().filter(s -> !s.isBlank()).toList();
                 text = single(draft.image(), draft.webPort(), folders, env);
             }
-            return ComposePlan.build(draft.name(), text, Map.of(), null, address, ports);
+            var plan = ComposePlan.build(draft.name(), text, Map.of(), null, address, ports);
+            return draft.yaml() == null ? plan : plan.ownerYaml();
         }
         require(draft.yaml() == null && draft.image() == null, "Switch to the editor before changing the source.");
         Template template = list().stream().filter(t -> t.id().equals(draft.template())).findFirst()

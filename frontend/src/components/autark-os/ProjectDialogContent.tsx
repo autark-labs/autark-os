@@ -54,11 +54,17 @@ export function centerInDialog(target: HTMLElement) {
   });
 }
 
-export function ProjectDisclosure({ title, icon: Icon, children }: { title: string; icon: LucideIcon; children: ReactNode }) {
+export function ProjectDisclosure({ title, icon: Icon, children, onOpenChange }: {
+  title: string;
+  icon: LucideIcon;
+  children: ReactNode;
+  onOpenChange?: (open: boolean) => void;
+}) {
   return (
     <details
       className="group border-y border-current/15"
       onToggle={event => {
+        onOpenChange?.(event.currentTarget.open);
         if (event.currentTarget.open) centerInDialog(event.currentTarget);
       }}
     >

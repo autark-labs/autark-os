@@ -24,7 +24,7 @@ import static com.autarkos.marketplace.compose.ComposePlan.require;
 class ComposeController {
     record Review(String id, String template, ComposePlan plan, String editableYaml, Instant expires,
                   String projectId, String revision, List<String> changes) {}
-    record Approval(String reviewId, boolean approved) {}
+    record Approval(String reviewId, boolean approved, boolean manageYaml) {}
     private final Map<String, Review> pending = new LinkedHashMap<>();
     private final Map<String, Review> installing = new HashMap<>();
     private final ProjectTemplates templates;
@@ -89,6 +89,14 @@ class ComposeController {
         } catch (IOException e) {
             throw new ComposePlan.Invalid("Could not read the installed settings. Check the project files.");
         }
+    }
+
+    @GetMapping("/{id}/logs")
+    List<String> logs(@PathVariable String id, @RequestParam String service) {
+        var snapshot = state.snapshot();
+        require(!snapshot.stale() && snapshot.projects().stream().anyMatch(project -> project.id().equals(id)),
+                "Refresh My Apps to check this project before reading its logs.");
+        return projects.logs(id, service);
     }
 
     @GetMapping("/{id}/settings")
@@ -165,6 +173,7 @@ class ComposeController {
         if (edit) existing = editable(target, review.revision()).plan().port();
         else checkInventory(review.template());
         var plan = review.plan();
+        require(approval.manageYaml() == plan.ownerManaged(), "Review who will manage the Compose file before continuing.");
         if (plan.port() != 0 && plan.port() != existing) allocate(plan.port());
         String id = edit ? target : review.id();
         // The job's subject stays the unique project. Preserve its catalog identity across reloads.
@@ -192,12 +201,12 @@ class ComposeController {
     }
 
     private AutarkOsJobOutcome execute(String id, String action, Review review) {
-        String failure = "Compose could not " + action + " this project. Check the image, settings, storage and port.";
+        String failure = "Could not " + action + " this project. Check Docker and storage in Diagnostics, then refresh My Apps.";
         try {
             if ("install".equals(action)) projects.create(id, review.plan(), review.template());
-            if ("redeploy".equals(action) ? projects.redeploy(id, review.revision(), review.plan()) : projects.apply(id, action)) {
-                return AutarkOsJobOutcome.succeeded("Compose finished. Check service status in My Apps.");
-            }
+            if ("redeploy".equals(action)) projects.redeploy(id, review.revision(), review.plan());
+            else projects.apply(id, action);
+            return AutarkOsJobOutcome.succeeded("Compose finished. Check service status in My Apps.");
         } catch (ComposePlan.Invalid invalid) {
             failure = invalid.getMessage();
         } catch (IOException | RuntimeException e) {

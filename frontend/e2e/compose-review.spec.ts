@@ -70,19 +70,24 @@ test('My Apps opens the installed Compose and approves only the reviewed project
   const next = yaml.replace('example/test', 'example/test:2');
   await page.route('**/project-test/preview', route => {
     expect(route.request().postDataJSON()).toEqual({ name: plan.name, revision: 'v1', lan: false, yaml: next });
-    return route.fulfill({ json: { ...review, id: 'revision-review', changes: ['web · image changed'], plan: { ...plan, yaml: next } } });
+    return route.fulfill({ json: { ...review, id: 'revision-review', changes: ['web · image changed'], plan: { ...plan, yaml: next, ownerManaged: true } } });
   });
   await page.route('**/project-test/redeploy', route => route.fulfill({ status: 400, json: { message: 'Settings changed. Reopen this app.' } }));
   await page.goto('/apps?focus=managed:project-test');
+  await page.getByRole('button', { name: 'Edit Compose' }).click();
+  await expect(page.getByText(/guided settings form will be unavailable/)).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Edit settings' })).toBeVisible();
   await page.getByRole('button', { name: 'Edit Compose' }).click();
   await expect(page.getByLabel('Compose YAML')).toHaveValue(yaml);
   await page.getByLabel('Compose YAML').fill(next);
   await page.getByRole('button', { name: 'Review', exact: true }).click();
   await expect(page.getByText('web · image changed')).toBeVisible();
-  await page.getByRole('checkbox', { name: /trust/ }).click();
+  await expect(page.getByRole('button', { name: 'Redeploy' })).toBeDisabled();
+  await page.getByRole('checkbox', { name: /manage its Compose file/ }).click();
   const request = page.waitForRequest('**/project-test/redeploy');
   await page.getByRole('button', { name: 'Redeploy' }).click();
-  expect((await request).postDataJSON()).toEqual({ reviewId: 'revision-review', approved: true });
+  expect((await request).postDataJSON()).toEqual({ reviewId: 'revision-review', approved: true, manageYaml: true });
   await expect(page.getByText(/Settings changed/)).toBeVisible();
 });
 
@@ -170,7 +175,9 @@ test('Tailscale review keeps the app off the LAN and My Apps opens only its veri
   await page.getByRole('button', { name: 'Set up Test app' }).click();
   const dialog = page.getByRole('dialog');
   const bounds = await dialog.boundingBox();
-  await dialog.getByRole('radio', { name: /Privately with Tailscale/ }).check();
+  const privateAccess = dialog.getByRole('radio', { name: /Privately with Tailscale/ });
+  await privateAccess.click();
+  await expect(privateAccess).toBeChecked();
   await expect(dialog).toContainText(privateUrl);
   await expect(dialog.getByRole('radio', { name: /home network/ })).not.toBeChecked();
   expect(await dialog.boundingBox()).toEqual(bounds);
@@ -191,4 +198,48 @@ test('Tailscale review keeps the app off the LAN and My Apps opens only its veri
     await expect(dialog.getByRole('link', { name: 'Open app' })).toHaveCount(0);
     await page.keyboard.press('Escape');
   }
+});
+
+test('My Apps loads one service log on demand and keeps manual projects in Compose', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  await page.setViewportSize({ width: 390, height: 760 });
+  const project = { ...plan, id: 'project-test', status: 'Check services', ownerManaged: true,
+    services: ['db · exited', 'web · running'], logServices: ['db', 'web'] };
+  await page.route('**/api/discover/projects', route => route.fulfill({ json: [template] }));
+  await page.route('**/api/application-state*', route => route.fulfill({ json: {
+    updatedAt: new Date().toISOString(), applications: [], projects: [project],
+  } }));
+  const calls: string[] = [];
+  await page.route('**/project-test/logs?*', route => {
+    const service = new URL(route.request().url()).searchParams.get('service')!;
+    calls.push(service);
+    if (calls.length === 3) return route.fulfill({ status: 400, json: { message: 'The container changed.' } });
+    return route.fulfill({ json: calls.length === 4 ? [] : [service + ' status', '<b>plain text</b>'] });
+  });
+  await page.route('**/project-test/settings', route => route.fulfill({ json: {
+    revision: 'v2', name: plan.name, yaml, fields: [], port: plan.port, ownerManaged: true,
+  } }));
+  await page.goto('/apps?focus=managed:project-test');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText(/You manage the Compose file/)).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Edit settings' })).toHaveCount(0);
+  const bounds = await dialog.boundingBox();
+  expect(calls).toEqual([]);
+  const logs = dialog.locator('summary').filter({ hasText: 'Service logs' });
+  await logs.click();
+  await expect(dialog.getByText(/db status/)).toContainText('<b>plain text</b>');
+  await dialog.getByRole('combobox', { name: 'Service' }).selectOption('web');
+  await expect(dialog.getByText(/web status/)).toBeVisible();
+  await expect(dialog.getByText(/db status/)).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Refresh logs' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('The container changed.');
+  await expect(dialog.getByText(/web status/)).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Try again' }).click();
+  await expect(dialog.getByText(/hasn’t written/)).toBeVisible();
+  await logs.click();
+  await expect(dialog.getByText(/hasn’t written/)).toHaveCount(0);
+  expect(calls).toEqual(['db', 'web', 'web', 'web']);
+  expect(await dialog.boundingBox()).toEqual(bounds);
+  await dialog.getByRole('button', { name: 'Edit Compose' }).click();
+  await expect(page.getByLabel('Compose YAML')).toHaveValue(yaml);
 });

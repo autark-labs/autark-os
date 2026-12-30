@@ -42,9 +42,12 @@ class ComposeControllerTests {
                 {"name":"Worker","yaml":"services: {worker: {image: busybox}}"}
                 """)) {
             var review = preview(body);
-            var approved = new ComposeController.Approval(review.id(), true);
-            assertThatThrownBy(() -> controller.install(new ComposeController.Approval(review.id(), false)))
+            var approved = new ComposeController.Approval(review.id(), true, review.plan().ownerManaged());
+            assertThatThrownBy(() -> controller.install(new ComposeController.Approval(review.id(), false, false)))
                     .isInstanceOf(ComposePlan.Invalid.class);
+            assertThat(review.plan().ownerManaged()).isEqualTo(body.contains("yaml"));
+            assertThatThrownBy(() -> controller.install(new ComposeController.Approval(review.id(), true, !review.plan().ownerManaged())))
+                    .hasMessageContaining("manage the Compose file");
             controller.install(approved);
             verify(jobs).startReviewedOnce(eq(review.id()), eq("install_app"), eq(review.id()), anyList(), any());
             assertThatThrownBy(() -> controller.install(approved)).isInstanceOf(ComposePlan.Invalid.class);
@@ -55,11 +58,11 @@ class ComposeControllerTests {
     @Test
     void rejectsLostPortOrNewRegistrationBeforeEnqueue() {
         var review = preview("{\"template\":\"it-tools\"}");
-        var approval = new ComposeController.Approval(review.id(), true);
+        var approval = new ComposeController.Approval(review.id(), true, review.plan().ownerManaged());
         when(ports.isAvailable(review.plan().port(), "tcp")).thenReturn(false);
         assertThatThrownBy(() -> controller.install(approval)).hasMessageContaining("Port 18080 is in use");
         var project = new ComposeProjects.View("project-abc", "Renamed", "Running", "", 0,
-                List.of(), "it-tools", List.of("tool"), java.util.Set.of(), false, null, null, List.of());
+                List.of(), "it-tools", List.of("tool"), java.util.Set.of(), false, null, null, List.of(), false, List.of());
         when(state.snapshot()).thenReturn(new ApplicationState(List.of(), Instant.now(), "idle", null, null,
                 false, "", null, List.of(project)));
         assertThatThrownBy(() -> controller.install(approval)).hasMessageContaining("already queued or present");
@@ -72,7 +75,7 @@ class ComposeControllerTests {
         var plan = preview("{\"template\":\"it-tools\"}").plan();
         var saved = new ComposeProjects.Registration("project-a", "instance", plan, "hash", "it-tools", "revision");
         var view = new ComposeProjects.View(saved.id(), plan.name(), "Running", plan.address(), plan.port(),
-                List.of(), saved.template(), plan.images(), plan.volumes(), false, null, null, List.of());
+                List.of(), saved.template(), plan.images(), plan.volumes(), false, null, null, List.of(), false, List.of());
         when(state.snapshot()).thenReturn(new ApplicationState(List.of(), Instant.now(), "idle", null, null,
                 false, "", null, List.of(view)));
         when(projects.current(saved.id(), "revision")).thenReturn(saved);
@@ -83,7 +86,7 @@ class ComposeControllerTests {
                 """.getBytes());
         var review = controller.previewEdit(saved.id(), request);
         assertThat(review.plan().port()).isEqualTo(plan.port());
-        var approval = new ComposeController.Approval(review.id(), true);
+        var approval = new ComposeController.Approval(review.id(), true, review.plan().ownerManaged());
         assertThatThrownBy(() -> controller.install(approval)).isInstanceOf(ComposePlan.Invalid.class);
         assertThatThrownBy(() -> controller.redeploy("project-b", approval)).isInstanceOf(ComposePlan.Invalid.class);
         controller.redeploy(saved.id(), approval);

@@ -12,9 +12,13 @@ import org.yaml.snakeyaml.error.YAMLException;
 
 /** Only serialize fields we understand. Never give Docker the submitted document. */
 record ComposePlan(String name, String yaml, List<String> images, Set<String> volumes,
-                   Set<String> secrets, String address, int port, String web, String privateUrl) {
+                   Set<String> secrets, String address, int port, String web, String privateUrl, boolean ownerManaged) {
+    ComposePlan ownerYaml() {
+        return new ComposePlan(name, yaml, images, volumes, secrets, address, port, web, privateUrl, true);
+    }
+
     ComposePlan withPrivateUrl(String url) {
-        return new ComposePlan(name, yaml, images, volumes, secrets, address, port, web, url);
+        return new ComposePlan(name, yaml, images, volumes, secrets, address, port, web, url, ownerManaged);
     }
 
     static class Invalid extends IllegalArgumentException {
@@ -137,7 +141,7 @@ record ComposePlan(String name, String yaml, List<String> images, Set<String> vo
         require(mounted.equals(volumes.keySet()), "Remove unused volumes or attach them to a service.");
         require(used.containsAll(fields.keySet()) && (secretFields == null || secrets.equals(secretFields)),
                 "A project setting has no matching environment variable.");
-        return new ComposePlan(name, dump(root), images, volumes.keySet(), secrets, port == 0 ? "" : address, port, web, null);
+        return new ComposePlan(name, dump(root), images, volumes.keySet(), secrets, port == 0 ? "" : address, port, web, null, false);
     }
 
     String dockerBinding() {

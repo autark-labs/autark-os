@@ -9,17 +9,23 @@ import static com.autarkos.marketplace.compose.ComposePlan.*;
 
 /** Edit the installed document in place. Catalog metadata supplies field hints only. */
 record ProjectEdit(String revision, String name, Map<String, String> values, Integer hostPort, String yaml, boolean lan, boolean privateAccess) {
-    record Settings(String revision, String name, List<Field> fields, int port, boolean lan, boolean privateAccess, String yaml) {}
+    record Settings(String revision, String name, List<Field> fields, int port, boolean lan, boolean privateAccess, String yaml, boolean ownerManaged) {}
 
     static Settings settings(ComposeProjects.Registration saved, ProjectTemplates templates) {
         var plan = saved.plan();
+        return new Settings(saved.revision(), plan.name(), plan.ownerManaged() ? List.of() : guidedFields(saved, templates),
+                plan.port(), plan.port() != 0 && !plan.address().equals("127.0.0.1"), plan.privateUrl() != null,
+                plan.editableYaml(), plan.ownerManaged());
+    }
+
+    private static List<Field> guidedFields(ComposeProjects.Registration saved, ProjectTemplates templates) {
         var fields = new ArrayList<Field>();
         var hints = new HashMap<String, Field>();
         templates.list().stream().filter(t -> t.id().equals(saved.template())).findFirst().ifPresent(t ->
             services(t.yaml()).forEach((service, config) -> env(config).forEach((key, value) ->
                 t.fields().stream().filter(f -> !"secret".equals(f.type()) && value.equals("${" + f.key() + "}"))
                         .findFirst().ifPresent(f -> hints.put(service + "." + key, f)))));
-        services(plan.yaml()).forEach((service, config) -> env(config).forEach((key, raw) -> {
+        services(saved.plan().yaml()).forEach((service, config) -> env(config).forEach((key, raw) -> {
             String value = raw.toString();
             if (value.startsWith("${")) return;
             String id = service + "." + key;
@@ -27,13 +33,13 @@ record ProjectEdit(String revision, String name, Map<String, String> values, Int
             fields.add(field == null ? new Field(id, id, "text", null, false, true, value)
                     : new Field(id, field.label(), field.type(), field.options(), field.required(), field.advanced(), value));
         }));
-        return new Settings(saved.revision(), plan.name(), fields, plan.port(),
-                plan.port() != 0 && !plan.address().equals("127.0.0.1"), plan.privateUrl() != null, plan.editableYaml());
+        return fields;
     }
 
     ComposePlan resolve(ComposeProjects.Registration saved, ProjectTemplates templates, String address, IntUnaryOperator allocate) {
         String text = yaml;
         if (text == null) {
+            require(!saved.plan().ownerManaged(), "This app uses your Compose file. Reopen it with Edit Compose.");
             var settings = settings(saved, templates);
             var root = parse(settings.yaml());
             var services = mapping(root.get("services"));
@@ -56,7 +62,8 @@ record ProjectEdit(String revision, String name, Map<String, String> values, Int
         } else {
             require(hostPort == null && values == null, "Choose settings or Compose YAML.");
         }
-        return build(name, text, Map.of(), null, address, allocate);
+        var plan = build(name, text, Map.of(), null, address, allocate);
+        return yaml == null ? plan : plan.ownerYaml();
     }
 
     private static Map<String, Object> services(String yaml) {
@@ -78,7 +85,9 @@ record ProjectEdit(String revision, String name, Map<String, String> values, Int
         var previous = services(before.yaml());
         var next = services(after.yaml());
         require(previous.keySet().equals(next.keySet()), "Keep the existing service names when redeploying.");
+        require(!before.ownerManaged() || after.ownerManaged(), "Use Edit Compose to change this app.");
         var changes = new ArrayList<String>();
+        if (!before.ownerManaged() && after.ownerManaged()) changes.add("Future edits will use your Compose file instead of the settings form.");
         if (!before.name().equals(after.name())) changes.add("App name → " + after.name());
         if (after.port() > 0 && (!Objects.equals(before.privateUrl(), after.privateUrl()) || !before.address().equals(after.address()))) {
             changes.add("Access → " + (after.privateUrl() != null ? "Tailscale HTTPS" :
