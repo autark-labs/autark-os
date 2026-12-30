@@ -4,7 +4,7 @@ CE helps an owner run a homelab. A contributor describes a project once. An owne
 
 This is the CE development plan. [The beta manual](first-run.md) describes the released product. Its catalog formats, counts and limits are release facts only. Discover reads [packaged templates](../backend/src/main/resources/projects) and accepts images and pasted YAML through one review. My Apps and Home use the projects in the shared application snapshot. Community projects ship as a bundled snapshot. An operator can also supply a reviewed snapshot independently of the Core build.
 
-The development build supports up to eight services, one optional HTTP endpoint, named volumes and generated credentials. Removing containers retains project files, named volumes and secrets. Use [Backup & export](backups-and-recovery.md#compose-apps-in-my-apps) in My Apps to save an encrypted copy off the server and restore it as a separate, stopped project. Server-only access is the default. Only enable LAN access on a trusted network after reviewing upstream authentication needs.
+The development build supports up to eight services, one optional HTTP endpoint, named volumes and generated credentials. Removing containers retains project files, named volumes and secrets. For each directory that must survive removal, declare a named volume. Docker can replace anonymous volumes when the app starts again. Use [Backup & export](backups-and-recovery.md#compose-apps-in-my-apps) in My Apps to save an encrypted copy off the server and restore it as a separate, stopped project. Server-only access is the default. Only enable LAN access on a trusted network after reviewing upstream authentication needs.
 
 ## Community publishing
 
@@ -71,7 +71,7 @@ An image reference never grants host permissions. Review storage and access befo
 | CE-E | Advanced Compose and lifecycle | Review a diff, validate, approve and manage a stack as one app. Keep per-service logs and retained data. |
 | CE-F | Community publishing | Prove one independent contribution through a test channel without a Core change. Migrate compatible projects and report exceptions. |
 | CE-H | Backup and recovery | Export a redacted project and restore its configuration, secrets and named volumes on a replacement server. Verify a saved item and existing key. Explain retention versus deletion. |
-| CE-G | Pilot decision | Record the five outcomes below, identify shared gaps and decide whether to stop or make a bounded fix. |
+| CE-G | Pilot decision | [Five-project results](ce-pilot.md) are ready for owner review. Stop expanding the generic workflow unless a shared blocker or safety issue emerges. |
 
 ## Five-project stopping rule
 

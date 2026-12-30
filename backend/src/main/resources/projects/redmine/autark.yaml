@@ -1,5 +1,6 @@
 name: Redmine
-description: Track projects with a private PostgreSQL database. Change the initial administrator password before use.
+description: Track projects with a private PostgreSQL database. Change the initial admin password.
+  In Administration, load the default configuration before creating your first project.
 web: tracker
 configuration:
 - key: DATABASE_PASSWORD
