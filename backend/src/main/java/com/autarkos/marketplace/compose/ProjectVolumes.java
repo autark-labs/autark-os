@@ -1,0 +1,74 @@
+package com.autarkos.marketplace.compose;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.*;
+
+import com.autarkos.marketplace.install.DockerOwnershipService;
+import com.autarkos.system.SystemCommandRunner;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.stereotype.Component;
+
+import static com.autarkos.marketplace.compose.ComposePlan.require;
+
+/** Only the local Docker driver's plain, project-labelled volumes are eligible. */
+@Component
+class ProjectVolumes {
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private final SystemCommandRunner commands;
+    private final DockerOwnershipService owner;
+
+    ProjectVolumes(SystemCommandRunner commands, DockerOwnershipService owner) {
+        this.commands = commands;
+        this.owner = owner;
+    }
+
+    Map<String, Path> open(String id, Set<String> volumes, String restoreToken) throws IOException {
+        var result = new LinkedHashMap<String, Path>();
+        if (volumes.isEmpty()) return result;
+        var info = commands.run("docker", "info", "--format", "{{.DockerRootDir}}");
+        require(info.successful() && info.output().strip().startsWith("/"), "Check local Docker storage.");
+        Path root = Path.of(info.output().strip()).resolve("volumes").toRealPath();
+        String project = owner.composeProject(id);
+        for (String volume : volumes) {
+            String name = project + "_" + volume;
+            if (restoreToken != null) {
+                var create = commands.run("docker", "volume", "create", "--driver", "local",
+                        "--label", "com.docker.compose.project=" + project, "--label", "com.docker.compose.volume=" + volume,
+                        "--label", "autark-os.restore=" + restoreToken, name);
+                require(create.successful(), "Could not create storage for the restored app.");
+            }
+            var inspect = commands.run("docker", "volume", "inspect", "--format", "{{json .}}", name);
+            require(inspect.successful(), "Missing named volume “" + volume + "”. Check Docker storage.");
+            var item = JSON.readTree(inspect.output());
+            var labels = item.path("Labels");
+            Path path = root.resolve(name).resolve("_data");
+            require(name.equals(item.path("Name").asText()) && "local".equals(item.path("Driver").asText())
+                    && (item.path("Options").isNull() || item.path("Options").isObject() && item.path("Options").isEmpty())
+                    && path.toString().equals(item.path("Mountpoint").asText())
+                    && project.equals(labels.path("com.docker.compose.project").asText())
+                    && volume.equals(labels.path("com.docker.compose.volume").asText())
+                    && (restoreToken == null || restoreToken.equals(labels.path("autark-os.restore").asText()))
+                    && Files.isDirectory(path) && path.toRealPath().equals(path),
+                    "Cannot confirm ownership of local volume “" + volume + "”.");
+            var consumers = commands.run("docker", "ps", "-q", "--filter", "volume=" + name);
+            require(consumers.successful() && consumers.output().isBlank(), "A saved folder may still be in use.");
+            if (restoreToken != null) {
+                try (var files = Files.list(path)) {
+                    require(files.findAny().isEmpty(), "Restore requires empty new volumes.");
+                }
+            }
+            result.put(volume, path);
+        }
+        return result;
+    }
+
+    void discardNew(String id, Set<String> volumes, String token) {
+        for (String volume : volumes) {
+            String name = owner.composeProject(id) + "_" + volume;
+            var check = commands.run("docker", "volume", "inspect", "--format", "{{index .Labels \"autark-os.restore\"}}", name);
+            if (check.successful() && token.equals(check.output().strip())) commands.run("docker", "volume", "rm", name);
+        }
+    }
+}

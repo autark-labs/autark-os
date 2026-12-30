@@ -324,3 +324,44 @@ test('a headless image can be queued with unknown platform metadata without crea
   expect((await request).postDataJSON()).toEqual({ reviewId: 'local', approved: true, manageYaml: false });
   await expect(dialog).toHaveCount(0);
 });
+
+test('My Apps separates redacted export, stopped-app backup and restore to a new copy', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  await page.setViewportSize({ width: 390, height: 780 });
+  const project = { ...plan, id: 'project-offline', template: template.id, status: 'Stopped', services: ['web'] };
+  await page.route('**/api/discover/projects', route => route.fulfill({ json: [template] }));
+  await page.route('**/api/application-state*', route => route.fulfill({ json: {
+    updatedAt: new Date().toISOString(), applications: [], projects: [project],
+  } }));
+  const job = { jobId: 'copy', subjectId: project.id, status: 'queued', type: 'backup', steps: [] };
+  await page.route('**/api/discover/projects/project-offline/backup', route => route.fulfill({
+    json: route.request().method() === 'GET' ? { created: new Date().toISOString(), bytes: 302080 } : job,
+  }));
+  await page.route('**/api/discover/projects/restore', route => route.fulfill({
+    json: { ...job, jobId: 'restore', subjectId: 'project-copy', type: 'backup_restore' },
+  }));
+  await page.goto('/apps');
+  await page.getByRole('link', { name: 'Manage Test app' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Backup & export').click();
+  await expect(dialog.getByText('Export redacted Compose')).toHaveAttribute('href', /project-offline\/export$/);
+  await expect(dialog.getByText(/Download encrypted backup/)).toHaveAttribute('href', /backup\/download$/);
+  await dialog.getByLabel('New backup password').fill('sample test phrase');
+  const repeat = dialog.getByLabel('Repeat password');
+  await repeat.fill('different phrase');
+  await dialog.getByText('Create encrypted backup').click();
+  await expect(dialog.getByRole('alert')).toContainText('don’t match');
+  await repeat.fill('sample test phrase');
+  const request = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/project-offline/backup'));
+  await dialog.getByText('Create encrypted backup').click();
+  expect((await request).postDataJSON()).toEqual({ password: 'sample test phrase' });
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Restore app' }).click();
+  await expect(dialog.getByText(/Existing apps stay untouched/)).toBeVisible();
+  await dialog.getByLabel('Backup file').setInputFiles({name:'copy.autark',mimeType:'application/octet-stream',buffer:Buffer.from('fixture')});
+  await dialog.getByLabel('Backup password').fill('sample test phrase');
+  const upload = page.waitForRequest('**/api/discover/projects/restore');
+  await dialog.getByRole('button', { name: 'Restore as a separate app' }).click();
+  expect((await upload).headers()['x-autark-restore']).toBe('copy');
+  await expect(dialog).toHaveCount(0);
+});

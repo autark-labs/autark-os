@@ -1,4 +1,9 @@
 spring:
+  servlet:
+    multipart:
+      resolve-lazily: true
+      max-file-size: 4GB
+      max-request-size: 4097MB
   application:
     name: autark-os-backend
   flyway:

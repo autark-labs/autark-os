@@ -5,6 +5,7 @@ import { apiErrorMessage } from '@/api/httpClient';
 import { ApplicationStateContent } from '@/components/autark-os/ApplicationStateNotice';
 import { ProjectControls, StartProject, useLifecycleAction } from '@/components/autark-os/ComposeProjects';
 import { JobProgress } from '@/components/autark-os/JobProgress';
+import { RestoreProject } from '@/components/autark-os/ProjectBackup';
 import { ProjectIcon } from '@/components/autark-os/ProjectIcon';
 import { ProjectDialogContent, ProjectDialogBody } from '@/components/autark-os/ProjectDialogContent';
 import { LibraryFilters, LibraryHeader } from '@/components/autark-os/ProjectLibrary';
@@ -107,7 +108,7 @@ export function ApplicationsPage() {
   const template = templates.get(selected?.template ?? '');
   const active = activeJobs(jobs.data);
   const pending = active.filter(
-    job => job.type === 'install_app' && job.subjectId?.startsWith('project-') && !projects.some(app => app.id === job.subjectId),
+    job => ['install_app', 'backup_restore'].includes(job.type) && job.subjectId?.startsWith('project-') && !projects.some(app => app.id === job.subjectId),
   );
   const matches = projects.filter(
     app =>
@@ -139,6 +140,7 @@ export function ApplicationsPage() {
           >
             <RefreshCw />
           </Control>
+          <RestoreProject />
           <Primary size="lg" asChild>
             <Link to="/discover">
               <Plus />

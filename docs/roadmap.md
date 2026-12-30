@@ -4,7 +4,7 @@ CE helps an owner run a homelab. A contributor describes a project once. An owne
 
 This is the CE development plan. [The beta manual](first-run.md) describes the released product. Its catalog formats, counts and limits are release facts only. Discover reads [packaged templates](../backend/src/main/resources/projects) and accepts images and pasted YAML through one review. My Apps and Home use the projects in the shared application snapshot. Community projects ship as a bundled snapshot. An operator can also supply a reviewed snapshot independently of the Core build.
 
-The development build supports up to eight services, one optional HTTP endpoint, named volumes and generated credentials. Removing containers retains project files, named volumes and secrets. Apps need independent backups. Server-only access is the default. Only enable LAN access on a trusted network after reviewing upstream authentication needs.
+The development build supports up to eight services, one optional HTTP endpoint, named volumes and generated credentials. Removing containers retains project files, named volumes and secrets. Use [Backup & export](backups-and-recovery.md#compose-apps-in-my-apps) in My Apps to save an encrypted copy off the server and restore it as a separate, stopped project. Server-only access is the default. Only enable LAN access on a trusted network after reviewing upstream authentication needs.
 
 ## Community publishing
 

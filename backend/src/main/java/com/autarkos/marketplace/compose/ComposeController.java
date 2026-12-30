@@ -152,7 +152,7 @@ class ComposeController {
                 "This app is already queued or present. Check My Apps.");
     }
 
-    private int allocate(int preferred) {
+    synchronized int allocate(int preferred) {
         var reserved = new HashSet<Integer>();
         installing.values().forEach(review -> reserved.add(review.plan().port()));
         state.snapshot().projects().forEach(project -> reserved.add(project.port()));

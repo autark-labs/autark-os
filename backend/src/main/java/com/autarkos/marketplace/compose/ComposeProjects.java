@@ -56,23 +56,36 @@ public class ComposeProjects {
     }
 
     void create(String id, ComposePlan plan, String template) throws IOException {
-        access.check(plan, false);
-        Files.createDirectories(root, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
-        require(root.toRealPath().equals(root), "Check the project storage directory.");
-        Path dir = Files.createDirectory(root.resolve(id), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
-        var labels = owner.labels(id, id, owner.composeProject(id));
-        String yaml = plan.runtimeYaml(labels);
         var env = new StringBuilder();
         for (String name : plan.secrets()) {
             byte[] value = new byte[32];
             RANDOM.nextBytes(value);
             env.append("AUTARK_GENERATED_").append(name).append('=').append(HexFormat.of().formatHex(value)).append('\n');
         }
+        register(id, plan, template, env.toString());
+    }
+
+    Registration stopped(String id) throws IOException {
+        var saved = current(id, null);
+        require(containers(id, inventory.requireFresh()).stream().allMatch(c -> "exited".equals(c.runtimeStatus().state())),
+                "Stop this app before creating a backup.");
+        return saved;
+    }
+
+    void register(String id, ComposePlan plan, String template, String env) throws IOException {
+        access.check(plan, false);
+        Files.createDirectories(root, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        require(root.toRealPath().equals(root), "Check the project storage directory.");
+        Path dir = Files.createDirectory(root.resolve(id), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        var labels = owner.labels(id, id, owner.composeProject(id));
+        String yaml = plan.runtimeYaml(labels);
         var file = Files.createFile(dir.resolve(".env"), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
         Files.writeString(file, env);
         Files.writeString(dir.resolve("compose.yaml"), yaml, CREATE_NEW);
         var saved = new Registration(id, owner.currentIdentity().instanceId(), plan, checksum(dir), template, UUID.randomUUID().toString());
-        Files.write(dir.resolve("project.json"), JSON.writeValueAsBytes(saved), CREATE_NEW);
+        Path registration = dir.resolve("pending.json");
+        Files.write(registration, JSON.writeValueAsBytes(saved), CREATE_NEW);
+        Files.move(registration, dir.resolve("project.json"), ATOMIC_MOVE);
     }
 
     private String checksum(Path dir) throws IOException {
@@ -93,7 +106,7 @@ public class ComposeProjects {
         }
     }
 
-    private Registration read(String id) throws IOException {
+    Registration read(String id) throws IOException {
         require(id.matches("project-[a-f0-9]{32}"), "Invalid project ID.");
         Path file = root.resolve(id).resolve("project.json");
         require(file.toRealPath().equals(file), "Check the project files.");

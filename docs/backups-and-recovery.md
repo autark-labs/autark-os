@@ -1,10 +1,28 @@
 # Backups and recovery
 
+## Compose apps in My Apps
+
+Use **My Apps** for Compose projects. The **Backups** page and routine restore points below cover the older managed-app format. They exclude Compose apps.
+
+1. Open **My Apps → Manage → Stop**. Wait for the app to stop. This avoids copying a database while it is being written.
+2. Open **Backup & export**, choose a unique password of at least 12 characters and select **Create encrypted backup**. Use a trusted HTTPS connection or the local server. The password cannot be reset.
+3. Wait for Activity to report success. Download the encrypted `.autark` file from the same panel, save it off the server and keep its password separately. The next successful backup replaces the server copy. Start the app when ready.
+4. On the replacement server, open **My Apps → Restore app**, select your trusted backup, enter its password and choose **Restore as a separate app**. Autark checks the file, key references and volumes. Existing apps are left alone. Check Activity if the restore fails.
+5. The new app is stopped and uses the Compose editor. Check its settings and image references, then start it. A web app gets a free server-only port. Review access before enabling LAN or private access. Sign in, find a known item and check an existing key before relying on this copy.
+
+The encrypted file includes the saved Compose settings, generated keys and regular files and directories in local Docker named volumes. The limit is 4 GiB per uncompressed backup. Keep space for the upload and restored data. Links, special files and storage drivers with custom options are unsupported. Container-only files, external services, image layers and access links are excluded. The destination needs the images locally or registry access. Some apps require their own database export.
+
+**Export redacted Compose** gives you a YAML reference with environment values hidden and generated key placeholders intact. Review image references and paths before sharing. This file cannot restore data or keys.
+
+**Remove containers** keeps settings, keys and named volumes. Container-only changes disappear. Permanent deletion of the volumes destroys the saved files. Deleting project keys can invalidate credentials or make those files unusable. Keep an independent backup before deleting either.
+
+## Earlier managed apps
+
 Use **Backups** before making a major app change. **Verified copy** refers to a saved version. Files added or changed later need another backup. Open **Details** to check the saved folders, exclusions and verification time.
 
 Autark checks the selected drive, archive and manifest before counting a verified copy. A disconnected or different drive, changed file or unknown original scope can prevent confirmation. Older restore points remain in history. Reconnect the original drive or create a new backup to establish coverage. Only verification and restore perform the full integrity check. Dashboard refreshes do not scan your current files or compare every byte.
 
-Dashboard backups are unencrypted. The separate portable copy workflow below does not change the dashboard status or confirm that a drive is stored offsite.
+These earlier restore points are unencrypted. The separate portable copy workflow below does not change the dashboard status or confirm that a drive is stored offsite.
 
 ## Choose where backups are stored
 

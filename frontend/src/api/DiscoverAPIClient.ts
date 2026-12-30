@@ -5,6 +5,23 @@ import type { AutarkOsJob } from '@/types/jobs';
 const projects = '/api/discover/projects';
 
 export const DiscoverAPIClient = {
+  exportUrl: (id: string) => projects + '/' + id + '/export',
+  downloadUrl: (id: string) => projects + '/' + id + '/backup/download',
+
+  async backupInfo(id: string) {
+    return (await httpClient.get<{ created: string | null; bytes: number }>(projects + '/' + id + '/backup')).data;
+  },
+
+  async backup(id: string, password: string) {
+    return (await httpClient.post<AutarkOsJob>(projects + '/' + id + '/backup', { password })).data;
+  },
+
+  async restore(data: FormData) {
+    return (await httpClient.post<AutarkOsJob>(projects + '/restore', data, {
+      headers: { 'Content-Type': 'multipart/form-data', 'X-Autark-Restore': 'copy' },
+    })).data;
+  },
+
   async imagePlatform(reviewId: string, signal: AbortSignal) {
     return (await httpClient.get<ImagePlatform>(projects + '/' + reviewId + '/platform', { signal })).data;
   },

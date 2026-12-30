@@ -264,7 +264,7 @@ function BackupsHeader({
   updatedAt: string | null;
 }) {
   return (
-    <PageHeader icon={DatabaseBackup} title="Backups" description="Each copy includes only what was saved at that time." metrics={[{ label: 'Apps with verified copies', value: protectedApps === null ? 'Unknown' : `${protectedApps}/${totalApps}` }]}>
+    <PageHeader icon={DatabaseBackup} title="Backups" description="These restore points exclude Compose apps. Use My Apps to back up or restore a Compose app." metrics={[{ label: 'Apps with verified copies', value: protectedApps === null ? 'Unknown' : `${protectedApps}/${totalApps}` }]}>
       <div className="w-44">{context}<p className="mt-1 text-right text-xs text-muted-foreground">Checked {formatUpdatedAt(updatedAt)}</p></div>
       <DisabledAction disabled={refreshing} reason="Backup status is already refreshing."><ProjectDarkControlButton aria-label="Refresh backup status" disabled={refreshing} onClick={onRefresh} type="button"><RefreshCw aria-hidden="true" className={cn('size-4', refreshing && 'animate-spin')} />Refresh</ProjectDarkControlButton></DisabledAction>
       <ProjectDarkControlButton aria-label="Backup settings" onClick={onOpenSettings} type="button"><Settings2 aria-hidden="true" className="size-4" />Settings</ProjectDarkControlButton>
