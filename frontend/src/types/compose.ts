@@ -1,3 +1,7 @@
+import { appBrowserAccessReason } from '@/lib/appBrowserAccess';
+
+export type ProjectAudience = 'server' | 'lan' | 'private';
+
 export type ProjectField = {
   key: string;
   label: string;
@@ -27,6 +31,7 @@ export type ProjectSettings = {
   fields: ProjectField[];
   port: number;
   lan: boolean;
+  privateAccess?: boolean;
   yaml: string;
 };
 
@@ -43,6 +48,7 @@ export type ProjectDraft = {
   environment?: string;
   webPort?: number;
   lan?: boolean;
+  privateAccess?: boolean;
 };
 
 export type ProjectReview = {
@@ -56,6 +62,7 @@ export type ProjectReview = {
     secrets: string[];
     yaml: string;
     address: string;
+    privateUrl?: string | null;
     port: number;
   };
 };
@@ -65,6 +72,10 @@ export type ProjectView = {
   name: string;
   status: string;
   services: string[];
+  privateAccess?: boolean;
+  privateUrl?: string | null;
+  accessIssue?: string | null;
+  internalPorts?: string[];
   images: string[];
   volumes: string[];
   template?: string;
@@ -72,11 +83,23 @@ export type ProjectView = {
   port: number;
 };
 
-export type ProjectAction = { reviewId: string; projectId?: string } | { id: string; action: 'start' | 'stop' | 'restart' | 'remove' };
+export type ProjectAction =
+  { reviewId: string; projectId?: string } | { id: string; action: 'start' | 'stop' | 'restart' | 'remove' };
 
-export function projectUrl(project: Pick<ProjectView, 'address' | 'port'>) {
-  if (!project.port || !project.address || project.address === '127.0.0.1') return null;
-  return 'http://' + project.address + ':' + project.port;
+export function projectAudience(project: ProjectView) {
+  if (!project.port) return 'No web page';
+  if (project.privateAccess) return 'Tailscale';
+  return project.address === '127.0.0.1' ? 'Server only' : 'Home network';
+}
+
+// A dashboard behind a proxy does not tell us which LAN the browser can reach.
+// Keep the explicit LAN choice in Manage instead of guessing a forwarded port.
+export function projectUrl(project: ProjectView, host = window.location.hostname) {
+  if (project.status !== 'Running' || project.accessIssue || !project.port || !project.address) return null;
+  if (project.privateAccess) return project.privateUrl ?? null;
+  const url = 'http://' + project.address + ':' + project.port;
+  if (project.address === '127.0.0.1') return appBrowserAccessReason(url, host) ? null : url;
+  return host === project.address ? url : null;
 }
 
 export type ProjectUsage = { cpuPercent: number; memoryBytes: number };

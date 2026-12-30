@@ -6,6 +6,16 @@ This is the CE development plan. [The beta manual](first-run.md) describes the r
 
 The development build supports up to eight services, one optional HTTP endpoint, named volumes and generated credentials. Removing containers retains project files, named volumes and secrets. Apps need independent backups. Server-only access is the default. Only enable LAN access on a trusted network after reviewing upstream authentication needs.
 
+## App access
+
+Choose who can open the app during install or in **My Apps → Manage → Edit settings → Review**. Access changes require approval and redeploy.
+
+- **Only on this server** keeps the web port on loopback. A browser on another device must change access first.
+- **On my home network** publishes HTTP on the server’s LAN address. Anyone who can reach it may see the setup screen. When the dashboard uses a different address, Manage shows a link to try from the home network. A VM or reverse proxy may have a different route.
+- **Privately with Tailscale** keeps HTTP on loopback and requests a Tailscale Serve HTTPS link on the same port. Connect the server in Access and enable MagicDNS and HTTPS first. Devices allowed by the tailnet policy can reach the setup screen. Stopping or removing the app withdraws its managed link. Starting it requests the link again.
+
+Autark checks Docker port bindings and private links. A working route still depends on the client network, permissions and app readiness. Apps without a web port show internal ports reported by Docker. These are hints for services in the same project, not public endpoints.
+
 ## Editing installed apps
 
 Open **My Apps → Manage**. Choose **Edit settings** to change the name, server port or available form fields. Choose **Edit Compose** for direct changes to the installed configuration. Both paths start from the saved project, including any earlier manual edits. Review network access and storage, expand **Technical details** to inspect the proposed Compose file, then choose **Redeploy**.
@@ -38,6 +48,7 @@ An image reference never grants host permissions. Review storage and access befo
 | CE-D | Image entry | Create an editable project from an image reference, including a headless service. |
 | CE-E | Advanced Compose and lifecycle | Review a diff, validate, approve and manage a stack as one app. Keep per-service logs and retained data. |
 | CE-F | Community publishing | Prove one independent contribution through a test channel without a Core change. Migrate compatible projects and report exceptions. |
+| CE-H | Backup and recovery | Export a redacted project and restore its configuration, secrets and named volumes on a replacement server. Verify a saved item and existing key. Explain retention versus deletion. |
 | CE-G | Pilot decision | Record the five outcomes below, identify shared gaps and decide whether to stop or make a bounded fix. |
 
 ## Five-project stopping rule

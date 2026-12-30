@@ -116,7 +116,10 @@ public class PrivateAccessReconciliationService {
                 .map(app -> stateResolver.resolve(app.appId(), app.settings(), app.accessUrl(), tailscale, config).expectedHttpsPort())
                 .filter(Objects::nonNull)
                 .collect(java.util.stream.Collectors.toSet());
+        var projects = applicationStateService.snapshot().projects();
         return config.mappings().stream()
+                .filter(mapping -> projects.stream().noneMatch(project -> project.privateUrl() != null
+                        && mapping.matchesNodeProxy(project.privateUrl(), project.port())))
                 .filter(mapping -> mapping.servePort() != null)
                 .filter(mapping -> !expectedPorts.contains(mapping.servePort()))
                 .map(mapping -> new AccessModels.PrivateAccessStaleMapping(

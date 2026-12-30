@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { showActionNotification } from '@/lib/actionNotifications';
 import { useProjectAction } from '@/repositories/discoverRepository';
 import { terminalJob, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
-import { projectStopped, projectUrl, type ProjectView } from '@/types/compose';
+import { projectAudience, projectStopped, projectUrl, type ProjectView } from '@/types/compose';
 import { centerInDialog, ProjectDisclosure } from './ProjectDialogContent';
 
 type Lifecycle = 'start' | 'stop' | 'restart' | 'remove';
@@ -66,6 +66,8 @@ export function ProjectControls({
   const stopped = projectStopped(project);
   const live = project.status === 'Running';
   const url = projectUrl(project);
+  const lan = projectAudience(project) === 'Home network';
+  const webAddress = project.privateAccess ? project.privateUrl : 'http://' + project.address + ':' + project.port;
   const decision = useRef<HTMLDivElement>(null);
   const error = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
@@ -77,24 +79,32 @@ export function ProjectControls({
   useEffect(() => {
     if (mutation.error && error.current) centerInDialog(error.current);
   }, [mutation.error]);
-  const title = stopped
-    ? 'This app is stopped'
-    : !live
-      ? project.status
-      : !project.port
-        ? 'Runs in the background'
-        : url
-          ? 'Available on your home network'
-          : 'Only this server can open it';
-  const hint = stopped
-    ? 'Start it when you want to use it again.'
-    : !live
-      ? 'Check the service status below.'
-      : !project.port
-        ? 'This app has no web page.'
-        : url
-          ? 'Other devices on the same network can reach this app.'
-          : 'To open it from your laptop or phone, change access when you review the settings.';
+  function connection() {
+    if (stopped) return ['This app is stopped', 'Start it when you want to use it again.'];
+    if (!live) return [project.status, 'Check the service status below.'];
+    if (project.accessIssue) return ['Check app access', project.accessIssue];
+    if (!project.port)
+      return [
+        'Runs in the background',
+        'No web page or external port. Only services inside the project can use its internal ports.',
+      ];
+    if (project.privateAccess)
+      return url
+        ? ['Private link ready', 'Use a device signed in to Tailscale with permission to reach this app.']
+        : ['Private link unavailable', 'Check Tailscale in Access and restart this app.'];
+    if (lan)
+      return url
+        ? ['On your home network', 'Use this link while connected to your home network.']
+        : [
+            'Can this device reach your home network?',
+            'This app uses a different address from Autark. If you’re away or the server is in a virtual machine, try Tailscale instead.',
+          ];
+    return [
+      'Only this server can open it',
+      url ? 'The link works on this server.' : 'Change access to use the app from your phone or laptop.',
+    ];
+  }
+  const [title, hint] = connection();
   return (
     <>
       {job && <JobProgress job={job} subjectLabel={project.name} compact className="bg-slate-900" />}
@@ -130,6 +140,23 @@ export function ProjectControls({
             <>
               <h3 className="text-lg font-semibold">{title}</h3>
               <p className="mt-1 text-[13px] text-slate-700">{hint}</p>
+              {live &&
+                !project.port &&
+                project.internalPorts?.map(endpoint => (
+                  <code className="block break-all" key={endpoint}>
+                    {endpoint}
+                  </code>
+                ))}
+              {live && !url && lan && !project.accessIssue && (
+                <a
+                  className="mt-2 block break-all text-sm underline"
+                  href={webAddress || undefined}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Try home network link · {webAddress}
+                </a>
+              )}
               <div className="mt-4 flex flex-wrap gap-2">
                 {stopped ? (
                   <StartProject start={() => run(project, 'start')} />
@@ -183,12 +210,9 @@ export function ProjectControls({
           <p>Keep separate backups of your data and private keys.</p>
         </ProjectDisclosure>
         <ProjectDisclosure icon={Code2} title="Technical details">
-          {project.port > 0 && (
+          {project.port > 0 && webAddress && !project.accessIssue && (
             <p>
-              Web address ·{' '}
-              <code>
-                http://{project.address}:{project.port}
-              </code>
+              Web address · <code>{webAddress}</code>
             </p>
           )}
           {project.images.map((image, i) => (

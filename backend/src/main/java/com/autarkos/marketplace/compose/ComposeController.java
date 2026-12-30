@@ -76,7 +76,8 @@ class ComposeController {
     synchronized Review preview(HttpServletRequest request) {
         var draft = body(request, ProjectTemplates.Draft.class);
         checkInventory(draft.template());
-        return remember(draft.template(), templates.resolve(draft, address(draft.lan()), this::allocate), null);
+        var plan = templates.resolve(draft, address(draft.lan()), this::allocate);
+        return remember(draft.template(), draft.privateAccess() ? projects.access.preview(plan, null) : plan, null);
     }
 
     private ComposeProjects.Registration editable(String id, String revision) {
@@ -103,7 +104,8 @@ class ComposeController {
         int existing = saved.plan().port();
         var plan = edit.resolve(saved, templates, address(edit.lan()),
                 port -> existing != 0 && (port == existing || port == 0) ? existing : allocate(port));
-        return remember(saved.template(), plan, saved);
+        return remember(saved.template(), edit.privateAccess() && plan.port() != 0
+                ? projects.access.preview(plan, saved.plan()) : plan, saved);
     }
 
     private Review remember(String template, ComposePlan plan, ComposeProjects.Registration saved) {
@@ -139,7 +141,8 @@ class ComposeController {
         for (int port = start; port < start + (preferred == 0 ? 1024 : 1); port++) {
             if (!reserved.contains(port) && ports.isAvailable(port, "tcp")) return port;
         }
-        throw new ComposePlan.Invalid("Port unavailable. Review again with another port.");
+        throw new ComposePlan.Invalid(preferred == 0 ? "No free app port was found. Free a port and try again."
+                : "Port " + preferred + " is in use. Choose another server port in Advanced settings or the Compose editor.");
     }
 
     @PostMapping("/install")

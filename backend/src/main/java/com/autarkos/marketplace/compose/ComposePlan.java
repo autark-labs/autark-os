@@ -12,7 +12,11 @@ import org.yaml.snakeyaml.error.YAMLException;
 
 /** Only serialize fields we understand. Never give Docker the submitted document. */
 record ComposePlan(String name, String yaml, List<String> images, Set<String> volumes,
-                   Set<String> secrets, String address, int port, String web) {
+                   Set<String> secrets, String address, int port, String web, String privateUrl) {
+    ComposePlan withPrivateUrl(String url) {
+        return new ComposePlan(name, yaml, images, volumes, secrets, address, port, web, url);
+    }
+
     static class Invalid extends IllegalArgumentException {
         Invalid(String message) { super(message); }
     }
@@ -133,7 +137,13 @@ record ComposePlan(String name, String yaml, List<String> images, Set<String> vo
         require(mounted.equals(volumes.keySet()), "Remove unused volumes or attach them to a service.");
         require(used.containsAll(fields.keySet()) && (secretFields == null || secrets.equals(secretFields)),
                 "A project setting has no matching environment variable.");
-        return new ComposePlan(name, dump(root), images, volumes.keySet(), secrets, port == 0 ? "" : address, port, web);
+        return new ComposePlan(name, dump(root), images, volumes.keySet(), secrets, port == 0 ? "" : address, port, web, null);
+    }
+
+    String dockerBinding() {
+        var service = mapping(mapping(parse(yaml).get("services")).get(web));
+        String binding = string(list(service, "ports").getFirst());
+        return address + ":" + port + "->" + binding.substring(binding.lastIndexOf(':') + 1) + "/tcp";
     }
 
     String editableYaml() {

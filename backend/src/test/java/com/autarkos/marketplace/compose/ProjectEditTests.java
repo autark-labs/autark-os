@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
+import com.autarkos.network.tailscale.*;
 import com.autarkos.host.HostModels.HostDockerContainer;
 import com.autarkos.marketplace.install.DockerResourceOwnership;
 import com.autarkos.marketplace.install.models.RuntimeModels.DockerResourceClassification;
@@ -29,6 +30,7 @@ class ProjectEditTests {
     private static final String ID = "project-" + "b".repeat(32);
     private static final DockerComposeResult OK = new DockerComposeResult(0, List.of());
     private static final DockerComposeResult FAILURE = new DockerComposeResult(1, List.of("private diagnostics"));
+    private final TailscaleService tailscale = mock(TailscaleService.class);
     private final ProjectTemplates templates = new ProjectTemplates();
     private final DockerComposeExecutor docker = mock(DockerComposeExecutor.class);
     private final DockerInventoryService inventory = mock(DockerInventoryService.class);
@@ -48,8 +50,8 @@ class ProjectEditTests {
         var owner = new DockerOwnershipService(() -> new AutarkOsIdentity("instance", "test", root.toString(),
                 "hash", Instant.now(), 1), () -> "test", false);
         project = owner.composeProject(ID);
-        projects = new ComposeProjects(layout, owner, inventory, docker, commands);
-        var draft = new ProjectTemplates.Draft("homebox", null, null, null, null, null, null, null, false);
+        projects = new ComposeProjects(layout, owner, inventory, docker, commands, tailscale);
+        var draft = new ProjectTemplates.Draft("homebox", null, null, null, null, null, null, null, false, false);
         projects.create(ID, templates.resolve(draft, "127.0.0.1", i -> 18080), "homebox");
         dir = root.resolve("projects").resolve(ID);
         saved = projects.current(ID, null);
@@ -81,9 +83,87 @@ class ProjectEditTests {
                 new DockerResourceClassification(ownership, ID, ID, project));
     }
 
+    private static final String URL = "https://server.example.ts.net:18080";
+    private static final TailscaleServeMapping LINK = new TailscaleServeMapping(null, URL, 18080, "http://127.0.0.1:18080", 18080);
+
+    private void routes(TailscaleServeMapping... links) {
+        var status = new TailscaleStatus(true, true, "connected", "", "server", "server.example.ts.net",
+                List.of(), "example", "", true, true, links.length > 0);
+        when(tailscale.status()).thenReturn(status);
+        when(tailscale.privateUrlForPort(status, 18080)).thenReturn(URL);
+        when(tailscale.privateUrlForPort(18080)).thenReturn(URL);
+        when(tailscale.serveConfig()).thenReturn(new TailscaleServeConfig(true, "ok", "", List.of(links), List.of(), Instant.now()));
+    }
+
+    private DockerInventorySnapshot running(String ports) {
+        var service = container("inventory", "Up", DockerResourceOwnership.OWNED);
+        var docker = new HostDockerContainer("inventory", "image", "Up", service.observed().labels(), ports);
+        return DockerInventorySnapshot.available(Instant.now(), "instance",
+                List.of(new DockerInventorySnapshot.Container(docker, service.classification())));
+    }
+
+    @Test
+    void privateAccessRequiresReviewedLoopbackAndAnUnusedEndpoint() {
+        when(tailscale.status()).thenReturn(TailscaleStatus.notInstalled());
+        assertThatThrownBy(() -> projects.access.preview(saved.plan(), null)).hasMessageContaining("connect this server");
+        routes(LINK);
+        assertThatThrownBy(() -> projects.access.preview(saved.plan(), null)).hasMessageContaining("Another Tailscale link");
+        var lan = ComposePlan.build("LAN", saved.plan().editableYaml(), Map.of(), null, "192.168.1.2", i -> i);
+        assertThatThrownBy(() -> projects.access.preview(lan, null)).hasMessageContaining("server-local");
+        verify(tailscale, never()).serveHttps(anyInt());
+    }
+
+    @Test
+    void checksObservedPortsAndReportsInternalPortsWithoutInventingWebLinks() throws Exception {
+        assertThat(projects.views(running("127.0.0.1:18081->7745/tcp")).getFirst().accessIssue()).contains("port");
+        var broker = templates.resolve(new ProjectTemplates.Draft("mosquitto", null, null, null, null, null, null, null,
+                false, false), "127.0.0.1", i -> i);
+        var other = new ComposeProjects.Registration(ID, saved.instance(), broker, saved.checksum(), "mosquitto", saved.revision());
+        Files.write(dir.resolve("project.json"), new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(other));
+        var view = projects.views(running("1883/tcp, 8883/tcp")).getFirst();
+        assertThat(view.internalPorts()).containsExactly("inventory:1883/tcp", "inventory:8883/tcp");
+        assertThat(view.port()).isZero();
+        verifyNoInteractions(tailscale);
+    }
+
+    @Test
+    void privateLinkFollowsRedeployStopAndStartWithoutOpeningLan() throws Exception {
+        routes();
+        var plan = projects.access.preview(saved.plan(), null);
+        assertThat(plan.yaml()).contains("127.0.0.1:18080:7745").doesNotContain("https://");
+        var live = running("127.0.0.1:18080->7745/tcp");
+        when(inventory.requireFresh()).thenReturn(live);
+        when(docker.up(any(), eq(project))).thenReturn(OK);
+        when(docker.stop(any(), eq(project))).thenReturn(OK);
+        var success = new TailscaleServeResult(true, URL, "", List.of());
+        when(tailscale.serveHttps(18080)).thenReturn(success);
+        assertThat(projects.redeploy(ID, saved.revision(), plan)).isTrue();
+        var installed = projects.current(ID, null);
+        assertThat(ProjectEdit.settings(installed, templates).privateAccess()).isTrue();
+        assertThat(projects.views(live).getFirst().privateUrl()).isNull();
+        routes(LINK);
+        assertThat(projects.views(live).getFirst().privateUrl()).isEqualTo(URL);
+        routes(new TailscaleServeMapping("public-funnel", URL, 18080, LINK.target(), 18080));
+        assertThat(projects.views(live).getFirst().privateUrl()).isNull();
+        when(tailscale.disableHttps(18080, 18080)).thenReturn(new TailscaleServeResult(false, null, "", List.of()));
+        assertThatThrownBy(() -> projects.apply(ID, "remove")).hasMessageContaining("safely remove");
+        verify(docker, never()).down(any(), any());
+        routes(LINK);
+        when(tailscale.disableHttps(18080, 18080)).thenReturn(success);
+        assertThat(projects.apply(ID, "stop")).isTrue();
+        assertThat(dir.resolve("private-link")).doesNotExist();
+        routes();
+        assertThat(projects.apply(ID, "start")).isTrue();
+        verify(tailscale, times(2)).serveHttps(18080);
+        routes(LINK);
+        assertThat(projects.redeploy(ID, installed.revision(), saved.plan())).isTrue();
+        assertThat(projects.views(live).getFirst().privateAccess()).isFalse();
+        assertThat(dir.resolve("private-link")).doesNotExist();
+    }
+
     private ComposePlan edited() {
         var yaml = saved.plan().editableYaml().replace("environment:", "environment:\n      TZ: Europe/London");
-        return new ProjectEdit(saved.revision(), "Lab", null, null, yaml, false)
+        return new ProjectEdit(saved.revision(), "Lab", null, null, yaml, false, false)
                 .resolve(saved, templates, "127.0.0.1", i -> i);
     }
 
@@ -98,7 +178,7 @@ class ProjectEditTests {
         assertThat(settings.yaml()).contains("${API_KEY_PEPPER}", "inventory:/data").doesNotContain("AUTARK_GENERATED_", "labels:");
         assertThat(next.template()).isEqualTo("homebox");
         assertThat(next.revision()).isNotEqualTo(saved.revision());
-        var change = new ProjectEdit(next.revision(), "Lab", Map.of("inventory.TZ", "Asia/Tokyo"), 18082, null, true);
+        var change = new ProjectEdit(next.revision(), "Lab", Map.of("inventory.TZ", "Asia/Tokyo"), 18082, null, true, false);
         var plan = change.resolve(next, templates, "192.168.1.10", i -> i);
         assertThat(projects.redeploy(ID, next.revision(), plan)).isTrue();
         assertThat(Files.readString(dir.resolve("compose.yaml"))).contains("Asia/Tokyo", "192.168.1.10:18082:7745",

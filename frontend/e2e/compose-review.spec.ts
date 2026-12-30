@@ -153,3 +153,42 @@ test('install hands off to the running job and keeps Discover usable with a queu
   await page.getByRole('menuitem', { name: 'Use an image' }).click();
   await expect(page.getByLabel('Image reference')).toBeVisible();
 });
+
+test('Tailscale review keeps the app off the LAN and My Apps opens only its verified HTTPS link', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  const privateUrl = 'https://server.example.ts.net:18080';
+  await page.route('**/api/network/tailscale/status', route => route.fulfill({
+    json: { connected: true, magicDnsReady: true, httpsReady: true, serveReady: false },
+  }));
+  await page.route('**/api/discover/projects', route => route.fulfill({ json: [template] }));
+  await page.route('**/api/discover/projects/preview', route => {
+    const data = route.request().postDataJSON();
+    if (data.privateAccess) expect(data.lan).toBe(false);
+    return route.fulfill({ json: data.privateAccess ? { ...review, id: 'private', plan: { ...plan, privateUrl } } : review });
+  });
+  await page.goto('/discover');
+  await page.getByRole('button', { name: 'Set up Test app' }).click();
+  const dialog = page.getByRole('dialog');
+  const bounds = await dialog.boundingBox();
+  await dialog.getByRole('radio', { name: /Privately with Tailscale/ }).check();
+  await expect(dialog).toContainText(privateUrl);
+  await expect(dialog.getByRole('radio', { name: /home network/ })).not.toBeChecked();
+  expect(await dialog.boundingBox()).toEqual(bounds);
+  const project = { ...plan, id: 'project-web', status: 'Running', services: ['web'], privateAccess: true, privateUrl };
+  const projects = [project,
+    { ...project, id: 'project-offline', name: 'Offline', privateUrl: null, accessIssue: 'Check Tailscale in Access.' },
+    { ...project, id: 'project-lan', name: 'Local', privateAccess: false, privateUrl: null, address: '192.168.0.9' },
+    { ...project, id: 'project-broker', name: 'Broker', port: 0, privateAccess: false, privateUrl: null, internalPorts: ['broker:1883/tcp'] },
+  ];
+  await page.route('**/api/application-state*', route => route.fulfill({ json: {
+    updatedAt: new Date().toISOString(), applications: [], projects,
+  } }));
+  await page.goto('/apps');
+  await expect(page.getByRole('link', { name: 'Open', exact: true })).toHaveAttribute('href', privateUrl);
+  for (const [name, info] of [['Offline', 'Check Tailscale in Access.'], ['Local', 'Try home network link'], ['Broker', 'broker:1883/tcp']]) {
+    await page.getByRole('link', { name: 'Manage ' + name }).click();
+    await expect(dialog).toContainText(info);
+    await expect(dialog.getByRole('link', { name: 'Open app' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+  }
+});

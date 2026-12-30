@@ -17,7 +17,7 @@ import { useApplicationStateRepository } from '@/repositories/applicationStateRe
 import { useProjectCatalog, useProjectUsage } from '@/repositories/discoverRepository';
 import { useHostMetrics } from '@/repositories/monitoringRepository';
 import { activeJobs, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
-import { projectStopped, projectUrl, type ProjectView, type ProjectUsage, type ProjectTemplate } from '@/types/compose';
+import { projectAudience, projectStopped, projectUrl, type ProjectView, type ProjectUsage, type ProjectTemplate } from '@/types/compose';
 import type { AutarkOsJob } from '@/types/jobs';
 import { EditProjectDialog } from '../MarketplacePage/ComposeDialog';
 import { applicationDeepLinkForManagedApp } from './extensions/ApplicationsPage.deepLinks';
@@ -114,7 +114,7 @@ export function ApplicationsPage() {
       app.name.toLowerCase().includes(search.trim().toLowerCase()) &&
       (!filter ||
         (filter === 'Server only'
-          ? !!app.port && app.address === '127.0.0.1'
+          ? projectAudience(app) === 'Server only'
           : filter === 'Stopped'
             ? projectStopped(app)
             : app.status === filter)),
@@ -227,7 +227,7 @@ export function ApplicationsPage() {
                   </DialogHeader>
                   <p className="flex items-center gap-3 text-xs font-medium text-slate-600">
                     <span className={selected.status === 'Running' ? 'text-emerald-800' : ''}>● {selected.status}</span>
-                    {!selected.port ? 'No web page' : projectUrl(selected) ? 'Home network' : 'Server only'}
+                    {projectAudience(selected)}
                   </p>
                   <div className="rounded-xl bg-slate-200/80 p-4">
                     <ProjectReadings project={selected} samples={samples?.[selected.id]} />

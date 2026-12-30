@@ -1,20 +1,23 @@
-import { Code2, Database, FileCode2, KeyRound, Server, Wifi } from 'lucide-react';
+import { Code2, Database, FileCode2, KeyRound, LockKeyhole, Server, Wifi } from 'lucide-react';
 import { ProjectDarkControlButton as Control } from '@/components/primitives/ProjectButtons';
 import { ProjectDisclosure } from '@/components/autark-os/ProjectDialogContent';
-import type { ProjectReview as Review } from '@/types/compose';
+import { useTailscaleStatusQuery } from '@/repositories/networkRepository';
+import type { ProjectAudience, ProjectReview as Review } from '@/types/compose';
 
 type Props = {
   review: Review;
   editing: boolean;
-  lan: boolean;
+  audience: ProjectAudience;
   pending: boolean;
   updating: boolean;
-  setAccess: (lan: boolean) => void;
+  setAccess: (audience: ProjectAudience) => void;
   editYaml: () => void;
 };
 
-export function ProjectReview({ review, editing, lan, pending, updating, setAccess, editYaml }: Props) {
+export function ProjectReview({ review, editing, audience, pending, updating, setAccess, editYaml }: Props) {
   const { plan, changes } = review;
+  const { data: tailscale } = useTailscaleStatusQuery();
+  const ready = tailscale?.connected && tailscale.magicDnsReady && tailscale.httpsReady;
   const persistent = plan.volumes.length > 0;
   return (
     <>
@@ -33,15 +36,30 @@ export function ProjectReview({ review, editing, lan, pending, updating, setAcce
         <fieldset className="project-decision grid gap-2" aria-busy={updating}>
           <legend className="sr-only">Access</legend>
           <h3 className="mb-1 text-lg font-semibold">Where will you use {plan.name}?</h3>
-          {[
-            { allow: false, icon: Server, label: 'Only on this server', hint: 'You can’t open it from your laptop or phone.' },
-            {
-              allow: true,
-              icon: Wifi,
-              label: 'On my home network',
-              hint: 'Everyone on this network can open the app, even during setup. The connection isn’t encrypted.',
-            },
-          ].map(({ allow, icon: Icon, label, hint }) => (
+          {(
+            [
+              {
+                allow: 'server',
+                icon: Server,
+                label: 'Only on this server',
+                hint: 'You can’t open it from your laptop or phone.',
+              },
+              {
+                allow: 'lan',
+                icon: Wifi,
+                label: 'On my home network',
+                hint: 'Everyone on this network can open the app, even during setup. The connection isn’t encrypted.',
+              },
+              {
+                allow: 'private',
+                icon: LockKeyhole,
+                label: 'Privately with Tailscale',
+                hint: ready
+                  ? 'Devices allowed by your Tailscale network can open this app over HTTPS, even during setup.'
+                  : 'Connect this server and enable MagicDNS and HTTPS in Tailscale first.',
+              },
+            ] as const
+          ).map(({ allow, icon: Icon, label, hint }) => (
             <label
               key={label}
               className="flex cursor-pointer items-center gap-3 rounded-xl border border-slate-300 bg-white/50 p-3 has-checked:border-cyan-700 has-checked:bg-white"
@@ -50,7 +68,8 @@ export function ProjectReview({ review, editing, lan, pending, updating, setAcce
                 className="size-4 shrink-0 accent-cyan-700 [color-scheme:light]"
                 type="radio"
                 name="access"
-                checked={lan === allow}
+                checked={audience === allow}
+                disabled={allow === 'private' && !ready}
                 aria-disabled={pending}
                 onChange={() => {
                   if (!pending) setAccess(allow);
@@ -63,12 +82,23 @@ export function ProjectReview({ review, editing, lan, pending, updating, setAcce
               <Icon className="ml-auto hidden size-5 shrink-0 text-slate-600 sm:block" />
             </label>
           ))}
+          {!ready && (
+            <a className="w-fit text-xs underline" href="/access?tab=advanced" target="_blank" rel="noopener noreferrer">
+              Set up Tailscale in Access ↗
+            </a>
+          )}
           <span role="status" className="sr-only">
-            {updating ? 'Checking access…' : lan ? 'Home network' : 'Server only'}
+            {updating
+              ? 'Checking access…'
+              : audience === 'private'
+                ? 'Tailscale'
+                : audience === 'lan'
+                  ? 'Home network'
+                  : 'Server only'}
           </span>
         </fieldset>
       ) : (
-        <div className="project-decision">This app runs in the background. It has no web page.</div>
+        <div className="project-decision">This app has no web page. No port will be shared outside the project.</div>
       )}
       <p className="flex gap-2 text-[13px]">
         <Database aria-hidden className="mt-0.5 size-4 shrink-0" />
@@ -80,10 +110,7 @@ export function ProjectReview({ review, editing, lan, pending, updating, setAcce
         <div className="grid min-w-0 grid-cols-1 gap-3 text-xs">
           {!!plan.port && (
             <p>
-              Web address ·{' '}
-              <code>
-                http://{plan.address}:{plan.port}
-              </code>
+              Web address · <code>{plan.privateUrl || 'http://' + plan.address + ':' + plan.port}</code>
             </p>
           )}
           {plan.secrets.length > 0 && (

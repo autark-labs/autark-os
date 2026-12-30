@@ -26,7 +26,7 @@ class ComposePlanTests {
     ComposePlanTests() throws Exception {}
 
     private ComposePlan render(String id, Map<String, String> values) {
-        return templates.resolve(new ProjectTemplates.Draft(id, values, null, null, null, null, null, null, false),
+        return templates.resolve(new ProjectTemplates.Draft(id, values, null, null, null, null, null, null, false, false),
                 "127.0.0.1", ignored -> 18081);
     }
 
@@ -42,7 +42,7 @@ class ComposePlanTests {
             assertThat(plan.images()).as(template.id()).isNotEmpty();
             var installed = new ComposeProjects.Registration("id", "instance", plan, "checksum", template.id(), null);
             var settings = ProjectEdit.settings(installed, templates);
-            var edit = new ProjectEdit(settings.revision(), settings.name(), Map.of(), null, null, false);
+            var edit = new ProjectEdit(settings.revision(), settings.name(), Map.of(), null, null, false, false);
             assertThat(edit.resolve(installed, templates, "127.0.0.1", i -> i)).as(template.id()).isEqualTo(plan);
             if ("Community".equals(template.source())) {
                 assertThat(plan.images()).allMatch(image -> image.contains("@sha256:"));
@@ -67,7 +67,7 @@ class ComposePlanTests {
     @Test
     void acceptsOtherRegistriesAndEditableHeadlessProjects() {
         var draft = new ProjectTemplates.Draft(null, null, "Worker", "example.org:5000/tools/worker:1", null,
-                "/data", "LANG=en\nPASSWORD=${APP_SECRET}", null, false);
+                "/data", "LANG=en\nPASSWORD=${APP_SECRET}", null, false, false);
         var plan = templates.resolve(draft, "127.0.0.1", i -> 18080);
         assertThat(plan.secrets()).containsExactly("APP_SECRET");
         assertThat(plan.yaml()).contains("data:/data").doesNotContain("ports:");
@@ -92,7 +92,7 @@ class ComposePlanTests {
         var owner = new DockerOwnershipService(() -> new AutarkOsIdentity("instance", "test", root.toString(),
                 "hash", Instant.now(), 1), () -> "test", false);
         var docker = mock(DockerComposeExecutor.class);
-        var projects = new ComposeProjects(layout, owner, mock(DockerInventoryService.class), docker, mock(SystemCommandRunner.class));
+        var projects = new ComposeProjects(layout, owner, mock(DockerInventoryService.class), docker, mock(SystemCommandRunner.class), mock(com.autarkos.network.tailscale.TailscaleService.class));
         String id = "project-" + "a".repeat(32);
         projects.create(id, render("homebox", Map.of()), "homebox");
         Path dir = root.resolve("projects").resolve(id);

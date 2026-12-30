@@ -21,7 +21,7 @@ class ProjectTemplates {
     record Template(String id, String name, String description, String web, String category, String icon, String guide, String source,
                     List<Field> fields, Long downloadBytes, @com.fasterxml.jackson.annotation.JsonIgnore String yaml) {}
     record Draft(String template, Map<String, String> values, String name, String image, Integer webPort,
-                 String folder, String environment, String yaml, boolean lan) {}
+                 String folder, String environment, String yaml, boolean lan, boolean privateAccess) {}
 
     private final List<Template> packaged = new ArrayList<>();
 

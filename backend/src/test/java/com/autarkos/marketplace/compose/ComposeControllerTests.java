@@ -57,9 +57,9 @@ class ComposeControllerTests {
         var review = preview("{\"template\":\"it-tools\"}");
         var approval = new ComposeController.Approval(review.id(), true);
         when(ports.isAvailable(review.plan().port(), "tcp")).thenReturn(false);
-        assertThatThrownBy(() -> controller.install(approval)).hasMessageContaining("Port unavailable");
+        assertThatThrownBy(() -> controller.install(approval)).hasMessageContaining("Port 18080 is in use");
         var project = new ComposeProjects.View("project-abc", "Renamed", "Running", "", 0,
-                List.of(), "it-tools", List.of("tool"), java.util.Set.of());
+                List.of(), "it-tools", List.of("tool"), java.util.Set.of(), false, null, null, List.of());
         when(state.snapshot()).thenReturn(new ApplicationState(List.of(), Instant.now(), "idle", null, null,
                 false, "", null, List.of(project)));
         assertThatThrownBy(() -> controller.install(approval)).hasMessageContaining("already queued or present");
@@ -72,7 +72,7 @@ class ComposeControllerTests {
         var plan = preview("{\"template\":\"it-tools\"}").plan();
         var saved = new ComposeProjects.Registration("project-a", "instance", plan, "hash", "it-tools", "revision");
         var view = new ComposeProjects.View(saved.id(), plan.name(), "Running", plan.address(), plan.port(),
-                List.of(), saved.template(), plan.images(), plan.volumes());
+                List.of(), saved.template(), plan.images(), plan.volumes(), false, null, null, List.of());
         when(state.snapshot()).thenReturn(new ApplicationState(List.of(), Instant.now(), "idle", null, null,
                 false, "", null, List.of(view)));
         when(projects.current(saved.id(), "revision")).thenReturn(saved);

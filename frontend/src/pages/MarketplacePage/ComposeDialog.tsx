@@ -6,12 +6,22 @@ import { useApplicationStateRepository } from '@/repositories/applicationStateRe
 import { apiErrorMessage } from '@/api/httpClient';
 import { centerInDialog, ProjectDialogBody, ProjectDialogContent } from '@/components/autark-os/ProjectDialogContent';
 import { ProjectIcon } from '@/components/autark-os/ProjectIcon';
-import { ProjectDarkControlButton as Control, ProjectPrimaryButton as Primary } from '@/components/primitives/ProjectButtons';
+import {
+  ProjectDarkControlButton as Control,
+  ProjectPrimaryButton as Primary,
+} from '@/components/primitives/ProjectButtons';
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { showActionNotification } from '@/lib/actionNotifications';
 import { useProjectAction, useProjectPreview, useProjectSettings } from '@/repositories/discoverRepository';
 import { downloadSize } from '@/types/compose';
-import type { ProjectDraft, ProjectReview as Review, ProjectSettings, ProjectTemplate, ProjectView } from '@/types/compose';
+import type {
+  ProjectAudience,
+  ProjectDraft,
+  ProjectReview as Review,
+  ProjectSettings,
+  ProjectTemplate,
+  ProjectView,
+} from '@/types/compose';
 
 import { ProjectForm } from './ProjectForm';
 import { ProjectReview } from './ProjectReview';
@@ -29,7 +39,9 @@ export function EditProjectDialog({ project, ...props }: Props & { project: Proj
   return (
     <ProjectDialogBody>
       <DialogTitle>{project.name}</DialogTitle>
-      <DialogDescription>{settings.error ? apiErrorMessage(settings.error) : 'Reading installed settings…'}</DialogDescription>
+      <DialogDescription>
+        {settings.error ? apiErrorMessage(settings.error) : 'Reading installed settings…'}
+      </DialogDescription>
       {settings.error && <Control onClick={() => void settings.refetch()}>Try again</Control>}
     </ProjectDialogBody>
   );
@@ -57,6 +69,7 @@ function initialDraft({ installed, source, template }: Props): ProjectDraft {
       revision: installed.revision,
       name: installed.name,
       lan: installed.lan,
+      privateAccess: installed.privateAccess,
       ...(source === 'compose' ? { yaml: installed.yaml } : { hostPort: installed.port || undefined }),
     };
   if (template) return { template: template.id };
@@ -86,7 +99,10 @@ function ProjectWorkflow(props: Props) {
         ? 'Compose editor'
         : 'Settings';
   const title =
-    plan?.name ?? installed?.name ?? template?.name ?? (draft.yaml !== undefined ? 'Compose editor' : 'Install from an image');
+    plan?.name ??
+    installed?.name ??
+    template?.name ??
+    (draft.yaml !== undefined ? 'Compose editor' : 'Install from an image');
 
   useEffect(() => {
     if (automaticTemplate) requestReview({ template: automaticTemplate }, { onSuccess: setReview });
@@ -110,12 +126,15 @@ function ProjectWorkflow(props: Props) {
       revision: draft.revision,
       name: result.plan.name,
       lan: draft.lan,
+      privateAccess: draft.privateAccess,
       yaml: result.editableYaml,
     });
   }
 
-  function access(lan: boolean) {
-    const next = { ...draft, lan };
+  const selection = preview.isPending ? preview.variables : draft;
+  const audience = selection?.privateAccess ? 'private' : selection?.lan ? 'lan' : 'server';
+  function access(value: ProjectAudience) {
+    const next = { ...draft, lan: value === 'lan', privateAccess: value === 'private' };
     install.reset();
     preview.mutate(next, {
       onSuccess: result => {
@@ -197,7 +216,7 @@ function ProjectWorkflow(props: Props) {
           <ProjectReview
             review={review}
             editing={!!installed}
-            lan={!!(preview.isPending ? preview.variables?.lan : draft.lan)}
+            audience={audience}
             pending={pending}
             updating={preview.isPending}
             setAccess={access}
@@ -230,7 +249,7 @@ function ProjectWorkflow(props: Props) {
         {error && (
           <div ref={alert} role="alert" className="grid justify-items-start gap-2 text-app-status-warning-text">
             {apiErrorMessage(error)}
-            {preview.error && review && <Control onClick={() => access(!!draft.lan)}>Retry current access</Control>}
+            {preview.error && review && <Control onClick={() => access(audience)}>Retry current access</Control>}
           </div>
         )}
       </ProjectDialogBody>

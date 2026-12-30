@@ -8,8 +8,8 @@ import com.autarkos.marketplace.compose.ProjectTemplates.Field;
 import static com.autarkos.marketplace.compose.ComposePlan.*;
 
 /** Edit the installed document in place. Catalog metadata supplies field hints only. */
-record ProjectEdit(String revision, String name, Map<String, String> values, Integer hostPort, String yaml, boolean lan) {
-    record Settings(String revision, String name, List<Field> fields, int port, boolean lan, String yaml) {}
+record ProjectEdit(String revision, String name, Map<String, String> values, Integer hostPort, String yaml, boolean lan, boolean privateAccess) {
+    record Settings(String revision, String name, List<Field> fields, int port, boolean lan, boolean privateAccess, String yaml) {}
 
     static Settings settings(ComposeProjects.Registration saved, ProjectTemplates templates) {
         var plan = saved.plan();
@@ -28,7 +28,7 @@ record ProjectEdit(String revision, String name, Map<String, String> values, Int
                     : new Field(id, field.label(), field.type(), field.options(), field.required(), field.advanced(), value));
         }));
         return new Settings(saved.revision(), plan.name(), fields, plan.port(),
-                plan.port() != 0 && !plan.address().equals("127.0.0.1"), plan.editableYaml());
+                plan.port() != 0 && !plan.address().equals("127.0.0.1"), plan.privateUrl() != null, plan.editableYaml());
     }
 
     ComposePlan resolve(ComposeProjects.Registration saved, ProjectTemplates templates, String address, IntUnaryOperator allocate) {
@@ -80,6 +80,10 @@ record ProjectEdit(String revision, String name, Map<String, String> values, Int
         require(previous.keySet().equals(next.keySet()), "Keep the existing service names when redeploying.");
         var changes = new ArrayList<String>();
         if (!before.name().equals(after.name())) changes.add("App name → " + after.name());
+        if (after.port() > 0 && (!Objects.equals(before.privateUrl(), after.privateUrl()) || !before.address().equals(after.address()))) {
+            changes.add("Access → " + (after.privateUrl() != null ? "Tailscale HTTPS" :
+                    "127.0.0.1".equals(after.address()) ? "Server only" : "Home network"));
+        }
         next.forEach((name, service) -> {
             var a = mapping(previous.get(name));
             var b = mapping(service);
