@@ -1,23 +1,96 @@
-import { useState } from 'react';
-import { AppWindow, Plus, RefreshCw, Settings } from 'lucide-react';
+import { useState, type CSSProperties } from 'react';
+import { AppWindow, ArrowUpRight, ChevronRight, Plus, RefreshCw, Settings2 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { apiErrorMessage } from '@/api/httpClient';
 import { ApplicationStateContent } from '@/components/autark-os/ApplicationStateNotice';
-import { ProjectControls } from '@/components/autark-os/ComposeProjects';
+import { ProjectControls, StartProject, useLifecycleAction } from '@/components/autark-os/ComposeProjects';
 import { JobProgress } from '@/components/autark-os/JobProgress';
 import { ProjectIcon } from '@/components/autark-os/ProjectIcon';
-import { PageHeader } from '@/components/layout/PageHeader';
+import { ProjectDialogContent, ProjectDialogBody } from '@/components/autark-os/ProjectDialogContent';
+import { LibraryFilters, LibraryHeader } from '@/components/autark-os/ProjectLibrary';
 import { PageShell } from '@/components/layout/PageShell';
-import { ProjectDarkControlButton as Control, ProjectOpenButton, ProjectPrimaryButton as Primary } from '@/components/primitives/ProjectButtons';
+import { ProjectDarkControlButton as Control, ProjectPrimaryButton as Primary } from '@/components/primitives/ProjectButtons';
 import { ProjectPanel } from '@/components/primitives/Surface';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { Dialog, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { ExtensionActionTarget } from '@/extensions/ExtensionActionTarget';
 import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
-import { useProjectCatalog } from '@/repositories/discoverRepository';
+import { useProjectCatalog, useProjectUsage } from '@/repositories/discoverRepository';
+import { useHostMetrics } from '@/repositories/monitoringRepository';
 import { activeJobs, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
-import { projectUrl } from '@/types/compose';
+import { projectStopped, projectUrl, type ProjectView, type ProjectUsage, type ProjectTemplate } from '@/types/compose';
+import type { AutarkOsJob } from '@/types/jobs';
 import { EditProjectDialog } from '../MarketplacePage/ComposeDialog';
 import { applicationDeepLinkForManagedApp } from './extensions/ApplicationsPage.deepLinks';
+import { AppTotals, projectColor, ProjectReadings } from './ProjectReadings';
+
+function ProjectCard({
+  app,
+  template,
+  samples,
+  job,
+  stale,
+}: {
+  app: ProjectView;
+  template?: ProjectTemplate;
+  samples?: ProjectUsage[];
+  job?: AutarkOsJob;
+  stale: boolean;
+}) {
+  const { mutation, run } = useLifecycleAction();
+  const url = app.status === 'Running' ? projectUrl(app) : null;
+  const manage = applicationDeepLinkForManagedApp(app.id);
+  const ready = !stale && !job && !mutation.isPending;
+  const quick = 'relative flex items-center gap-1 rounded-full bg-slate-700/80 px-4 py-2 text-cyan-200 hover:bg-slate-600';
+  return (
+    <article
+      className="project-card relative flex min-w-0 flex-col gap-5 rounded-2xl border border-white/10 p-5"
+      style={{ '--project-tone': projectColor(app) } as CSSProperties}
+    >
+      <div className="flex items-center gap-3">
+        <ProjectIcon template={template} name={app.name} />
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{app.name}</h2>
+          <span
+            className={'flex items-center gap-1.5 text-xs ' + (app.status === 'Running' ? 'text-emerald-200' : 'text-slate-300')}
+          >
+            <span className="size-1.5 rounded-full bg-current" />
+            {app.status}
+          </span>
+        </div>
+        <ChevronRight className="ml-auto size-4 shrink-0 text-slate-300" />
+      </div>
+      <ProjectReadings project={app} samples={samples} />
+      {job && <JobProgress job={job} subjectLabel={app.name} compact />}
+      {mutation.error && <p role="alert">{apiErrorMessage(mutation.error)}</p>}
+      <div className="mt-auto flex min-h-12 items-center justify-between gap-2 border-t border-white/10 pt-3 text-[13px] font-semibold">
+        <Link
+          className="flex items-center gap-2 text-slate-200 after:absolute after:inset-0 after:rounded-2xl hover:text-white"
+          aria-label={'Manage ' + app.name}
+          to={manage}
+        >
+          <Settings2 className="size-4" />
+          Manage
+        </Link>
+        {ready &&
+          (projectStopped(app) ? (
+            <StartProject start={() => run(app, 'start')} />
+          ) : url ? (
+            <a className={quick} href={url} target="_blank" rel="noopener noreferrer">
+              Open
+              <ArrowUpRight className="size-4" />
+            </a>
+          ) : (
+            app.port > 0 &&
+            app.status === 'Running' && (
+              <Link className={quick} to={manage}>
+                Access
+              </Link>
+            )
+          ))}
+      </div>
+    </article>
+  );
+}
 
 export function ApplicationsPage() {
   const state = useApplicationStateRepository();
@@ -25,71 +98,155 @@ export function ApplicationsPage() {
   const jobs = useAutarkOsJobsQuery();
   const [editing, setEditing] = useState<{ id: string; compose: boolean }>();
   const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('');
   const [params, setParams] = useSearchParams();
   const projects = state.applicationState?.projects ?? [];
   const focus = params.get('focus')?.replace(/^managed:/, '') ?? params.get('review');
   const selected = projects.find(app => app.id === focus);
   const templates = new Map(catalog.data?.map(t => [t.id, t]));
-  const guide = selected?.template && templates.get(selected.template)?.guide;
-  const pending = activeJobs(jobs.data).filter(job => job.type === 'install_app' && job.subjectId?.startsWith('project-')
-    && !projects.some(app => app.id === job.subjectId));
-  const matches = projects.filter(app => app.name.toLowerCase().includes(search.trim().toLowerCase()));
+  const template = templates.get(selected?.template ?? '');
+  const active = activeJobs(jobs.data);
+  const pending = active.filter(
+    job => job.type === 'install_app' && job.subjectId?.startsWith('project-') && !projects.some(app => app.id === job.subjectId),
+  );
+  const matches = projects.filter(
+    app =>
+      app.name.toLowerCase().includes(search.trim().toLowerCase()) &&
+      (!filter ||
+        (filter === 'Server only'
+          ? !!app.port && app.address === '127.0.0.1'
+          : filter === 'Stopped'
+            ? projectStopped(app)
+            : app.status === filter)),
+  );
   const stale = state.freshness.phase === 'stale';
-  return <PageShell>
-    <ExtensionActionTarget actionId="review-app" routeId="apps">
-      <PageHeader icon={AppWindow} title="My Apps" description="Open your apps and manage their services and data.">
-        <Control disabled={state.isFetching} onClick={() => void state.refresh().catch(() => undefined)}><RefreshCw />Refresh status</Control>
-        <Primary asChild><Link to="/discover"><Plus />Add app</Link></Primary>
-      </PageHeader>
-    </ExtensionActionTarget>
-    <ApplicationStateContent>
-      {stale && <p role="alert">Showing the last known status. Refresh before managing apps.</p>}
-      {pending.map(job => <JobProgress job={job} key={job.jobId} compact />)}
-      {!!state.applications.length && <ProjectPanel tone="warning">
-        <h2 className="font-semibold">Found on this server</h2>
-        <p className="my-2 text-sm">These resources are outside the current Compose library. Their files and containers have been left in place.</p>
-        {state.applications.map(app => <p key={app.id}>{app.name} · {app.relationshipLabel}</p>)}
-      </ProjectPanel>}
-      {!projects.length && !pending.length && <ProjectPanel className="grid justify-items-center gap-3 py-12 text-center">
-        <AppWindow className="size-10 text-primary" />
-        <h2 className="text-xl font-semibold">No apps installed yet</h2>
-        <p className="text-muted-foreground">Choose an app in Discover, enter an image or paste a Compose file.</p>
-        <Primary asChild><Link to="/discover">Open Discover</Link></Primary>
-      </ProjectPanel>}
-      {projects.length > 0 && <Input type="search" aria-label="Search my apps" placeholder="Search my apps" value={search} onChange={e => setSearch(e.target.value)} />}
-      {projects.length > 0 && !matches.length && <p>No apps match your search.</p>}
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {matches.map(app => {
-          const url = !stale && app.status === 'Running' ? projectUrl(app) : null;
-          const job = activeJobs(jobs.data).find(item => item.subjectId === app.id);
-          return <ProjectPanel as="article" key={app.id} className="flex min-w-0 flex-col gap-3">
-            <div className="flex items-center gap-3">
-              <ProjectIcon template={templates.get(app.template ?? '')} />
-              <div className="min-w-0">
-                <h2 className="break-words text-base font-semibold">{app.name}</h2>
-                <span className="text-sm text-muted-foreground">{app.status} · {app.port ? (app.address === '127.0.0.1' ? 'Server only' : 'Local network') + ' · ' + app.port : 'No web interface'}</span>
-              </div>
+  const usage = useProjectUsage(!stale && projects.some(app => !projectStopped(app)));
+  const metrics = useHostMetrics(!stale && projects.length > 0);
+  const samples = stale || usage.isError ? undefined : usage.data;
+  return (
+    <PageShell className="library-page">
+      <ExtensionActionTarget actionId="review-app" routeId="apps">
+        <LibraryHeader title="My Apps" search={search} onSearch={setSearch}>
+          <Control
+            size="icon"
+            aria-label="Refresh status"
+            title="Refresh status"
+            disabled={state.isFetching || usage.isFetching}
+            onClick={() => {
+              void state.refresh().catch(() => undefined);
+              if (usage.isEnabled) void usage.refetch();
+            }}
+          >
+            <RefreshCw />
+          </Control>
+          <Primary size="lg" asChild>
+            <Link to="/discover">
+              <Plus />
+              Add app
+            </Link>
+          </Primary>
+        </LibraryHeader>
+      </ExtensionActionTarget>
+      <ApplicationStateContent>
+        {stale && <p role="alert">Showing the last known status. Refresh before managing apps.</p>}
+        {pending.map(job => (
+          <JobProgress job={job} key={job.jobId} compact />
+        ))}
+        {!!state.applications.length && (
+          <ProjectPanel tone="warning">
+            <h2 className="font-semibold">Found on this server</h2>
+            <p className="my-2 text-sm">
+              These resources are outside the current Compose library. Their files and containers have been left in place.
+            </p>
+            {state.applications.map(app => (
+              <p key={app.id}>
+                {app.name} · {app.relationshipLabel}
+              </p>
+            ))}
+          </ProjectPanel>
+        )}
+        {!projects.length && !pending.length && (
+          <ProjectPanel className="grid justify-items-center gap-3 py-12 text-center">
+            <AppWindow className="size-10 text-primary" />
+            <h2 className="text-xl font-semibold">No apps installed yet</h2>
+            <p className="text-muted-foreground">Choose an app in Discover, enter an image or paste a Compose file.</p>
+            <Primary asChild>
+              <Link to="/discover">Open Discover</Link>
+            </Primary>
+          </ProjectPanel>
+        )}
+        {projects.length > 0 && (
+          <>
+            <AppTotals projects={projects} samples={samples} capacity={metrics.data?.totalMemoryBytes} />
+            <LibraryFilters filters={['Running', 'Stopped', 'Server only']} value={filter} change={setFilter} />
+            {!matches.length && <p>No apps match your search.</p>}
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(19rem,100%),1fr))] gap-5">
+              {matches.map(app => (
+                <ProjectCard
+                  key={app.id}
+                  app={app}
+                  stale={stale}
+                  template={templates.get(app.template ?? '')}
+                  samples={samples?.[app.id]}
+                  job={active.find(item => item.subjectId === app.id)}
+                />
+              ))}
             </div>
-            {job && <JobProgress job={job} subjectLabel={app.name} compact />}
-            <div className="mt-auto flex flex-wrap items-center gap-2">
-              {url && <ProjectOpenButton asChild><a target="_blank" rel="noopener noreferrer" href={url}>Open app</a></ProjectOpenButton>}
-              <Control asChild><Link to={applicationDeepLinkForManagedApp(app.id)}><Settings />Manage</Link></Control>
-            </div>
-          </ProjectPanel>;
-        })}
-      </div>
-      {selected && editing?.id === selected.id
-        ? <EditProjectDialog key={selected.id} project={selected} source={editing.compose ? 'compose' : undefined} template={templates.get(selected.template ?? '')} close={() => setEditing(undefined)} />
-        : selected && <Dialog open onOpenChange={open => { if (!open) setParams({}, { replace: true }); }}>
-        <DialogContent className="max-h-[90dvh] min-w-0 grid-cols-1 overflow-y-auto sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle className="break-words">{selected.name}</DialogTitle>
-            <DialogDescription>Running services may still need time to start or require setup inside the app.</DialogDescription>
-          </DialogHeader>
-          {guide && <a className="w-fit text-primary underline" href={guide} target="_blank" rel="noopener noreferrer">Setup guide ↗</a>}
-          {stale ? <p role="alert">App information is out of date. Close this window and refresh status.</p> : <ProjectControls project={selected} onEdit={compose => setEditing({ id: selected.id, compose })} />}
-        </DialogContent>
-      </Dialog>}
-    </ApplicationStateContent>
-  </PageShell>;
+          </>
+        )}
+        {selected && (
+          <Dialog
+            open
+            onOpenChange={open => {
+              if (!open) {
+                setEditing(undefined);
+                setParams({}, { replace: true });
+              }
+            }}
+          >
+            <ProjectDialogContent light>
+              {editing?.id === selected.id ? (
+                <EditProjectDialog
+                  key={selected.id}
+                  project={selected}
+                  source={editing.compose ? 'compose' : undefined}
+                  template={template}
+                  close={() => setEditing(undefined)}
+                />
+              ) : (
+                <ProjectDialogBody>
+                  <DialogHeader>
+                    <div className="flex items-center gap-3 pr-8">
+                      <ProjectIcon template={template} name={selected.name} className="size-14" />
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold text-cyan-800">Manage app</p>
+                        <DialogTitle className="text-2xl">{selected.name}</DialogTitle>
+                      </div>
+                    </div>
+                    <DialogDescription className="sr-only">Open your apps and manage their services and data.</DialogDescription>
+                  </DialogHeader>
+                  <p className="flex items-center gap-3 text-xs font-medium text-slate-600">
+                    <span className={selected.status === 'Running' ? 'text-emerald-800' : ''}>● {selected.status}</span>
+                    {!selected.port ? 'No web page' : projectUrl(selected) ? 'Home network' : 'Server only'}
+                  </p>
+                  <div className="rounded-xl bg-slate-200/80 p-4">
+                    <ProjectReadings project={selected} samples={samples?.[selected.id]} />
+                  </div>
+                  {stale ? (
+                    <p role="alert">App information is out of date. Close this window and refresh status.</p>
+                  ) : (
+                    <ProjectControls
+                      project={selected}
+                      guide={template?.guide}
+                      onEdit={compose => setEditing({ id: selected.id, compose })}
+                    />
+                  )}
+                </ProjectDialogBody>
+              )}
+            </ProjectDialogContent>
+          </Dialog>
+        )}
+      </ApplicationStateContent>
+    </PageShell>
+  );
 }

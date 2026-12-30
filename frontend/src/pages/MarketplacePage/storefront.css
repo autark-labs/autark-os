@@ -1,0 +1,197 @@
+.store-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 1.75rem;
+}
+.store-row,
+.store-feature {
+  display: flex;
+  min-width: 0;
+  cursor: pointer;
+  text-align: left;
+}
+.store-row {
+  min-height: 6rem;
+  padding: 0.9rem 0;
+  border-bottom: 1px solid #ffffff17;
+}
+.store-row:hover b {
+  color: var(--color-cyan-200);
+}
+.store-pill {
+  display: grid;
+  place-items: center;
+  border-radius: 2rem;
+  min-width: 4.5rem;
+  min-height: 2rem;
+  padding: 0.25rem 0.5rem;
+  background: #213750;
+  color: var(--color-cyan-200);
+  font-weight: 600;
+  font-size: 0.8125rem;
+}
+.store-row:hover .store-pill {
+  background: var(--color-cyan-200);
+  color: var(--color-slate-900);
+}
+.store-row:disabled,
+.store-feature:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+.store-features {
+  display: grid;
+  grid-template-columns: 1.22fr 1fr;
+  gap: 1.25rem;
+  margin-bottom: 0.5rem;
+}
+.store-feature {
+  position: relative;
+  isolation: isolate;
+  align-items: flex-end;
+  height: clamp(14rem, 18vw, 18rem);
+  overflow: hidden;
+  border-radius: 1.3rem;
+  padding: 1.25rem 1.5rem;
+  color: white;
+}
+.store-feature:only-child {
+  grid-column: 1/-1;
+}
+.store-feature > svg,
+.store-feature:before {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -2;
+}
+.store-feature:before {
+  content: '';
+  z-index: -1;
+  background: linear-gradient(90deg, #1c135bdf, transparent 73%), linear-gradient(0deg, #0a1236e6, transparent 42%);
+}
+.store-feature.vinyl:before {
+  background: linear-gradient(90deg, #033b43, #033b4355 55%, transparent 72%), linear-gradient(0deg, #031b28, transparent 50%);
+}
+.store-feature .store-pill {
+  background: #ffffffed;
+  color: var(--color-slate-900);
+}
+.feature-copy {
+  position: absolute;
+  top: 1.5rem;
+  left: 1.5rem;
+}
+.feature-copy small {
+  display: block;
+  font-size: 0.6875rem;
+  letter-spacing: 0.14em;
+  font-weight: 700;
+  margin-bottom: 0.6rem;
+}
+.feature-copy strong {
+  font-size: clamp(1.6rem, 2.4vw, 2.5rem);
+  line-height: 1.04;
+  letter-spacing: -0.045em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .store-feature > svg {
+    transition: transform 0.35s;
+  }
+  .store-feature:hover > svg {
+    transform: scale(1.035);
+  }
+}
+.install-progress {
+  display: flex;
+  align-items: center;
+  gap: 0.875rem;
+  position: sticky;
+  bottom: 1rem;
+  z-index: 12;
+  align-self: center;
+  cursor: pointer;
+  max-width: 100%;
+  width: 27rem;
+  padding: 1rem;
+  background: #edf9ff;
+  color: #11283c;
+  box-shadow:
+    0 14px 44px #01081588,
+    0 2px 8px #0003;
+  border-radius: 1rem;
+  border: 1px solid white;
+}
+.install-track {
+  height: 7px;
+  border-radius: 6px;
+  background: #c9e0eb;
+  overflow: hidden;
+}
+.install-track:after {
+  content: '';
+  display: block;
+  width: 40%;
+  height: 100%;
+  background: var(--color-cyan-700);
+  border-radius: inherit;
+  animation: installing 1.4s ease-in-out infinite alternate;
+}
+@keyframes installing {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(150%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .install-track:after {
+    animation: none;
+    width: 100%;
+    background: repeating-linear-gradient(120deg, #077089 0 6px, #c9e0eb 6px 12px);
+  }
+}
+@media (max-width: 1270px) {
+  .store-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 820px) {
+  .store-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .store-features {
+    display: flex;
+    overflow-x: auto;
+    gap: 0.75rem;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+  .store-feature {
+    flex: 0 0 min(92%, 26rem);
+    height: 13rem;
+    scroll-snap-align: start;
+    padding: 1rem;
+  }
+  .feature-copy {
+    left: 1rem;
+    top: 1rem;
+  }
+}
+@media (max-width: 380px) {
+  .store-feature {
+    flex-basis: 100%;
+    padding: 0.75rem;
+  }
+  .store-feature .store-pill {
+    min-width: 3rem;
+  }
+  .store-feature small {
+    font-size: 0.65rem;
+  }
+  .store-row .store-pill {
+    min-width: 3.6rem;
+  }
+}

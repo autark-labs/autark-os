@@ -6,6 +6,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
+import com.autarkos.host.HostModels.HostDockerContainer;
+import com.autarkos.marketplace.install.DockerResourceOwnership;
+import com.autarkos.marketplace.install.models.RuntimeModels.DockerResourceClassification;
+import com.autarkos.marketplace.install.models.RuntimeModels.ContainerTelemetry;
 import com.autarkos.host.DockerInventoryService;
 import com.autarkos.host.DockerInventorySnapshot;
 import com.autarkos.marketplace.install.DockerComposeExecutor;
@@ -52,6 +56,29 @@ class ProjectEditTests {
         when(inventory.requireFresh()).thenReturn(DockerInventorySnapshot.available(Instant.now(), "instance", List.of()));
         when(commands.run(any(String[].class))).thenReturn(new SystemCommandRunner.CommandExecutionResult(0, ""));
         when(docker.pull(any(), eq(project))).thenReturn(OK);
+    }
+
+    @Test
+    void samplesOnlyRunningContainersStillOwnedByTheProject() {
+        var available = DockerInventorySnapshot.available(Instant.now(), "instance", List.of(
+                container("web", "Up", DockerResourceOwnership.OWNED),
+                container("worker", "Exited", DockerResourceOwnership.OWNED)));
+        var views = projects.views(available);
+        assertThat(views).hasSize(1);
+        when(inventory.requireFresh()).thenReturn(available);
+        when(docker.stats(List.of("web"))).thenReturn(List.of(
+                new ContainerTelemetry("web", "1%", "5MiB / 1GiB", "", "", "")));
+        assertThat(projects.usage(views).get(ID).memoryBytes()).isEqualTo(5 * 1024 * 1024);
+        when(inventory.requireFresh()).thenReturn(DockerInventorySnapshot.available(Instant.now(), "instance",
+                List.of(container("web", "Up", DockerResourceOwnership.FOREIGN))));
+        assertThat(projects.usage(views)).isEmpty();
+        verify(docker, times(1)).stats(anyList());
+    }
+
+    private DockerInventorySnapshot.Container container(String name, String status, DockerResourceOwnership ownership) {
+        var labels = Map.of("com.docker.compose.project", project, "com.docker.compose.service", name);
+        return new DockerInventorySnapshot.Container(new HostDockerContainer(name, "image", status, labels, "", List.of()),
+                new DockerResourceClassification(ownership, ID, ID, project));
     }
 
     private ComposePlan edited() {

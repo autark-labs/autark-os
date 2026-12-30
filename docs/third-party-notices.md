@@ -28,6 +28,11 @@ The bundled application artwork in `frontend/public/app-images` and
 - `obsidian-livesync.svg` uses the source collection's Obsidian mark because a
   dedicated LiveSync mark is not published there.
 
+The WebP marks in `frontend/src/assets/project-icons` are unmodified files
+from the same collection at commit `a3b1928ca23eb004d33577c7473474aeb0d58bef`.
+Swagger UI and Swagger Editor share the Swagger mark. Pushgateway uses the
+Prometheus mark. Product names and logos belong to their respective owners.
+
 Dashboard Icons is licensed under the Apache License, Version 2.0. A copy is
 included in `docs/third-party-licenses/dashboard-icons-Apache-2.0.txt`.
 

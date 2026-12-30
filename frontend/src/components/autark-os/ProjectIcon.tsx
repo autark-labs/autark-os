@@ -1,24 +1,91 @@
-import { Boxes, Braces, Clapperboard, Code2, Gauge, Globe, House, MessagesSquare, NotebookText, ShieldCheck, Wrench } from 'lucide-react';
+import { useState } from 'react';
+import {
+  BellRing,
+  BookHeart,
+  Bookmark,
+  Boxes,
+  CalendarCheck,
+  ClipboardList,
+  Container,
+  Database,
+  Dumbbell,
+  FileCode2,
+  FilePenLine,
+  Flower2,
+  FolderDown,
+  IdCard,
+  Kanban,
+  Network,
+  Nut,
+  Route,
+  Shapes,
+  TrafficCone,
+  UserSearch,
+  type LucideIcon,
+} from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { ProjectTemplate } from '@/types/compose';
 
-const categories = {
-  Development: [Code2, 'bg-indigo-400/15 text-indigo-200'],
-  Productivity: [NotebookText, 'bg-sky-400/15 text-sky-200'],
-  Monitoring: [Gauge, 'bg-amber-400/15 text-amber-200'],
-  Media: [Clapperboard, 'bg-pink-400/15 text-pink-200'],
-  Home: [House, 'bg-emerald-400/15 text-emerald-200'],
-  Communication: [MessagesSquare, 'bg-teal-400/15 text-teal-200'],
-  'Web & feeds': [Globe, 'bg-cyan-400/15 text-cyan-200'],
-  Utilities: [Wrench, 'bg-violet-400/15 text-violet-200'],
-  Security: [ShieldCheck, 'bg-amber-400/15 text-amber-200'],
-} as const;
+const logos = import.meta.glob<string>('../../assets/project-icons/*.webp', { eager: true, import: 'default' });
+const aliases: Record<string, string> = {
+  'apprise-api': 'apprise',
+  'changedetection-io': 'changedetection',
+  drawio: 'draw-io',
+  mylar3: 'mylar-3',
+  pushgateway: 'prometheus',
+  'shlink-web-client': 'shlink',
+  'swagger-editor': 'swagger',
+  'swagger-ui': 'swagger',
+};
+const symbols: Partial<Record<string, LucideIcon>> = {
+  clickahabit: CalendarCheck,
+  'doocs-md': FilePenLine,
+  drawdb: Network,
+  'exercise-diary': Dumbbell,
+  filecodebox: FileCode2,
+  gokapi: FolderDown,
+  homelists: ClipboardList,
+  httpbin: Route,
+  inflower: Flower2,
+  kroki: Shapes,
+  lightalert: BellRing,
+  linksaver: Bookmark,
+  miniboard: Kanban,
+  pgweb: Database,
+  rediary: BookHeart,
+  'registry-ui': Container,
+  vlc: TrafficCone,
+  'watch-your-nuts': Nut,
+  'who-dat': UserSearch,
+  whoami: IdCard,
+};
 
-export function ProjectIcon({ template }: { template?: ProjectTemplate }) {
-  const [Icon, color] = categories[template?.category as keyof typeof categories] ??
-    [template ? Braces : Boxes, 'bg-sky-400/15 text-sky-200'];
-  const icon = template?.icon;
-  return <span className={cn('grid size-12 shrink-0 place-items-center rounded-xl', icon ? 'bg-slate-100' : color)}>
-    {icon ? <img alt="" className="size-9 object-contain" src={icon} /> : <Icon aria-hidden className="size-6" />}
-  </span>;
+export function ProjectIcon({ template, name, className }: { template?: ProjectTemplate; name?: string; className?: string }) {
+  const [broken, setBroken] = useState<string>();
+  const id = template?.id ?? '';
+  const Mark = symbols[id];
+  const source = logos['../../assets/project-icons/' + (aliases[id] ?? id) + '.webp'] ?? (Mark ? undefined : template?.icon);
+  const image = source && source !== broken;
+  const label = template?.name || name;
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        'grid size-12 shrink-0 place-items-center overflow-hidden rounded-xl shadow-sm',
+        image ? 'bg-slate-100' : 'bg-linear-to-br from-sky-500 to-indigo-600 font-bold text-white',
+        id === 'clickahabit' && 'from-violet-400 to-violet-700',
+        className,
+      )}
+    >
+      {image ? (
+        <img alt="" className="size-[86%] object-contain" src={source} loading="lazy" onError={() => setBroken(source)} />
+      ) : Mark ? (
+        <Mark className="size-3/5" />
+      ) : label ? (
+        label.slice(0, 2).toUpperCase()
+      ) : (
+        <Boxes />
+      )}
+    </span>
+  );
 }

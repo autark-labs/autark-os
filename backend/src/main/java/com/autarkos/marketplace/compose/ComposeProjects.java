@@ -135,6 +135,26 @@ public class ComposeProjects {
         return result;
     }
 
+    // Only sample while My Apps is open. A stats failure must never block inventory refresh.
+    Map<String, ProjectUsage> usage(List<View> projects) {
+        var snapshot = inventory.requireFresh();
+        var running = new LinkedHashMap<String, List<String>>();
+        for (View project : projects) {
+            try {
+                var names = containers(project.id(), snapshot).stream()
+                        .map(DockerInventorySnapshot.Container::runtimeStatus)
+                        .filter(service -> "running".equals(service.state()))
+                        .map(service -> service.name()).toList();
+                if (!names.isEmpty()) running.put(project.id(), names);
+            } catch (HostInventoryException | ComposePlan.Invalid conflict) {
+                // Ownership may have changed since the app list was read.
+            }
+        }
+        if (running.isEmpty()) return Map.of();
+        var names = running.values().stream().flatMap(List::stream).toList();
+        return ProjectUsage.aggregate(running, docker.stats(names), Runtime.getRuntime().availableProcessors());
+    }
+
     // A process exit between the two atomic renames leaves the last committed
     // document beside the replacement. Only recover a file matching the registration.
     @PostConstruct

@@ -34,13 +34,17 @@ export function useMonitoringRepository(filters: ActivityFilters) {
   return { activityQuery, reliabilityQuery, refresh: () => queryClient.invalidateQueries({ queryKey: monitoringQueryKeys.all }) };
 }
 
-// Mounted only while System metrics is visible; History does not collect samples.
-export function useMonitoringMetricsRepository(windowMinutes = 60) {
-  const metricsQuery = useQuery({
+export function useHostMetrics(enabled = true) {
+  return useQuery({
+    enabled,
     queryKey: monitoringQueryKeys.metrics,
     queryFn: () => SystemAPIClient.metrics(),
     ...monitoringQueryOptions,
   });
+}
+
+export function useMonitoringMetricsRepository(windowMinutes = 60) {
+  const metricsQuery = useHostMetrics();
   const historyQuery = useQuery({
     queryKey: monitoringQueryKeys.history(windowMinutes),
     queryFn: () => MonitoringAPIClient.history(windowMinutes),

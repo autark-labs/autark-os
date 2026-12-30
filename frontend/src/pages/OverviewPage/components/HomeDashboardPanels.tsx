@@ -1,7 +1,9 @@
-import { projectUrl, type ProjectView } from '@/types/compose';
+import { ProjectIcon } from '@/components/autark-os/ProjectIcon';
+import { useProjectCatalog } from '@/repositories/discoverRepository';
+import { projectUrl, type ProjectTemplate, type ProjectView } from '@/types/compose';
 import { AppCardName } from '@/components/autark-os/AppCardName';
 import { launcherCardClass } from '@/components/primitives/SemanticVariants';
-import { Activity, ArrowUpRight, ExternalLink, HardDrive, PackageOpen, Settings, ShieldCheck, Store, Wifi } from 'lucide-react';
+import { Activity, ArrowUpRight, ExternalLink, HardDrive, Settings, ShieldCheck, Store, Wifi } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useCurrentActivity } from '@/components/autark-os/NotificationCenter';
 import { OPEN_ACTIVITY_EVENT } from '@/lib/actionNotifications';
@@ -13,6 +15,7 @@ import { applicationDeepLinkForManagedApp } from '../../ApplicationsPage/extensi
 
 
 export function InstalledAppsLauncher({ apps, stale }: { apps: ProjectView[]; stale: boolean }) {
+  const catalog = useProjectCatalog();
   return (
     <section className="relative z-10" aria-labelledby="home-apps-heading">
       <div className="mb-3 flex items-end justify-between gap-3 px-1">
@@ -24,7 +27,7 @@ export function InstalledAppsLauncher({ apps, stale }: { apps: ProjectView[]; st
       </div>
       {apps.length > 0 ? (
         <div className="grid grid-cols-2 gap-2 xl:grid-cols-3" role="list">
-          {apps.slice(0, 6).map(app => <InstalledAppCard app={app} stale={stale} key={app.id} />)}
+          {apps.slice(0, 6).map(app => <InstalledAppCard app={app} stale={stale} key={app.id} template={catalog.data?.find(item => item.id === app.template)} />)}
         </div>
       ) : (
         <EmptyAppCard />
@@ -33,7 +36,7 @@ export function InstalledAppsLauncher({ apps, stale }: { apps: ProjectView[]; st
   );
 }
 
-function InstalledAppCard({ app, stale }: { app: ProjectView; stale: boolean }) {
+function InstalledAppCard({ app, stale, template }: { app: ProjectView; stale: boolean; template?: ProjectTemplate }) {
   const name = app.name;
   const openUrl = !stale && app.status === 'Running' ? projectUrl(app) : null;
   const launchLabel = `${openUrl ? 'Open' : 'Manage'} ${name}`;
@@ -48,9 +51,7 @@ function InstalledAppCard({ app, stale }: { app: ProjectView; stale: boolean }) 
         rel={openUrl ? 'noreferrer' : undefined}
         target={openUrl ? '_blank' : undefined}
       />
-      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-slate-200 sm:size-14">
-        <PackageOpen className="text-slate-800" />
-      </span>
+      <ProjectIcon template={template} name={name} />
       <div className="grid w-full min-w-0 gap-1 text-center sm:text-left [&>div]:pointer-events-none [&_button]:pointer-events-auto">
         <AppCardName className="text-sm font-semibold" name={name} />
         <span className="text-xs text-slate-300">{stale ? 'Last known · ' : ''}{app.status}</span>

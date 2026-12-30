@@ -1,3 +1,4 @@
+import type { ProjectSamples } from '@/types/compose';
 import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { DiscoverAPIClient } from '@/api/DiscoverAPIClient';
 import { syncCanonicalAppMutationResult } from './canonicalAppMutationRepository';
@@ -36,5 +37,24 @@ export function useProjectAction() {
   return useMutation({
     mutationFn: DiscoverAPIClient.runProject,
     onSuccess: job => syncCanonicalAppMutationResult(client, job),
+  });
+}
+
+export const usageKey = ['project-usage'] as const;
+
+export function useProjectUsage(enabled: boolean) {
+  const client = useQueryClient();
+  return useQuery({
+    enabled,
+    queryKey: usageKey,
+    queryFn: async (): Promise<ProjectSamples> => {
+      const readings = await DiscoverAPIClient.projectUsage();
+      const previous = client.getQueryData<ProjectSamples>(usageKey);
+      return Object.fromEntries(Object.entries(readings).map(([id, sample]) =>
+        [id, [...(previous?.[id] ?? []).slice(-29), sample]]));
+    },
+    refetchInterval: 10_000,
+    retry: false,
+    gcTime: 0,
   });
 }

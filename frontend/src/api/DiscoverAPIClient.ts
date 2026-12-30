@@ -1,10 +1,14 @@
-import type { ProjectAction, ProjectDraft, ProjectReview, ProjectSettings, ProjectTemplate } from '@/types/compose';
+import type { ProjectUsage, ProjectAction, ProjectDraft, ProjectReview, ProjectSettings, ProjectTemplate } from '@/types/compose';
 import { httpClient } from './httpClient';
 import type { AutarkOsJob } from '@/types/jobs';
 
 const projects = '/api/discover/projects';
 
 export const DiscoverAPIClient = {
+  async projectUsage() {
+    return (await httpClient.get<Record<string, ProjectUsage>>(projects + '/usage')).data;
+  },
+
   async projectTemplates() {
     return (await httpClient.get<ProjectTemplate[]>(projects)).data;
   },

@@ -1,6 +1,6 @@
 name: Actual Budget
 category: Productivity
-description: Use a private HTTPS endpoint before entering sensitive information. This template only publishes HTTP. Run a private budgeting app for household finances.
+description: Run a private budgeting app for household finances. Use a private HTTPS endpoint before entering sensitive information. This template only publishes HTTP.
 guide: https://actualbudget.org/docs/
 source: Bundled
 web: app

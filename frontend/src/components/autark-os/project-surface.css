@@ -1,0 +1,125 @@
+.project-dialog[data-slot='dialog-content'] {
+  width: min(35rem, calc(100% - 1.5rem));
+  max-width: none;
+  height: min(45rem, 92dvh);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  border-radius: 1.35rem;
+  background: var(--color-slate-900);
+  color: var(--color-slate-50);
+  animation: none;
+}
+.project-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  outline: none;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  gap: 1rem;
+}
+.project-scroll > * {
+  flex: none;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.project-dialog > footer {
+  padding: 0.875rem clamp(1rem, 3vw, 1.5rem);
+}
+.project-scroll:has(details[open], select:focus) > :last-child {
+  margin-bottom: var(--scroll-room, 0px);
+}
+@media (max-width: 480px) {
+  .project-light .project-decision .flex > button:first-child:not(:only-child) {
+    width: 100%;
+  }
+  .project-light .project-decision .flex > button {
+    flex-grow: 1;
+  }
+  .project-scroll {
+    gap: 0.75rem;
+  }
+}
+.project-dialog [data-slot='dialog-close'] {
+  background: var(--color-slate-800);
+  color: var(--color-slate-100);
+  border-radius: 50%;
+}
+.project-dialog.project-light {
+  color-scheme: light;
+  color: var(--color-slate-900);
+  border-color: var(--color-slate-200);
+  background: var(--color-slate-50);
+  --muted-foreground: var(--color-slate-600);
+  --border: var(--color-slate-300);
+  --input: var(--color-slate-300);
+  --app-accent: var(--color-cyan-800);
+  --app-status-warning-text: var(--color-red-800);
+}
+.project-light [data-slot='dialog-close'] {
+  background: var(--color-slate-200);
+  color: var(--color-slate-800);
+}
+.project-light :is(input, textarea, select) {
+  background: white;
+  color: var(--color-slate-900);
+  border-color: var(--color-slate-300);
+}
+.project-light [data-slot='checkbox'] {
+  border-color: var(--color-slate-500);
+}
+.project-light [data-slot='checkbox'][data-state='checked'] {
+  background: var(--color-cyan-800);
+  color: white;
+}
+.project-light [data-slot='button'][data-variant='outline'] {
+  background: white;
+  border-color: var(--color-slate-300);
+  color: var(--color-slate-800);
+}
+.project-light [data-slot='button'][data-variant='outline']:hover {
+  background: var(--color-sky-100);
+}
+.project-light .project-primary {
+  background: var(--color-cyan-800);
+  color: white;
+}
+.project-light .project-primary:hover {
+  background: var(--color-cyan-900);
+}
+.project-scroll [data-slot='button'] {
+  white-space: normal;
+  height: auto;
+  min-height: 2.375rem;
+}
+.project-scroll .project-decision {
+  background: #e1f3f9;
+  color: #122d46;
+  border: 1px solid #c2e2ee;
+  border-radius: 1rem;
+  padding: 1rem;
+}
+@media (max-width: 420px) {
+  .project-scroll {
+    font-size: 0.8125rem;
+    scrollbar-gutter: auto;
+  }
+  .project-scroll .project-decision {
+    padding: 0.75rem;
+  }
+}
+main.library-page {
+  background: #0e192a;
+  padding: clamp(0.875rem, 2.25vw, 2rem);
+}
+main.library-page > div {
+  max-width: 96rem;
+}
+.project-card {
+  background: linear-gradient(140deg, color-mix(in srgb, var(--project-tone), #142136 19%), #142136 57%);
+}

@@ -47,6 +47,13 @@ class ComposeController {
         return templates.list();
     }
 
+    @GetMapping("/usage")
+    Map<String, ProjectUsage> usage() {
+        var snapshot = state.snapshot();
+        if (snapshot.stale() || snapshot.projects().isEmpty()) return Map.of();
+        return projects.usage(snapshot.projects());
+    }
+
     private <T> T body(HttpServletRequest request, Class<T> type) {
         try {
             byte[] bytes = request.getInputStream().readNBytes(65537);
@@ -157,8 +164,10 @@ class ComposeController {
         var plan = review.plan();
         if (plan.port() != 0 && plan.port() != existing) allocate(plan.port());
         String id = edit ? target : review.id();
+        // The job's subject stays the unique project. Preserve its catalog identity across reloads.
+        String stepId = !edit && review.template() != null ? "compose:" + review.template() : "compose";
         var job = jobs.startReviewedOnce(review.id(), edit ? JobType.SAVE_APP_SETTINGS : JobType.INSTALL_APP, id,
-                List.of(AutarkOsJobStep.pending("compose", (edit ? "Redeploy " : "Install ") + plan.name())),
+                List.of(AutarkOsJobStep.pending(stepId, (edit ? "Redeploy " : "Install ") + plan.name())),
                 () -> execute(id, edit ? "redeploy" : "install", review));
         pending.remove(review.id());
         installing.put(id, review);

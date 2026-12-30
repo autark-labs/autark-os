@@ -18,6 +18,7 @@ export type ProjectTemplate = {
   guide?: string;
   source?: string;
   icon?: string;
+  downloadBytes?: number | null;
 };
 
 export type ProjectSettings = {
@@ -76,4 +77,16 @@ export type ProjectAction = { reviewId: string; projectId?: string } | { id: str
 export function projectUrl(project: Pick<ProjectView, 'address' | 'port'>) {
   if (!project.port || !project.address || project.address === '127.0.0.1') return null;
   return 'http://' + project.address + ':' + project.port;
+}
+
+export type ProjectUsage = { cpuPercent: number; memoryBytes: number };
+export type ProjectSamples = Record<string, ProjectUsage[]>;
+
+export function projectStopped(app: ProjectView) {
+  return app.status === 'Stopped' || app.status === 'Not started';
+}
+
+export function downloadSize(bytes?: number | null) {
+  if (!bytes) return 'Size unknown';
+  return bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(bytes / 1e6)) + ' MB';
 }

@@ -9,7 +9,7 @@ import { ActivityAPIClient } from '@/api/ActivityAPIClient';
 import { httpClient } from '@/api/httpClient';
 import { CancelQueuedInstall } from './CancelQueuedInstall';
 import { invalidateApplicationState } from '@/repositories/applicationStateRepository';
-import { invalidateDiscoverQueries } from '@/repositories/discoverRepository';
+import { invalidateDiscoverQueries, usageKey } from '@/repositories/discoverRepository';
 import { invalidateStorageQueries } from '@/repositories/storageRepository';
 import { Button } from '@/components/ui/button';
 import { NotificationModalHost } from '@/components/ui/sonner';
@@ -72,11 +72,13 @@ function useNotificationState() {
 
   useEffect(() => {
     let installsChanged = false;
+    let projectsChanged = false;
     for (const job of jobs.data ?? []) {
       const previous = previousJobs.current.get(job.jobId);
       previousJobs.current.set(job.jobId, job.status);
       if ((previous === 'queued' || previous === 'running') && terminalJob(job)) {
         if (job.type === 'install_app') installsChanged = true;
+        if (job.subjectId?.startsWith('project-')) projectsChanged = true;
         if (job.type === 'prepare_private_access') {
           void invalidateNetworkQueries(queryClient);
           void queryClient.invalidateQueries({ queryKey: systemQueryKeys.all });
@@ -85,8 +87,9 @@ function useNotificationState() {
         showJobNotification(job);
       }
     }
+    if (projectsChanged || installsChanged) void invalidateApplicationState(queryClient);
+    if (projectsChanged) void queryClient.invalidateQueries({ queryKey: usageKey });
     if (installsChanged) {
-      void invalidateApplicationState(queryClient);
       void invalidateDiscoverQueries(queryClient);
       void invalidateStorageQueries(queryClient);
     }

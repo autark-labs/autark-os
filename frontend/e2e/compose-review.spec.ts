@@ -35,7 +35,7 @@ for (const width of [320, 390, 1440]) {
     await setup.click();
     const dialog = page.getByRole('dialog');
     const install = dialog.getByRole('button', { name: 'Install', exact: true });
-    const lan = dialog.getByRole('checkbox', { name: /local network/ });
+    const lan = dialog.getByRole('radio', { name: /home network/ });
     await expect(lan).toBeVisible();
     const bounds = await dialog.boundingBox();
     const checkbox = await lan.boundingBox();
@@ -84,4 +84,72 @@ test('My Apps opens the installed Compose and approves only the reviewed project
   await page.getByRole('button', { name: 'Redeploy' }).click();
   expect((await request).postDataJSON()).toEqual({ reviewId: 'revision-review', approved: true });
   await expect(page.getByText(/Settings changed/)).toBeVisible();
+});
+
+test('management stays fixed and centers the expanded controls inside the panel', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  await page.setViewportSize({ width: 390, height: 760 });
+  const project = { ...plan, id: 'project-owned', template: template.id, status: 'Running', services: ['web'] };
+  const stopped = { ...project, id: 'project-stopped', name: 'Offline app', status: 'Stopped' };
+  await page.route('**/api/discover/projects', route => route.fulfill({ json: [template] }));
+  await page.route('**/api/application-state*', route => route.fulfill({ json: {
+    updatedAt: new Date().toISOString(), applications: [], projects: [project, stopped],
+  } }));
+  await page.route('**/api/discover/projects/usage', route => route.fulfill({
+    json: { [project.id]: { cpuPercent: 2.1, memoryBytes: 16777216 } },
+  }));
+  await page.goto('/apps');
+  const totals = page.getByRole('group', { name: /Total resource use/ });
+  await expect(totals).toContainText('2.1%');
+  await page.getByRole('searchbox').fill('Offline');
+  await expect(totals).toContainText('16 MB');
+  await page.getByRole('link', { name: 'Manage Offline app' }).click();
+  const dialog = page.getByRole('dialog');
+  const color = (text: string) => dialog.getByRole('button', { name: text, exact: true })
+    .evaluate(node => getComputedStyle(node).backgroundColor);
+  const start = await color('Start');
+  await page.keyboard.press('Escape');
+  await page.getByRole('searchbox').fill('Test');
+  await page.getByRole('link', { name: 'Manage Test app' }).click();
+  await expect(dialog.getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
+  expect(await color('Stop')).not.toBe(start);
+  const bounds = await dialog.boundingBox();
+  const disclosure = dialog.locator('details').filter({ hasText: 'Technical details' });
+  await disclosure.locator('summary').click();
+  await expect.poll(() => disclosure.evaluate(element => {
+    const panel = element.closest('[role=dialog]')!.getBoundingClientRect();
+    const section = element.getBoundingClientRect();
+    return Math.abs(section.top + section.height / 2 - panel.top - panel.height / 2);
+  })).toBeLessThan(5);
+  expect(await dialog.boundingBox()).toEqual(bounds);
+  await dialog.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Stop app' })).toBeVisible();
+  expect(await dialog.boundingBox()).toEqual(bounds);
+});
+
+test('install hands off to the running job and keeps Discover usable with a queue', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  const job = { jobId: 'one', subjectId: 'project-one', status: 'running', type: 'install_app',
+    steps: [{ id: 'compose:test', status: 'running', label: 'Install Test app' }], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+  const queued = { ...job, jobId: 'two', status: 'queued', subjectId: 'project-two', steps: [{ id: 'compose', label: 'Install Mail' }] };
+  let pending = false;
+  await page.route('**/api/jobs', route => route.fulfill({ json: pending ? [queued, job] : [] }));
+  await page.route('**/api/discover/projects', route => route.fulfill({ json: [template] }));
+  await page.route('**/api/discover/projects/preview', route => route.fulfill({ json: review }));
+  await page.route('**/api/discover/projects/install', route => {
+    pending = true;
+    return route.fulfill({ json: job });
+  });
+  await page.goto('/discover?app=test');
+  await page.getByRole('checkbox', { name: /trust/ }).click();
+  await page.getByRole('button', { name: 'Install', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('progressbar', { name: 'Installation of Test app' })).toBeInViewport();
+  await expect(page.getByText('+1 queued')).toBeVisible();
+  await page.getByRole('searchbox').fill('other');
+  await expect(page.getByText(/No matching apps/)).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Installation of Test app' })).toBeInViewport();
+  await page.getByRole('button', { name: /Add your own/ }).click();
+  await page.getByRole('menuitem', { name: 'Use an image' }).click();
+  await expect(page.getByLabel('Image reference')).toBeVisible();
 });

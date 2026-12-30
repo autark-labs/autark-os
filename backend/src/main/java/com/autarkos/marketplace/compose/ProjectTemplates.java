@@ -4,8 +4,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.function.IntUnaryOperator;
+import java.util.stream.Collectors;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.stereotype.Component;
 
@@ -17,7 +19,7 @@ class ProjectTemplates {
                  @com.fasterxml.jackson.annotation.JsonProperty("default") String initial) {}
     record Metadata(String name, String description, String web, String category, String icon, String guide, String source, List<Field> configuration) {}
     record Template(String id, String name, String description, String web, String category, String icon, String guide, String source,
-                    List<Field> fields, @com.fasterxml.jackson.annotation.JsonIgnore String yaml) {}
+                    List<Field> fields, Long downloadBytes, @com.fasterxml.jackson.annotation.JsonIgnore String yaml) {}
     record Draft(String template, Map<String, String> values, String name, String image, Integer webPort,
                  String folder, String environment, String yaml, boolean lan) {}
 
@@ -25,15 +27,27 @@ class ProjectTemplates {
 
     ProjectTemplates() throws IOException {
         var json = new ObjectMapper();
+        var downloads = json.readTree(new ClassPathResource("project-downloads.json").getContentAsByteArray());
+        String arch = switch (System.getProperty("os.arch")) {
+            case "aarch64", "arm64" -> "arm64";
+            case "amd64", "x86_64" -> "amd64";
+            default -> "";
+        };
         for (var resource : new PathMatchingResourcePatternResolver().getResources("classpath:/projects/*/compose.yaml")) {
             String[] parts = resource.getURL().getPath().split("/");
             String id = parts[parts.length - 2];
             var file = resource.createRelative("autark.yaml");
             var info = file.exists() ? json.convertValue(ComposePlan.parse(file.getContentAsString(StandardCharsets.UTF_8)), Metadata.class)
                     : new Metadata(id.substring(0, 1).toUpperCase(Locale.ROOT) + id.substring(1), "", "", null, null, null, null, null);
+            String yaml = resource.getContentAsString(StandardCharsets.UTF_8);
+            // Match exact image references. A recipe change drops the estimate until it is remeasured.
+            String images = ComposePlan.mapping(ComposePlan.parse(yaml).get("services")).values().stream()
+                    .map(service -> String.valueOf(ComposePlan.mapping(service).get("image")))
+                    .distinct().sorted().collect(Collectors.joining(" "));
+            var size = downloads.path(images).path(arch);
             packaged.add(new Template(id, info.name(), info.description(), Objects.toString(info.web(), ""),
                     Objects.toString(info.category(), "Other"), info.icon(), info.guide(), info.source(),
-                    info.configuration() == null ? List.of() : info.configuration(), resource.getContentAsString(StandardCharsets.UTF_8)));
+                    info.configuration() == null ? List.of() : info.configuration(), size.isNumber() ? size.longValue() : null, yaml));
         }
         packaged.sort(Comparator.comparing(Template::name));
     }
