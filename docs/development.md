@@ -236,23 +236,13 @@ and disk writes over 30 seconds. Emulation timings cannot qualify Pi hardware.
 
 For contribution and review expectations, see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
-### Catalog changes
+### CE development
 
-The [roadmap](roadmap.md) separates Community submissions from qualification.
-For bundled apps, keep the release roster and checksum checks.
-Before changing a manifest, verify that its friendly identity and first-run copy
-are understandable, its image and Compose project are unique, its runtime and
-backup paths stay under `/var/lib/autark-os/apps/<app-id>`, its port mappings
-do not collide, and its required services, durable data, health check, access
-mode, and initial setup are represented. Do not introduce privileged containers
-or arbitrary host mounts for a catalog change.
-
-Run the catalog-plan and manifest-validation tests that cover the changed
-contract, then run `cd backend && ./gradlew test`. Bundled beta qualification
-requires real-image install, first use, restart, backup/restore, reboot and
-uninstall checks.
+Use the [Compose roadmap](roadmap.md) for new work. Start with the two-file contract and one form. Test the same code with all five projects. Keep the pilot out of the installed dashboard and release bundles until its results justify integration.
 
 ### Community install policy
+
+The rest of this section documents maintenance for beta.29. Treat the existing snapshot and HTTP restrictions as release-specific behavior.
 
 The controlled beta loads bundled apps by default. The [catalog toolchain](https://github.com/autark-labs/community-catalog/blob/main/OPERATIONS.md)
 produces signed releases and private recipes independently of Core.
@@ -370,11 +360,7 @@ permissions. Recover the original file before retrying. Earlier hand-configured
 installs need separate migration. Generating a replacement could invalidate
 existing keys. This feature does not qualify a backup or restore.
 
-Discover reports qualification separately for each definition digest, version
-and host architecture. A startup response gives no assurance of first use,
-access or recovery. A Verified record needs a named owner, dated first use,
-restart, access, data-preserving removal, backup and populated restore results.
-Update support and Home integration remain separate.
+A startup response alone cannot establish first use, reachability or recovery.
 
 After removal, managed folders stay on disk. Community apps have no automatic
 checkpoint. Export container-only data before removing the app. Removing a

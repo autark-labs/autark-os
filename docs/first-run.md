@@ -1,5 +1,7 @@
 # First run: set up your server and first app
 
+This guide describes the released beta through beta.29. See the [CE roadmap](roadmap.md) for the separate Compose pilot.
+
 After installation, open the address printed by the installer. On the server itself, this is usually `http://localhost:8082`.
 
 ## Claim the appliance
@@ -75,9 +77,7 @@ preserve its private `.autark-secrets.env` file alongside its data.
 
 ## Create a private Custom app
 
-On builds with **Discover → Custom apps**, you can add a private recipe
-even if Community is off. Beta.28 still requires the [manual snapshot
-workflow](https://github.com/autark-labs/community-catalog/blob/main/OPERATIONS.md#create-your-own-app).
+In beta.29 you can add a private recipe even if Community is off.
 
 1. Choose **Custom apps**. If recipes already exist, choose **Add a custom app**.
    Enter a name, public image, numbered tag and the HTTP port inside the

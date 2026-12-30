@@ -179,26 +179,11 @@ Before requesting review, check that your PR:
 - Do not introduce broad global styling rewrites in feature PRs.
 - Keep `className` usage readable and grouped by layout, spacing, typography, color, border, and interaction.
 
-### Catalog Manifests
+### Compose projects
 
-The following checks apply to bundled definitions in this repository. A
-[separate community catalog](docs/roadmap.md) is in development. Its contributors
-supply a declarative definition and upstream setup instructions.
-Automated checks cover the manifest and host permissions. App-specific
-access integrations and populated restore tests are optional for a
-Community listing. Autark Verified will require lifecycle and recovery evidence.
+Follow the [CE roadmap](docs/roadmap.md). New projects use standard Compose and optional YAML for the generated form. Keep app-specific choices in the project. Test common behavior with the five-project pilot. Document services, ports, durable storage, upstream requirements and any unsupported settings. Never include real credentials.
 
-Manifest PRs should include:
-
-- stable upstream image/version information
-- clear port and volume behavior
-- backup expectations
-- access expectations
-- install-plan behavior
-- icon and display metadata
-- testing notes for install, open, start, stop, restart, backup, restore, and uninstall where applicable
-
-Validate catalog changes with the full backend test suite before opening a pull request.
+Changes to shipped definitions must preserve existing installations and pass the applicable release checks.
 
 ## Security And Safety
 

@@ -1,6 +1,6 @@
 # Controlled beta scope
 
-The release roster and matching reviewed definitions govern bundled apps. Starting with beta.27, owners can also opt into [Community and Custom recipes](roadmap.md#open-a-separate-community-catalog). These use separate approval rules and carry no Autark Verified status. Bundled eligibility and qualification results are unchanged.
+The release roster and matching reviewed definitions govern bundled apps. Starting with beta.27, owners can also opt into [Community and Custom recipes](first-run.md#try-community-apps). These use separate approval rules and carry no Autark Verified status. Bundled eligibility and qualification results are unchanged.
 
 The bundled eligibility record is [`beta-scope.json`](../backend/src/main/resources/beta-scope.json). Backend policy and browser onboarding/navigation consume that same file. Include regression tests when changing bundled eligibility. Keep Community and Custom definitions separate from the bundled roster.
 
@@ -8,11 +8,11 @@ The public record keeps `proInstallationAvailable` false and `guidedApps` empty.
 
 Run `bash scripts/check-pro-public-boundary.sh` before committing. It checks the Git index separately from files on disk, including non-ignored new files. Run `python3 scripts/tests/public-boundary-test.py` to exercise the guard. Review the staged diff as well. Pattern checks only catch known paths and content.
 
-Qualification is **pending**, not passed. Restricting scope does not fix or certify installation, runtime reconciliation or restore safety. The remaining remediation stories and a real-host rehearsal are release gates.
+This is a release reference for the existing beta. It makes no promise of complete app qualification. Use the [CE plan](roadmap.md) for new development.
 
-## CE01 release inventory · 2026-12-22
+## Release inventory
 
-This inventory describes the current source and local build. Published versions can lag behind it. The installer checks [host compatibility](../scripts/supported-host-matrix.env) separately from release qualification.
+The installer checks [host compatibility](../scripts/supported-host-matrix.env) separately from release qualification.
 
 | Target | Available in the build | Deferred or outside scope | Evidence still required |
 | --- | --- | --- | --- |
@@ -21,15 +21,9 @@ This inventory describes the current source and local build. Published versions 
 | Other accepted combinations | Debian 13, Ubuntu 24.04/26.04 on amd64 or arm64, Raspberry Pi OS 11–13 on arm64, and other Debian 12 arm64 systems use the same Core policy. | No additional release targets promised. | Independent installer, runtime and recovery evidence per combination. |
 | Outside the installer matrix | No supported installation path claimed | Unsupported hosts and alternate installers | Require a separate qualification decision. |
 
-### Decisions carried forward from MVP-01–15
+### Released behavior
 
-- **01, 09–11** — Discover permits 35 candidates among 49 catalog manifests. The three starters are suggestions. The other 14 remain outside new setup, preview and installation. The September startup evidence below covers containers only. Core updates and managed-app updates have distinct policies.
-- **02–03** — Command timeouts, inventory reconciliation and health reporting exist. Validate slow or unavailable Docker and stale observations before relying on owner-facing status.
-- **04–08** — Stopped-app copies, restore planning, rollback, operation coordination and data-preserving uninstall exist. Rehearse permissions, interrupted swaps, competing operations, failed restarts and preservation of stopped state with populated data. Registration recovery requires matching ownership evidence. It does not transfer ownership or restore lost files.
-- **12** — Local admin protection and support diagnostics exist. Recheck authorization, redaction and absence of private assets on the actual release.
-- **13–15** — This page owns current scope. Historical plans describe prior work. Only retire guidance or duplicated code after checking active consumers.
-
-Run `backend/gradlew -p backend test bootJar` from Core. SimpleCatalogContractTests covers the roster. DiscoverControllerTests checks every excluded manifest plus an unknown ID before calling the service. AppRecoveryServiceTests plans and applies lost-registration recovery for both eligible Vaultwarden and excluded Grafana with temporary files and simulated Docker observations. Keep the website overview and both downloadable summaries aligned with these counts.
+Discover permits 35 bundled candidates among 49 definitions. Three are starter suggestions. Existing registrations and restore paths remain separate from new-install eligibility. See [first run](first-run.md) for Community and Custom sources.
 
 ## Primary qualification target
 
@@ -71,13 +65,13 @@ Twenty-two manifests are new; ten previously excluded apps are now eligible alon
 
 Discover uses the release roster and the exact manifest checksums in [reviewed definitions](../backend/src/main/resources/catalog/reviewed-definitions.json). Both must match before new installs. A changed manifest loses its recorded checks and new-install eligibility until reviewed. Keep the manifest available for existing installations and recovery. The checksums detect changes within the release and do not authenticate a release or cover separate provisioned files.
 
-The evidence applies only to this September batch. The checksums were recorded during CE06, after maintainer metadata corrections. Do not automatically refresh them when changing an app. Compare the deployment definition, image and provisioned files against the tested version. Re-run affected checks before including changed behavior. Separate any future subsets with different test results before recording a qualification. A manifest badge, a passed startup check and a running app cannot award support.
+The evidence applies only to this September batch. The checksums were recorded after maintainer metadata corrections. Do not automatically refresh them when changing an app. Compare the deployment definition, image and provisioned files against the tested version. Re-run affected checks before including changed behavior. Separate any future subsets with different test results before recording a qualification. A manifest badge, a passed startup check and a running app cannot award support.
 
 ### Catalog validation — 2026-09-27
 
 All 35 image references expose AMD64 and ARM64 variants. All 35 passed local AMD64 container startup, HTTP response and stop/start checks using Compose generated by the actual Autark renderer and provisioned catalog files. The temporary harness isolated container names, networks, loopback ports and storage; it did not install through the browser or durable install jobs. HTTP 401 is expected for authenticated endpoints such as NZBGet and Stirling PDF. Komga's first pull encountered a registry connection reset; a subsequent pull and runtime check passed.
 
-This evidence does **not** qualify first-run account setup, application functionality, preserved user data, backup/restore, private HTTPS or ARM64 execution. Manifests retain `Needs testing`; full appliance/Pi trials remain required. Temporary test containers were removed without touching existing apps. Local raw evidence is under `/tmp/autark-catalog-smoke.g1iGhk/runtime/apps/` and is not a release dependency.
+This evidence does **not** qualify first-run account setup, application functionality, preserved user data, backup/restore, private HTTPS or ARM64 execution. Manifests retain `Needs testing`; these results are limited to the tested platform. Temporary test containers were removed without touching existing apps. Local raw evidence is under `/tmp/autark-catalog-smoke.g1iGhk/runtime/apps/` and is not a release dependency.
 
 The maintained regression contract checks the 35-app roster, three starters, single-service/unprivileged rendering, managed folders, backup declarations and private dashboard choices. Catalog packaging now uses `manifest.yaml` plus declared provisioned files; unused source `compose.yaml` stubs were removed because the runtime renderer owns the executable Compose file.
 

@@ -4,7 +4,7 @@ Autark-OS guides for people who use or administer a home server. Start with the 
 
 The repository README is the public overview. These guides focus on installing, using, maintaining, and recovering an Autark-OS server.
 
-See the [beta scope](beta-scope.md) for what you can test now and the [Community Edition roadmap](roadmap.md) for planned install queues and community apps.
+See the [beta scope](beta-scope.md) for what you can test now and the [Community Edition roadmap](roadmap.md) for the five-project Compose pilot and CE product boundary.
 
 ## Start Here
 

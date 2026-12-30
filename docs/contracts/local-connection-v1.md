@@ -51,7 +51,7 @@ Scopes are independent. There is no wildcard, administrator, household-wide or i
 
 The Java contract test serializes a reference response against a persisted instance identity. Companion checks the same bytes using its Android host tests and a shared Kotlin test model. Neither implementation is a live authorization service. The public schema covers structure. The tests also cover ordering, time and scope rules that depend on prior state. Trusted LAN transport, enrollment, secure storage and real transfers require separate qualification before enabling any phone action.
 
-## Local discovery and recovery (CE12)
+## Local discovery and recovery
 
 The server implements a temporary identity check. The Companion peer is currently an Android host test. The dashboard has no phone invitation button yet, and the existing private browser invitation does not open a network listener. A successful identity check neither enrolls a phone nor gives it access to files.
 

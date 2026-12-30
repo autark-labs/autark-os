@@ -21,7 +21,7 @@ Autark-OS should help users answer four questions quickly:
 
 ## Where Community Edition is headed
 
-The [Community Edition roadmap](docs/roadmap.md) starts with queued installs and a separate catalog that contributors can grow. You should be able to choose your own homelab apps for free, see what Autark has tested and decide which community contributions to trust. Pro will focus on guided household setup, integration and ongoing care.
+The [CE roadmap](docs/roadmap.md) focuses on Docker Compose projects. Contributors describe services in Compose and owner questions in optional YAML. The pilot tests one form across five projects. Image entry and advanced Compose editing are planned. Pro focuses on curated household workflows.
 
 ## Current Status
 

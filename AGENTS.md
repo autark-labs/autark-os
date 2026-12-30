@@ -11,11 +11,11 @@ Autark-OS should feel like a calm, powerful appliance: install an app, open it, 
 ### Keep the MVP small
 
 - Before building, state the benefit in one sentence a household could understand. Name the everyday task it unlocks or the concrete failure it prevents. Use the current story or conversation, with no extra planning document.
-- Use the existing install, access and recovery flows. Follow the [CE roadmap](docs/roadmap.md) for queued installs and community contributions. Keep host safeguards for every source, qualify a small Autark Verified set independently and preserve current beta eligibility until explicitly changed.
+- Follow the [CE roadmap](docs/roadmap.md). Use standard Compose and optional YAML forms. Keep new app knowledge out of Core. Prove the five project shapes before expanding. Keep host safeguards and existing data intact.
 - Choose the smallest complete flow. If a built-in feature or clear handoff meets the need, use it. Defer speculative edge cases, duplicate interfaces and new infrastructure unless evidence shows a blocker or the user requests them.
 - Protect data, access boundaries and recovery. Address credible risks of loss, exposure or misleading success even when uncommon. Validate the real user path and affected surfaces, then stop. Recommend the next blocker without automatically expanding scope.
 
-### Treat Autark-OS as a guided runtime, not a generic dashboard
+### Make project management understandable
 
 The app should help users answer:
 
@@ -589,7 +589,7 @@ Card behavior must be predictable:
 
 ### Discover
 
-Discover should feel like an app store, not a Docker catalog.
+Discover supports catalog projects, image entry and advanced Compose. Keep technical details optional for guided installs.
 
 Each app card should clearly show one of:
 

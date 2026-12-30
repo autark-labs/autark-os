@@ -1,104 +1,47 @@
-# Community Edition roadmap
+# Community Edition · Docker Compose projects and YAML forms
 
-Community Edition (CE) should make it easy to build your own homelab. Pick the
-apps you want, see what each will change and keep using your server while they
-install. App choice, advanced controls, local export and manual recovery stay
-in CE. Pro will focus on making selected apps work together for a household,
-including guided setup, shared access, maintenance and recovery.
+CE helps an owner run a homelab. A contributor describes a project once. An owner can answer a few questions, review the effects and deploy without writing YAML. Experienced owners can start with an image or bring a Compose project. The same project model drives all three paths.
 
-**Current beta.** Discover allows 35 of 49 bundled definitions. FreshRSS,
-Homepage and Syncthing are starter suggestions. Qualification is pending.
-The [beta scope](beta-scope.md) remains authoritative. Beta.28 includes the install queue and dashboard opt-in. Discover defaults to bundled apps. Owners can
-[enable the signed Community channel](first-run.md#try-community-apps)
-or approve local snapshots. No new app has earned a Verified label.
+This is the CE development plan. [The beta manual](first-run.md) describes the released product. Its catalog formats, counts and limits are release facts only. The Compose pilot is separate from the installed dashboard.
 
-## Available in beta.28
+## Product boundary
 
-### Find and connect to Community apps
+- **Compose** defines images, services, networks, dependencies, ports and volumes. A multi-service project is one app with per-service logs.
+- **Contributors** supply standard `compose.yaml` plus optional `autark.yaml` and an optional icon. Metadata describes labels, types, defaults, required and advanced fields, generated secrets, the main endpoint and upstream guidance. No code in Core should name a contributed app.
+- **CE** owns input validation, protected settings, port and storage allocation, access choices, review, queued deployment, status, logs, lifecycle, export, backup and manual recovery. Use a single generic form. Skip empty forms. Running, reachable and usable are distinct claims.
+- **Owners** choose who can reach the project and handle accounts and workflows inside the upstream app. Advanced control includes environment, volumes, ports, restart behavior and resource limits. Show changes and preserve data across edits.
+- **Pro** owns curated application combinations, household identity, bespoke onboarding, coordinated maintenance and guided recovery.
 
-In Discover, choose **Community apps**. With
-[revision 4](https://github.com/autark-labs/community-catalog/releases/tag/catalog-4)
-on Debian 12 AMD64, beta.28 can read 62 listings including GHCR images
-and recipes with managed user and folder settings. Beta.27 can read 50.
-Filter by category, publisher or source. For a server-only app, **Connection
-steps** explains private SSH access. These listings count supported plans.
-Each app still needs individual testing for login, data and recovery.
+## Three ways in
 
-### Queue installs and keep browsing
+1. **Catalog.** Resolve a contributed Compose project. Collect missing inputs with a small typed form. Autark manages the generated configuration. Let the owner inspect it with secrets redacted.
+2. **Image.** Accept compatible image references without a catalog or provider allowlist. Treat registry hints as suggestions. Ask for missing ports, folders and environment values. HTTP is optional.
+3. **Compose.** Validate pasted or edited YAML. Explain unsupported directives before applying anything. Explicitly hand control to the owner when switching from guided mode. Stop guided rewrites at handoff. Do not build round-trip conversion.
 
-For example, approve FreshRSS, then add Homepage and Syncthing while FreshRSS
-downloads. Check progress on each card or in Activity, even after leaving
-Discover or refreshing. Cancel a waiting install or retry a failed one. If
-Homepage fails, Syncthing can still proceed when safe.
+An image reference never grants host permissions. Review storage and access before deployment. Deny unsupported features, privileged execution, Docker socket access, arbitrary host mounts, host networking, embedded installer scripts and silent public exposure. Keep owner data, private values and foreign resources safe. Catalog refresh never executes a project.
 
-The server runs one install at a time in approval order to limit load on
-small hosts. It remembers waiting jobs across restarts and prevents duplicate
-installs. An interrupted running job requires review. Each plan gets a fresh
-check for conflicts, permissions, ports and storage before it runs. Changes
-that affect consent require another review. An app may still need account
-setup after the install finishes.
+## Delivery order
 
-### Open a separate community catalog
-
-Prefer an explicit recipe for each app. Provider data can help pin releases,
-but a published port alone does not tell us how to set up the app. In a
-50-image sample per provider, 26 LinuxServer.io and one Docker Official
-Image yielded plausible browser plans under the pilot rules. These were
-dry runs. A recipe author still checks prerequisites and persistence.
-
-The [community catalog](https://github.com/autark-labs/community-catalog) has a recipe helper, validation,
-review plans and a signed release tool. The initial recipes are IT-Tools,
-Adminer, draw.io, Homebox and OpenSpeedTest. Owners can also maintain private recipes
-with a separate approval hash. Both paths use Discover and the install queue.
-The first scope is a single HTTP container. Recipes can request
-[generated secrets](development.md#generated-recipe-secrets) by name. User-supplied
-environment values remain out of scope. [Homebox PR #1](https://github.com/autark-labs/community-catalog/pull/1)
-exercised the hosted contributor workflow with persistent storage. The first
-live pilot exposed a missing Homebox API key pepper.
-[Catalog revision 2](https://github.com/autark-labs/community-catalog/releases/tag/catalog-2)
-requests it from Core. On Debian 12 AMD64, a clean Homebox 0.27.1 install
-retained the inventory and an existing API key through restart, removal
-with data retained, reinstall and a cold guest boot. Backup recovery
-and a contribution from an independent author remain open.
-
-## What the labels will mean
-
-| Label | What to expect | Where to get help |
+| Story | Outcome | Acceptance |
 | --- | --- | --- |
-| Community | A contributed definition passes basic checks. Use at your own risk. Login, remote access and recovery may be untested. | Report definition issues to the catalog contributors. Use the upstream project for app setup and behavior. |
-| Autark Verified | Autark records meaningful first use, restart, removal with data retained and recovery with populated data for a specific version and host architecture. | Autark handles defects in the documented integration within its tested scope. |
-| Custom | An owner supplies a definition and reviews its permissions. The owner maintains it. | Use the upstream project and the owner's own test results. |
+| CE-A | Compose and YAML contract | One validator renders all five projects. Reject invalid bindings and unsafe directives before Docker. Check output with Compose. |
+| CE-B | Generated form | Skip empty forms, collect owner values, hide advanced defaults, keep generated secrets stable and show a redacted review. |
+| CE-C | Reachable endpoints | Offer server-only, LAN and configured private access. Verify a browser link from another device, report headless endpoints and explain unreachable routes. No routine SSH. |
+| CE-D | Image entry | Create an editable project from an image reference, including a headless service. |
+| CE-E | Advanced Compose and lifecycle | Review a diff, validate, approve and manage a stack as one app. Keep per-service logs and retained data. |
+| CE-F | Community publishing | Prove one independent contribution through a test channel without a Core change. Migrate compatible projects and report exceptions. |
+| CE-G | Pilot decision | Record the five outcomes below, identify shared gaps and decide whether to stop or make a bounded fix. |
 
-All three belong in CE. Discover should show who supplied an app, whether
-it can be installed here and which checks actually passed. Report access,
-backup, restore and update support separately. Show **Unknown** where evidence
-is missing. A successful start alone cannot establish that you can sign in
-or restore your data. Pro integration is a separate choice.
+## Five-project stopping rule
 
-For every source, preview network access, storage and permissions. Reject
-privileged containers, Docker socket access, arbitrary host mounts, host
-networking, install scripts and raw Compose submissions by default. Never
-expose an app publicly without explicit approval. Keep app data on removal
-unless the owner separately chooses deletion.
+| Project | Question |
+| --- | --- |
+| IT-Tools | Can an owner go straight to review without configuration? |
+| Homebox | Can a generated secret and data survive recreation together? |
+| Gogs | Can owner inputs change service configuration through an ordinary form? |
+| PostgreSQL-backed web app | Can multiple services share settings and persist data with only the web endpoint exposed? |
+| Mosquitto | Can CE manage a broker without inventing a browser link? |
 
-## How the catalog will grow
+Record rendering, Compose validation, deployment, actual use, restart, data retention where relevant and safe removal separately. Five examples test different shapes. They cannot establish an 80–90% catalog success rate.
 
-1. Keep testing the [Community install policy](development.md#community-install-policy).
-   Discover shows permissions and unknowns, links upstream and asks for
-   consent again when the plan changes. In the five-app pilot, a port conflict
-   blocked one install. The queue continued and a fresh approval succeeded.
-2. The [hosted release](https://github.com/autark-labs/community-catalog/releases/latest)
-   is signed independently of Core. Opted-in hosts verify and cache it,
-   refresh hourly, and show freshness and changed permissions in Discover.
-   An expired index cannot authorize installs. Installed recipes remain
-   pinned. Arrange long-term signing key custody and renew before expiry.
-3. Revision 3 reached 50 Community listings. Track independent contributor
-   effort separately while growing toward 100–150 useful apps. Only a subset
-   will carry verification.
-4. Expand through [shared provider requirements](development.md#provider-requirements)
-   with explicit permission review. Prioritize supported storage and settings
-   from rejected recipes. Keep additional network ports under separate review.
-5. [Guided Custom recipes](first-run.md#create-a-private-custom-app) are in
-   Core development after beta.28. Each new recipe has a separate approval,
-   contribution export and reversible withdrawal. Test more self-hosted
-   apps within the single-container policy before expanding permissions.
+Stop before scaling the catalog. No per-app installer code, certification backlog, provider generators, universal gateway, catalog quota, executable configuration language or mandatory bespoke workflow tests. Add platform capability for a demonstrated shared gap or safety issue. Leave individual setup to the project and its upstream guide.
