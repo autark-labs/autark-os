@@ -54,6 +54,7 @@ export type ApplicationView = {
 };
 
 export type ApplicationState = {
+  projects?: import("./compose").ProjectView[];
   applications: ApplicationView[];
   updatedAt: string | null;
   stale?: boolean;

@@ -54,6 +54,8 @@ class AdminSecurityFilterTests {
         assertRejected(filter, "POST", "/api/discover/apps/vaultwarden/install", 401, "admin_auth_required");
         assertRejected(filter, "POST", "/api/discover/apps/catalog/community", 401, "admin_auth_required");
         assertRejected(filter, "POST", "/api/discover/apps/catalog/custom/approve", 401, "admin_auth_required");
+        assertRejected(filter, "POST", "/api/discover/projects/install", 401, "admin_auth_required");
+        assertRejected(filter, "POST", "/api/discover/projects/project-id/stop", 401, "admin_auth_required");
         assertRejected(filter, "GET", "/api/admin/security/session", 401, "admin_auth_required");
         assertRejected(filter, "POST", "/api/admin/security/session", 401, "admin_auth_required");
         assertRejected(filter, "POST", "/api/admin/security/logout", 401, "admin_auth_required");

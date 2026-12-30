@@ -1,3 +1,4 @@
+import { ComposeProjects } from '@/components/autark-os/ComposeProjects';
 import { HomeShortcuts } from './components/HomeShortcuts';
 import { isManagedApplication } from '@/repositories/applicationStateRepository.logic';
 import axios from 'axios';
@@ -356,6 +357,7 @@ export const ApplicationsPage = () => {
             {!appState.freshness.hasUsableData && <p>Waiting for confirmed app information.</p>}
             {appState.freshness.hasUsableData && !reviewApplications.length && !installingApplications.length && !attentionCount && <p>No apps need review.</p>}
           </ContextChip>
+          <ComposeProjects />
           <HomeShortcuts />
         </AppsPageHeader>
       </ExtensionActionTarget>

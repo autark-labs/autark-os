@@ -15,7 +15,7 @@ export function CustomAppsDialog({ onChange }: { onChange: CatalogChange }) {
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild><ProjectDarkControlButton type="button">Custom apps</ProjectDarkControlButton></DialogTrigger>
+      <DialogTrigger asChild><ProjectDarkControlButton type="button">Private recipes</ProjectDarkControlButton></DialogTrigger>
       <DialogContent className="max-h-[90dvh] min-w-0 grid-cols-1 overflow-y-auto sm:max-w-lg">
         <CustomApps onChange={async id => { setOpen(false); await onChange(id); }} />
       </DialogContent>

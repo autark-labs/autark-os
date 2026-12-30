@@ -1,3 +1,4 @@
+import { setAutarkOsJobCache } from './jobRepository';
 import { useCallback } from 'react';
 import { queryOptions, useMutation, useMutationState, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { BackupAPIClient } from '@/api/BackupAPIClient';
@@ -124,4 +125,20 @@ export function useDiscoverBackupMutation() {
 
 export function invalidateDiscoverQueries(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: discoverQueryKeys.all });
+}
+
+export function useProjectDraft() {
+  const templates = useQuery({
+    queryKey: ['discover', 'projects'], queryFn: DiscoverAPIClient.projectTemplates, staleTime: 0, retry: false,
+  });
+  const preview = useMutation({ mutationFn: DiscoverAPIClient.reviewProject });
+  return { templates, preview };
+}
+
+export function useProjectAction() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: DiscoverAPIClient.runProject,
+    onSuccess: job => setAutarkOsJobCache(client, job),
+  });
 }

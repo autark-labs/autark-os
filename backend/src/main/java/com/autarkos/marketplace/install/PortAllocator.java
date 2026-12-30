@@ -139,7 +139,7 @@ public class PortAllocator {
         throw new InstallationException("No available port found starting at " + preferredPort + ".");
     }
 
-    private boolean isAvailable(int port, String protocol) {
+    public boolean isAvailable(int port, String protocol) {
         if ("udp".equals(protocol)) {
             return udpAvailable(port);
         }

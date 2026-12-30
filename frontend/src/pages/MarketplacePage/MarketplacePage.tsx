@@ -1,3 +1,5 @@
+import { ComposeDialog } from './ComposeDialog';
+import { ComposeProjects } from '@/components/autark-os/ComposeProjects';
 import { cn } from '@/lib/utils';
 import { isRecipeSource } from '@/types/discover';
 import { BackupReviewDialog } from '@/components/autark-os/BackupReviewDialog';
@@ -543,6 +545,8 @@ function DiscoverGuidedHeader({ onCatalogChange, error, lastRefreshAt, onRefresh
         </div>
 
         <div className="flex min-h-10 flex-wrap items-center gap-2">
+          <ComposeDialog />
+          <ComposeProjects />
           <CustomAppsDialog onChange={id => onCatalogChange(id ? 'Custom' : '', id)} />
           {source?.state && <CommunityControl source={source} onChange={browse => onCatalogChange(browse ? 'Community' : '')} />}
           <Dialog>

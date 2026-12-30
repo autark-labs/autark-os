@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { inspect, render } from './plan.js'
 import { prepare, readProject } from './project.js'
 
-const example = name => readProject('examples/' + name)
+const example = name => readProject('../../backend/src/main/resources/projects/' + name)
 const minimal = () => ({ id: 'example', compose: { services: { app: { image: 'example/app:1' } } } })
 function temp(t) {
   const dir = mkdtempSync(join(tmpdir(), 'autark-test-'))

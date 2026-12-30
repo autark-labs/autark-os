@@ -18,9 +18,9 @@ The CLI accepts a source folder, a private output folder, a server port for proj
 
 ```sh
 lab=$(mktemp -d)
-node cli.js examples/gogs "$lab/gogs" 18765 '{"ZONE":"America/Toronto","USER_ID":"1201"}'
-node cli.js examples/homebox "$lab/homebox" 18766
-node cli.js examples/mosquitto "$lab/mosquitto"
+node cli.js ../../backend/src/main/resources/projects/gogs "$lab/gogs" 18765 '{"ZONE":"America/Toronto","USER_ID":"1201"}'
+node cli.js ../../backend/src/main/resources/projects/homebox "$lab/homebox" 18766
+node cli.js ../../backend/src/main/resources/projects/mosquitto "$lab/mosquitto"
 (cd "$lab/homebox" && docker compose config --quiet)
 ```
 
@@ -28,9 +28,9 @@ Preparation writes a new Compose file and a private `.env`. It never starts Dock
 
 ## Contract
 
-- [IT-Tools](examples/it-tools/) shows a web service without questions. [Mosquitto](examples/mosquitto/) omits metadata and has no published port.
-- [Gogs](examples/gogs/) binds variables to fields with `${KEY}` as the entire environment value. The service variable and field can have different names. Plain values never interpolate host variables.
-- [Homebox](examples/homebox/) uses a named volume and a generated secret. [Redmine](examples/redmine/) shares one generated database password between two services and keeps a separate session key.
+- [IT-Tools](../../backend/src/main/resources/projects/it-tools/) shows a web service without questions. [Mosquitto](../../backend/src/main/resources/projects/mosquitto/) omits metadata and has no published port.
+- [Gogs](../../backend/src/main/resources/projects/gogs/) binds variables to fields with `${KEY}` as the entire environment value. The service variable and field can have different names. Plain values never interpolate host variables.
+- [Homebox](../../backend/src/main/resources/projects/homebox/) uses a named volume and a generated secret. [Redmine](../../backend/src/main/resources/projects/redmine/) shares one generated database password between two services and keeps a separate session key.
 - `compose.yaml` permits tagged images, simple dependencies, a restart policy, string environment mappings, named volumes and at most one local TCP mapping of the form `127.0.0.1:${HOST_PORT}:8080`. The CLI supplies the host port. Unknown directives are rejected. No build hooks, host mounts, privileged mode, arbitrary commands, external volumes or host networking.
 - Optional `autark.yaml` defines a name, description, optional web service and configuration list. Each field has a unique key, label and type. Supported types are text, select, positive integer (number) and generated secret. An advanced field requires a default. Generated fields accept no owner value. Multiple services can reference one field. No executable metadata.
 - Never put credentials in labels, free text, arguments, literal environment values or downloads. Only the generated secret type is handled privately. Secret references in downloaded Compose require a separate environment. The CLI generates 48 random bytes per secret and stores hex in an owner-only file. Keep that file with the data. These are local plaintext settings. Docker administrators can inspect container environment values.

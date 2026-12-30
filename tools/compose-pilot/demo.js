@@ -3,8 +3,8 @@ import { fileURLToPath } from 'node:url'
 import { readProject } from './project.js'
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8')
-const samples = readdirSync(new URL('examples/', import.meta.url)).map(id =>
-  readProject(fileURLToPath(new URL('examples/' + id, import.meta.url))))
+const samples = readdirSync(new URL('../../backend/src/main/resources/projects/', import.meta.url)).map(id =>
+  readProject(fileURLToPath(new URL('../../backend/src/main/resources/projects/' + id, import.meta.url))))
 const json = JSON.stringify(samples).replaceAll('<', '\\u003c')
 const library = read('node_modules/js-yaml/dist/js-yaml.min.js')
 const license = read('node_modules/js-yaml/LICENSE')
