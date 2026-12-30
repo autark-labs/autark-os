@@ -58,9 +58,19 @@ public class DiscoverService {
         applicationStateService.refreshNowExclusively();
     }
 
-    public List<DiscoverAppView> apps() {
-        Map<String, ApplicationView> applicationsById = applicationStateService.snapshot().applications().stream()
+    static final class InventoryStarting extends RuntimeException {}
+
+    private Map<String, ApplicationView> inventoryById() {
+        var state = applicationStateService.snapshot();
+        // Login can finish before the first scheduled scan. Never infer ownership from a listing.
+        if (state.updatedAt() == null) state = applicationStateService.refreshNowExclusively();
+        if (state.updatedAt() == null) throw new InventoryStarting();
+        return state.applications().stream()
                 .collect(java.util.stream.Collectors.toMap(ApplicationView::id, view -> view, (left, right) -> left));
+    }
+
+    public List<DiscoverAppView> apps() {
+        var applicationsById = inventoryById();
         return catalogService.findAll().stream()
                 // A refresh can add a recipe just before the canonical inventory rebuild.
                 .filter(manifest -> !manifest.externalRecipe() || applicationsById.containsKey(manifest.id()))
@@ -72,8 +82,7 @@ public class DiscoverService {
 
     public Optional<DiscoverAppView> app(String appId) {
         if (!catalogService.allowsInstall(appId)) return Optional.empty();
-        Map<String, ApplicationView> applicationsById = applicationStateService.snapshot().applications().stream()
-                .collect(java.util.stream.Collectors.toMap(ApplicationView::id, view -> view, (left, right) -> left));
+        var applicationsById = inventoryById();
         return catalogService.findById(appId)
                 .map(manifest -> appView(manifest, requiredApplication(manifest, applicationsById.get(manifest.id()))));
     }

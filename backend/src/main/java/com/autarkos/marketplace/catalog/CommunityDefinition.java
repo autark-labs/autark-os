@@ -67,39 +67,53 @@ record CommunityDefinition(int schemaVersion, String id, String name, String des
     }
 
     private void validate() {
-        require(text(name) && text(description) && (maintainer == null || text(maintainer)));
-        require(source != null && source.length() <= 500 && source.matches(LINK)
-                && setup != null && setup.length() <= 500 && setup.matches(LINK));
-        require(image != null && (image.registry == null || "ghcr.io".equals(image.registry))
-                && image.repository != null && image.repository.length() <= 160
-                && image.repository.matches(REPOSITORY + "/" + REPOSITORY)
-                && image.version != null && image.version.length() <= 128
-                && image.version.matches("[a-zA-Z0-9_][a-zA-Z0-9._-]*[0-9][a-zA-Z0-9._-]*")
-                && image.digest != null && image.digest.matches("sha256:[a-f0-9]{64}"));
+        validateInputs();
+        require(image.digest != null && image.digest.matches("sha256:[a-f0-9]{64}"));
         var platforms = image.architectures;
         require(platforms != null && !platforms.isEmpty()
                 && platforms.stream().allMatch(p -> "amd64".equals(p) || "arm64".equals(p))
                 && new HashSet<>(platforms).size() == platforms.size());
+    }
+
+    // Validate all owner inputs before making even an anonymous registry request.
+    void validateInputs() {
+        require(text(name) && text(description) && (maintainer == null || text(maintainer)), "Enter a name and keep the description to 300 characters or fewer.");
+        require(source != null && source.length() <= 500 && source.matches(LINK)
+                && setup != null && setup.length() <= 500 && setup.matches(LINK),
+                "Use public HTTPS links with a path, without credentials or query parameters.");
+        require(image != null && (image.registry == null || "ghcr.io".equals(image.registry))
+                && image.repository != null && image.repository.length() <= 160
+                && image.repository.matches(REPOSITORY + "/" + REPOSITORY),
+                "Use a lowercase Docker Hub owner/image or ghcr.io/owner/image. Enter the tag separately.");
+        require(image.version != null && image.version.length() <= 128
+                && image.version.matches("[a-zA-Z0-9_][a-zA-Z0-9._-]*[0-9][a-zA-Z0-9._-]*"),
+                "Choose a version tag containing a number, such as 1.2.3.");
         // Core currently probes HTTP. Do not silently downgrade HTTPS or discard required inputs.
-        require(web != null && "http".equals(web.protocol) && web.port > 0 && web.port <= 65535);
-        require(probe == null || probe.length() <= 150 && probe.matches("/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]*"));
+        require(web != null && "http".equals(web.protocol) && web.port > 0 && web.port <= 65535,
+                "Enter the HTTP container port between 1 and 65535.");
+        require(probe == null || probe.length() <= 150 && probe.matches("/(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]*"),
+                "Use a health check path such as /health with no query parameters.");
         require(settings != null && (settings.isEmpty() || settings.equals(List.of("PUID", "PGID"))
-                || settings.equals(List.of("PUID", "PGID", "TZ"))) && secrets != null && secrets.isEmpty());
-        require(generatedSecrets.size() <= 8 && new HashSet<>(generatedSecrets).size() == generatedSecrets.size());
+                || settings.equals(List.of("PUID", "PGID", "TZ"))) && secrets != null && secrets.isEmpty(),
+                "Choose the image defaults or managed user settings. Credentials are not supported.");
+        require(generatedSecrets.size() <= 8 && new HashSet<>(generatedSecrets).size() == generatedSecrets.size(),
+                "Choose up to eight distinct generated secret names.");
         for (String name : generatedSecrets) {
-            require(name.length() <= 64 && name.matches("[A-Z][A-Z0-9_]*_(SECRET|KEY|PEPPER|TOKEN|PASSWORD)"));
+            require(name != null && name.length() <= 64 && name.matches("[A-Z][A-Z0-9_]*_(SECRET|KEY|PEPPER|TOKEN|PASSWORD)"),
+                    "Use an uppercase name such as APP_SECRET without a value.");
         }
-        require(folders != null && folders.size() <= 12);
+        require(folders != null && folders.size() <= 12, "Use up to 12 managed folders.");
         Set<String> names = new HashSet<>(), targets = new HashSet<>();
         for (var folder : folders) {
             require(folder != null && validId(folder.name) && names.add(folder.name)
-                    && !Set.of("config", "logs", "compose", "metadata").contains(folder.name));
+                    && !Set.of("config", "logs", "compose", "metadata").contains(folder.name),
+                    "Use distinct lowercase folder names such as state. The names config, logs, compose and metadata are reserved.");
             String path = folder.target;
             require(path != null && path.length() <= 160
                     && (path.matches("/(?:data|config|app/data|var/lib/[a-zA-Z0-9_-]+)(?:/[a-zA-Z0-9_-]+)*")
                             || Set.of("/music", "/books", "/comics", "/tv", "/downloads", "/attachments").contains(path))
                     && targets.stream().noneMatch(t -> t.startsWith(path + "/") || path.startsWith(t + "/"))
-                    && targets.add(path));
+                    && targets.add(path), "Use distinct supported container paths such as /data or /config. Paths cannot overlap.");
         }
     }
 
@@ -110,6 +124,14 @@ record CommunityDefinition(int schemaVersion, String id, String name, String des
     private static boolean text(String value) {
         return value != null && !value.isBlank() && value.length() <= 300
                 && value.codePoints().noneMatch(Character::isISOControl);
+    }
+
+    static final class InvalidInput extends IllegalArgumentException {
+        InvalidInput(String hint) { super(hint); }
+    }
+
+    private static void require(boolean condition, String hint) {
+        if (!condition) throw new InvalidInput(hint);
     }
 
     private static void require(boolean condition) {

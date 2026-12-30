@@ -20,6 +20,22 @@ export const discoverQueryKeys = {
   preview: (appId: string | null, answers: Record<string, unknown>) => ['discover', 'preview', appId, answers] as const,
 };
 
+export function useCustomRecipes() {
+  const client = useQueryClient();
+  const library = useQuery({
+    queryKey: ['discover', 'custom'],
+    queryFn: DiscoverAPIClient.customLibrary,
+    retry: false,
+    staleTime: 0,
+  });
+  const preview = useMutation({ mutationFn: DiscoverAPIClient.previewCustom });
+  const change = useMutation({
+    mutationFn: DiscoverAPIClient.changeCustom,
+    onSuccess: () => client.invalidateQueries({ queryKey: ['discover', 'custom'] }),
+  });
+  return { library, preview, change };
+}
+
 export function useConfigureCommunity() {
   const client = useQueryClient();
   return useMutation({

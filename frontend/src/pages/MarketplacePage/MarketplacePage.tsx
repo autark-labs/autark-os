@@ -43,6 +43,7 @@ import {
   marketplaceVisibleAppViews,
   starterCatalogForDiscover,
 } from './extensions/MarketplacePage.logic';
+import { CustomAppsDialog } from './CustomAppsDialog';
 import { MarketplaceAppDetail } from './MarketplaceAppDetail';
 import { hasCustomizations, MarketplaceAppSettingsDialog } from './MarketplaceAppSettingsDialog';
 import { MarketplaceAppList, MarketplaceCatalogToolbar } from './MarketplaceAppList';
@@ -334,18 +335,22 @@ function MarketplacePage() {
     >
       <DiscoverGuidedHeader
         source={catalogStatus.data}
-        onCommunityChange={async browse => {
+        onCatalogChange={async (browse, appId) => {
           setSearchQuery('');
           setStatusFilter('all');
           setSelectedCategory('All');
           setPublisher('');
           setCatalogScope('all');
-          setSource(browse ? 'Community' : '');
+          setSource(browse);
           if (detailAppId) setSearchParams(marketplaceSearchWithoutDetail(searchParams, true));
           // Remove withdrawn listings before dropping their inventory entries.
           if (!browse) await refetchApps();
           await applicationState.refresh().catch(() => undefined);
           if (browse) await refetchApps();
+          if (appId) {
+            setSelectedAppId(appId);
+            if (!wideRailLayout) openAppDetails(appId);
+          }
         }}
         error={discoverError || (progressError ? 'Job progress could not refresh. This does not mean the operation failed.' : '')}
         lastRefreshAt={lastRefreshAt}
@@ -519,9 +524,9 @@ function CommunityControl({ source, onChange }: { source: CatalogSourceStatus; o
   );
 }
 
-function DiscoverGuidedHeader({ onCommunityChange, error, lastRefreshAt, onRefresh, refreshing, source }: {
+function DiscoverGuidedHeader({ onCatalogChange, error, lastRefreshAt, onRefresh, refreshing, source }: {
   source?: CatalogSourceStatus;
-  onCommunityChange: CommunityChange;
+  onCatalogChange: (source: '' | 'Community' | 'Custom', appId?: string) => Promise<void>;
   error: string;
   lastRefreshAt: Date | null;
   onRefresh: () => void;
@@ -538,7 +543,8 @@ function DiscoverGuidedHeader({ onCommunityChange, error, lastRefreshAt, onRefre
         </div>
 
         <div className="flex min-h-10 flex-wrap items-center gap-2">
-          {source?.state && <CommunityControl source={source} onChange={onCommunityChange} />}
+          <CustomAppsDialog onChange={id => onCatalogChange(id ? 'Custom' : '', id)} />
+          {source?.state && <CommunityControl source={source} onChange={browse => onCatalogChange(browse ? 'Community' : '')} />}
           <Dialog>
             <DialogTrigger asChild>
           <ProjectDarkControlButton aria-label="How installs work" className="border-sky-300/15 bg-slate-950/25 text-sky-100/70 hover:border-cyan-300/30 hover:bg-slate-950/40 hover:text-white" size="icon" type="button">

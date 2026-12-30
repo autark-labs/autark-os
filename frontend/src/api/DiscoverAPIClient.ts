@@ -1,9 +1,28 @@
 import { httpClient } from './httpClient';
 import type { AutarkOsJob } from '@/types/jobs';
-import type { CatalogSourceStatus, DiscoverAppView, DiscoverInstallPreview, DiscoverInstallRequestOptions, DiscoverSetupSchema } from '@/types/discover';
+import type { CustomApproval, CustomDraft, CustomEntry, CustomLibrary, CustomPreview, CatalogSourceStatus, DiscoverAppView, DiscoverInstallPreview, DiscoverInstallRequestOptions, DiscoverSetupSchema } from '@/types/discover';
 import { buildDiscoverInstallRequest } from './DiscoverAPIClient.logic';
 
+const customPath = '/api/discover/apps/catalog/custom';
+
 export const DiscoverAPIClient = {
+  async customLibrary() {
+    return (await httpClient.get<CustomLibrary>(customPath)).data;
+  },
+
+  async previewCustom(draft: CustomDraft) {
+    return (await httpClient.post<CustomPreview>(customPath + '/preview', draft)).data;
+  },
+
+  async changeCustom(change: CustomApproval) {
+    if ('reviewId' in change) {
+      return (await httpClient.post<CustomEntry>(customPath + '/approve', { reviewId: change.reviewId, approved: true })).data;
+    }
+    return (await httpClient.post<CustomEntry>(customPath + '/' + change.id + '/approval', {
+      pin: change.pin, approved: change.approved,
+    })).data;
+  },
+
   async starterPreview(appId: string) {
     return (await httpClient.post<DiscoverInstallPreview>('/api/discover/starters/' + appId + '/preview', {})).data;
   },

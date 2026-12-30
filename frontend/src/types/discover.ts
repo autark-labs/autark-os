@@ -96,3 +96,30 @@ export type DiscoverInstallRequestOptions = {
 export function isRecipeSource(source?: string): source is 'community' | 'custom' | 'Community' | 'Custom' {
   return source === 'community' || source === 'custom' || source === 'Community' || source === 'Custom';
 }
+
+type CustomFolder = { name: string; target: string };
+
+export type CustomDraft = {
+  name: string;
+  image: string;
+  version: string;
+  port: number;
+  description: string;
+  source: string;
+  setup: string;
+  probe: string;
+  folders: CustomFolder[];
+  settings: string[];
+  generatedSecrets: string[];
+};
+
+export type CustomDefinition = Omit<CustomDraft, 'image' | 'version' | 'port'> & {
+  id: string;
+  image: { registry?: 'ghcr.io' | null; repository: string; version: string; digest: string; architectures: string[] };
+  web: { port: number; protocol: 'http' };
+};
+
+export type CustomEntry = { definition: CustomDefinition; pin: string; approved: boolean };
+export type CustomLibrary = { configurable: boolean; architecture: string; entries: CustomEntry[] };
+export type CustomPreview = { definition: CustomDefinition; architecture: string; reviewId: string };
+export type CustomApproval = { reviewId: string } | { id: string; pin: string; approved: boolean };

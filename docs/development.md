@@ -148,6 +148,8 @@ requests a way to start this command on the lab host.
 ```bash
 (cd frontend && yarn install --frozen-lockfile && yarn playwright install chromium)
 tools/smoke-vm /path/to/extracted-release
+# For the guided Custom flow, leave the Community channel disabled.
+tools/smoke-vm --custom /path/to/extracted-release
 ```
 
 The command runs one guest per user with two virtual CPUs and 4 GiB of
@@ -288,7 +290,32 @@ with the same publisher key or arrange an independent key rotation in Core.
 
 For manually selected files, update the approval settings and restart the
 backend to reload. A missing or changed file blocks review and queued execution.
-Custom recipe creation uses the command line. There is no upload endpoint.
+
+### Dashboard Custom approvals
+
+[Guided Custom creation](first-run.md#create-a-private-custom-app) uses
+the same restricted definition and install plan as the snapshot path.
+Setting either Custom environment variable reserves the private catalog for
+the server administrator. Otherwise the owner can approve recipes in Discover.
+
+Preview accepts structured fields only. Core validates them before contacting
+the fixed Docker Hub or GHCR endpoints, checks Linux architecture and resolves
+the immutable digest. The server retains up to 32 pending reviews for 15 minutes.
+Approval references a one-use preview ID. It grants access to a single
+definition. It never trusts a publisher's other tags, starts a container,
+adopts an observed service or attaches an existing data folder.
+
+Owner files live in `config/custom-recipes` under the runtime root and must
+be writable only by the service administrator. Each file is named with its
+definition digest and approval state. Revocation atomically renames it and
+withdraws it from new install plans. Reapproval restores the exact bytes.
+The cap of 200 includes revoked entries. Preserve this directory with server
+configuration. A changed file blocks execution. Installed recipes have their
+own saved copy so withdrawal leaves My Apps and recovery available.
+
+The optional `--custom` smoke test creates a private Homebox app, checks
+approval and export, revokes and restores it while running, and repeats the
+persistence and cold boot checks with the hosted catalog disabled.
 
 For a local check, open Discover, inspect source and permissions, and accept
 the current plan. Change the selected port before confirming and check that

@@ -187,6 +187,7 @@ cat /etc/debian_version
 def main():
     parser = argparse.ArgumentParser(prog="tools/smoke-vm", description=__doc__)
     parser.add_argument("directory", type=Path, help="trusted release or native artifact directory")
+    parser.add_argument("--custom", action="store_true", help="Create and test a private Homebox recipe instead of enabling Community")
     parser.add_argument("--base", type=Path, default=BASE, help="Debian 12 AMD64 qcow2 beside SHA512SUMS")
     args = parser.parse_args()
     os.umask(0o077)
@@ -212,7 +213,7 @@ def main():
                         result["debianAmd64"] = install(path, build["sha256"])
                     try:
                         sp.run(["node", HERE / "homebox.cjs", phase, str(dashboard), str(app),
-                                build["version"], build["buildSha"]], check=True, timeout=480)
+                                build["version"], build["buildSha"], "custom" if args.custom else "community"], check=True, timeout=480)
                     finally:
                         if Path("results.json").exists():
                             result.update(json.loads(Path("results.json").read_text()))

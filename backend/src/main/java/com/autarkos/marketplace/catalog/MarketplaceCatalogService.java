@@ -38,6 +38,7 @@ public class MarketplaceCatalogService {
     private final List<ApplicationManifest> bundled;
     private final String host;
     private final RecipeCatalog local;
+    private CustomRecipeStore custom;
     private volatile HostedCatalog hosted;
     private Path preference;
     private boolean manual;
@@ -50,6 +51,11 @@ public class MarketplaceCatalogService {
                 HostedCatalog.configured(environment, layout.configRoot()));
         preference = HostedCatalog.preference(environment, layout.configRoot());
         manual = !environment.getProperty("AUTARK_CATALOG_COMMUNITY_FILE", "").isBlank();
+        if (environment.getProperty("AUTARK_CATALOG_CUSTOM_FILE", "").isBlank()
+                && environment.getProperty("AUTARK_CATALOG_CUSTOM_SHA256", "").isBlank()) {
+            custom = new CustomRecipeStore(layout.configRoot(), host);
+            active = build();
+        }
     }
 
     MarketplaceCatalogService(ManifestYamlReader reader, ManifestValidator validator, Environment environment) {
@@ -101,8 +107,31 @@ public class MarketplaceCatalogService {
         return true;
     }
 
+    String architecture() {
+        return host;
+    }
+
+    synchronized List<CustomRecipeStore.Entry> customEntries() throws IOException {
+        return custom == null ? null : custom.entries();
+    }
+
+    synchronized CustomRecipeStore.Entry saveCustom(byte[] bytes) throws IOException {
+        if (custom == null) throw new IllegalArgumentException();
+        var entry = custom.save(bytes);
+        active = build();
+        return entry;
+    }
+
+    synchronized CustomRecipeStore.Entry changeCustom(String id, String pin, boolean approved) throws IOException {
+        if (custom == null) throw new IllegalArgumentException();
+        var entry = custom.change(id, pin, approved);
+        active = build();
+        return entry;
+    }
+
     private Catalog build() {
         var recipes = hosted == null ? local : hosted.combine(local);
+        if (custom != null) recipes = custom.combine(recipes);
         Map<String, byte[]> previous = hosted == null ? Map.of() : hosted.baseline();
         var trustedPins = recipes.pins();
         var loaded = new ArrayList<>(bundled);

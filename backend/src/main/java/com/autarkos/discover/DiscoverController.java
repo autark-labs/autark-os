@@ -76,6 +76,12 @@ public class DiscoverController {
         return discoverService.installPreview(appId, request);
     }
 
+    @ExceptionHandler(DiscoverService.InventoryStarting.class)
+    public ResponseEntity<ApiError> starting() {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(new ApiError(
+                "inventory_starting", "Waiting for the first app inventory. Refresh Discover shortly.", List.of(), Instant.now()));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ApiError> invalidChoices(IllegalArgumentException exception) {
         return ResponseEntity.badRequest().body(new ApiError("invalid_install_choices",

@@ -98,4 +98,7 @@ unless the owner separately chooses deletion.
 4. Expand through [shared provider requirements](development.md#provider-requirements)
    with explicit permission review. Prioritize supported storage and settings
    from rejected recipes. Keep additional network ports under separate review.
-5. Add guided private recipe creation and approval.
+5. [Guided Custom recipes](first-run.md#create-a-private-custom-app) are in
+   Core development after beta.28. Each new recipe has a separate approval,
+   contribution export and reversible withdrawal. Test more self-hosted
+   apps within the single-container policy before expanding permissions.

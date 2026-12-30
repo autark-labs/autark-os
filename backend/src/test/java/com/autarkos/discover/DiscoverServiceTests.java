@@ -44,6 +44,24 @@ class DiscoverServiceTests {
     Path runtimeRoot;
 
     @Test
+    void coldStartUsesFirstCanonicalInventoryBeforeRenderingListings() {
+        var inventory = mock(ApplicationStateService.class);
+        var initial = new ApplicationState(List.of(), null);
+        var current = new ApplicationState(applicationViews(repository(), observedRepository()), Instant.now());
+        when(inventory.snapshot()).thenReturn(initial, current);
+        when(inventory.refreshNowExclusively()).thenReturn(current);
+        var setup = new DiscoverSetupService(JpaTestRepositories.discoverSetupRepository(runtimeLayout()),
+                JpaTestRepositories.defaultProjectSettings());
+        var discover = new DiscoverService(catalogService(), inventory, setup, null, null, null);
+        assertThat(discover.apps()).isNotEmpty();
+        assertThat(discover.app("homepage")).isPresent();
+        verify(inventory).refreshNowExclusively();
+        when(inventory.snapshot()).thenReturn(initial);
+        when(inventory.refreshNowExclusively()).thenReturn(initial);
+        org.assertj.core.api.Assertions.assertThatThrownBy(discover::apps).isInstanceOf(DiscoverService.InventoryStarting.class);
+    }
+
+    @Test
     void backupDefaultsAndPreviewFollowTheSharedSchedule() {
         var defaults = com.autarkos.system.ProjectSettings.defaults("test");
         var configured = new com.autarkos.system.ProjectSettings(defaults.deviceName(), defaults.timeZone(),

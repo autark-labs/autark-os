@@ -79,7 +79,7 @@ export function CommunityHandoff({ app, policy }: { app: MarketplaceApp; policy?
           <CapabilityEvidence policy={policy} />
         </dl>
       </>}
-      <p>Follow the <a className="text-app-accent underline" href={app.documentationUrl} rel="noreferrer" target="_blank">upstream setup guide</a> for app help.
+      <p>Follow the <a className="text-app-accent underline" href={app.documentationUrl} rel="noreferrer" target="_blank">upstream setup guide</a> for app help.{' '}
         {app.source === 'Custom' ? 'You maintain this private recipe.' : 'Report definition issues to the Community catalog maintainers.'}</p>
       <a className="break-all text-app-accent underline" href={app.sourceUrl} rel="noreferrer" target="_blank">{app.sourceUrl}</a>
     </div>
