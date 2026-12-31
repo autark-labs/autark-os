@@ -9,11 +9,10 @@ function source(relativePath: string) {
   return readFileSync(resolve(root, relativePath), 'utf8');
 }
 
-test('Home metrics do not advertise clickability unless an action exists', () => {
-  const cards = source('pages/OverviewPage/components/HomeCards.tsx');
-
-  assert.match(cards, /interactive=\{Boolean\(action\)\}/);
-  assert.doesNotMatch(cards, /className=\{cn\('grid gap-4', className\)\} interactive>/);
+test('Home shows storage, access and backup metrics with working routes', () => {
+  const cards = source('pages/OverviewPage/components/HomeDashboardPanels.tsx');
+  for (const route of ['/storage', '/access', '/backups']) assert.ok(cards.includes("to: '" + route + "'"));
+  assert.match(cards, /<Link key=\{to\} to=\{to\}/);
 });
 
 test('global activity keeps canonical recommendations separate from dismissible results', () => {

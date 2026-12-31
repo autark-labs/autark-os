@@ -33,10 +33,6 @@ class ProjectSettingsRepositoryTests {
                 false,
                 "local",
                 true,
-                true,
-                "daily",
-                14,
-                "03:00",
                 Instant.parse("2026-06-19T12:00:00Z")));
         repository.saveValues(Map.of("backupDestination", runtimeRoot.resolve("external-backups").toString()));
 
@@ -44,7 +40,7 @@ class ProjectSettingsRepositoryTests {
         assertThat(repository.readAll())
                 .doesNotContainKey("showAdvancedMetrics")
                 .containsEntry("deviceName", "autark-os-test")
-                .containsEntry("backupRetentionDays", "14")
+                .doesNotContainKeys("backupRetentionDays", "backupFrequency", "automaticBackupsEnabled", "backupTime")
                 .containsEntry("backupDestination", runtimeRoot.resolve("external-backups").toString());
         assertThat(repository.backupDestination(runtimeRoot.resolve("backups"))).isEqualTo(runtimeRoot.resolve("external-backups").toAbsolutePath().normalize());
     }

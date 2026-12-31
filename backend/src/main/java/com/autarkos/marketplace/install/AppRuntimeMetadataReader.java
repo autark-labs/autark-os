@@ -23,7 +23,7 @@ public class AppRuntimeMetadataReader {
         if (appRoot == null) {
             return Optional.empty();
         }
-        Path metadataFile = appRoot.resolve(AppRuntimeMetadataWriter.METADATA_FILE);
+        Path metadataFile = appRoot.resolve("autark-os-app.json");
         if (!Files.isRegularFile(metadataFile)) {
             return Optional.empty();
         }

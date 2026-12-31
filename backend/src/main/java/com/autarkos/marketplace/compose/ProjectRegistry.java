@@ -101,9 +101,9 @@ class ProjectRegistry {
             }
             db.update("""
                 insert into installed_app_settings(app_id,access_url,private_access_url,tailscale_enabled,
-                  storage_subfolders,backup_enabled,backup_frequency,backup_retention,desired_access_mode,
+                  desired_access_mode,
                   private_access_requirement,expected_local_port,expected_protocol,auto_repair_enabled)
-                values(?,?,?,?,'',0,'daily',7,?,?,?,'http',
+                values(?,?,?,?,?,?,?,'http',
                   coalesce(?,(select lower(setting_value)='true' from project_settings where setting_key='automaticRepairEnabled'),?))
                 on conflict(app_id) do update set access_url=excluded.access_url,
                   private_access_url=excluded.private_access_url, tailscale_enabled=excluded.tailscale_enabled,

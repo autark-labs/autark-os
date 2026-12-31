@@ -38,10 +38,6 @@ public interface ProjectSettingsRepository extends JpaRepository<ProjectSettingE
                 Map.entry("telemetryEnabled", Boolean.toString(settings.telemetryEnabled())),
                 Map.entry("defaultInstallAccess", settings.defaultInstallAccess()),
                 Map.entry("automaticRepairEnabled", Boolean.toString(settings.automaticRepairEnabled())),
-                Map.entry("automaticBackupsEnabled", Boolean.toString(settings.automaticBackupsEnabled())),
-                Map.entry("backupFrequency", settings.backupFrequency()),
-                Map.entry("backupRetentionDays", Integer.toString(settings.backupRetentionDays())),
-                Map.entry("backupTime", settings.backupTime()),
                 Map.entry("updatedAt", settings.updatedAt().toString())),
                 settings.updatedAt());
     }

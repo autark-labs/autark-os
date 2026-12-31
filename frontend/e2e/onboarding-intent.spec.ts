@@ -35,7 +35,7 @@ test('new server setup explains Docker and manual backups without offering drive
   await page.route('**/api/system/onboarding/complete', route => { state.status = 'complete'; return route.fulfill({ json: state }); });
   await page.getByRole('button', { name: 'Finish setup', exact: true }).click();
   await expect(page).toHaveURL(/\/home$/);
-  expect(state.automaticBackupsEnabled).toBe(false);
+  expect(writes.every(update => !('automaticBackupsEnabled' in update))).toBe(true);
   expect(state.backupPosture).toBe('later');
   expect(state.recommendedApps).toEqual([]);
   expect(writes.some(write => 'backupDestination' in write || 'backupDriveIdentity' in write)).toBe(false);
@@ -154,7 +154,7 @@ test('mobile setup hides legacy destinations and keeps existing apps separate', 
   await expect(page.getByText('Lake House')).toBeVisible();
   await expect(page.getByText(/Previous library/)).toBeVisible();
   expect(writes).toEqual([expect.objectContaining({ currentStep: 5, recommendedApps: [], backupPosture: 'later',
-    deviceName: 'Lake House', automaticBackupsEnabled: false })]);
+    deviceName: 'Lake House' })]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(installs).toBe(0);
 });

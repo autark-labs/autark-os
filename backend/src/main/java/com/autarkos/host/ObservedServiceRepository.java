@@ -12,8 +12,6 @@ public interface ObservedServiceRepository extends JpaRepository<ObservedService
 
     List<ObservedServiceEntity> findBySource(String source);
 
-    List<ObservedServiceEntity> findByCatalogAppIdAndSourceAndOwnershipState(String catalogAppId, String source, String ownershipState);
-
     default List<ObservedService> findAllServices() {
         return findAll().stream()
                 .map(ObservedServices::service)
@@ -30,10 +28,6 @@ public interface ObservedServiceRepository extends JpaRepository<ObservedService
                 .orElseGet(() -> ObservedServices.entity(service));
         entity.updateFrom(service);
         save(entity);
-    }
-
-    default void deleteFailedInstall(String catalogAppId) {
-        deleteAll(findByCatalogAppIdAndSourceAndOwnershipState(catalogAppId, HostModels.ObservedServiceSource.AUTARK_OS_INSTALL, "failed_install"));
     }
 
     default void deleteDockerServicesNotIn(Collection<String> fingerprints) {

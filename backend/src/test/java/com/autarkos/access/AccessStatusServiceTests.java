@@ -153,7 +153,7 @@ class AccessStatusServiceTests {
                 new AccessModels.AccessDesiredState(privateRequested ? "private" : "local", "", localUrl,
                         privateUrl, null, "http", privateRequested ? "required" : "optional", privateRequested, false),
                 null, Instant.parse("2026-06-20T12:00:00Z"), "", "backup_disabled",
-                null, null, null, null, null, List.of(), null, List.of(), null);
+                null, null, null, List.of(), null);
         var open = new ApplicationAction("open", "Open", "external", runtime.accessRoute().primaryOpenUrl(), null, false, "");
         return new ApplicationView(
                 appId, name, "Security", "", "", "", ApplicationRelationship.MANAGED, appId,

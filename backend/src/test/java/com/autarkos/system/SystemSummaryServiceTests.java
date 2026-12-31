@@ -181,7 +181,7 @@ class SystemSummaryServiceTests {
                 "/runtime/apps/" + catalogAppId, "autark-os-" + catalogAppId, url,
                 new AccessModels.AppAccessRoute(url, url, null, null, "http", null, null, "not_enabled", "local"),
                 null, null, Instant.parse("2026-06-20T12:30:00Z"), "", backupState,
-                null, null, null, null, null, List.of(), null, List.of(), null);
+                null, null, null, List.of(), null);
         return new ApplicationView(
                 catalogAppId, name, "General", "", "", "", ApplicationRelationship.MANAGED, catalogAppId,
                 appInstanceId, AppOperationView.idle(), issues, "Installed", "Managed", "success", "success",

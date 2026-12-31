@@ -13,10 +13,6 @@ public record ProjectSettings(
         boolean telemetryEnabled,
         String defaultInstallAccess,
         boolean automaticRepairEnabled,
-        boolean automaticBackupsEnabled,
-        String backupFrequency,
-        int backupRetentionDays,
-        String backupTime,
         Instant updatedAt) {
 
     public static ProjectSettings defaults(String deviceName) {
@@ -31,10 +27,6 @@ public record ProjectSettings(
                 false,
                 "manifest-default",
                 BetaScope.CURRENT.automaticRepairDefault(),
-                true,
-                "daily",
-                7,
-                "02:00",
                 Instant.now());
     }
 }

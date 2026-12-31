@@ -102,9 +102,8 @@ function runtimeApp(appId: string): AppRuntimeView {
     appId, appName: appId, category: 'Apps', description: '', version: '', image: '', state: 'ready', runtimePath: '', composeProject: '', accessUrl: `http://localhost/${appId}`,
     desiredAccess: null, observedAccess: { localUrl: `http://localhost/${appId}`, privateUrl: null, localPort: null, protocol: 'http', privateLinkStatus: 'not_configured', lastAccessCheckAt: null, lastSuccessfulAccessAt: null, lastRepairAttemptAt: null, lastRepairStatus: null },
     installedAt: updatedAt, lastBackup: 'Backups disabled', backupProtection: 'backup_disabled', settings: null,
-    telemetry: { cpuPercent: '2%', memoryUsage: '128MiB / 1GiB', memoryPercent: '12%', networkIo: '0B / 0B', blockIo: '0B / 0B', checkedAt: updatedAt },
     healthSnapshot: { appId, status: 'Ready', message: 'Ready', detail: '', dockerStatus: 'Ready', localAccessStatus: 'reachable', privateAccessStatus: 'not_configured', startupGrace: false, checkedAt: updatedAt },
-    usageGuide: null, setupGuide: null, appConfiguration: [], recentEvents: [],
+    recentEvents: [],
   };
 }
 

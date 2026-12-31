@@ -50,12 +50,13 @@ class InstalledAppsControllerTests {
                 metricsService,
                 applicationStateService);
 
+        var sample = RuntimeModels.AppTelemetry.unavailable();
         when(metricsService.sample(applicationStateService.snapshot())).thenReturn(
-                new AppTelemetryService.Sample(Map.of(), Map.of(app.appId(), app.telemetry())));
+                new AppTelemetryService.Sample(Map.of(), Map.of(app.appId(), sample)));
         Map<String, RuntimeModels.AppTelemetry> telemetry = controller.telemetry();
 
-        assertThat(telemetry).containsEntry("vaultwarden", app.telemetry());
-        assertThat(controller.telemetry(app.appId())).isSameAs(app.telemetry());
+        assertThat(telemetry).containsEntry("vaultwarden", sample);
+        assertThat(controller.telemetry(app.appId())).isSameAs(sample);
     }
 
     private ApplicationState applicationStateWith(AppRuntimeView app) {
@@ -83,11 +84,7 @@ class InstalledAppsControllerTests {
                 "Backups disabled",
                 "backup_disabled",
                 null,
-                RuntimeModels.AppTelemetry.unavailable(),
                 null,
-                null,
-                null,
-                List.of(),
                 null,
                 List.of(), null);
     }

@@ -52,32 +52,23 @@ class AutarkOsJobRepositoryTests {
     }
 
     @Test
-    void claimAndCancellationClearPrivateInputsAndOnlyWaitingJobsResume() {
+    void onlyJobsWithAnApprovedTaskInThisProcessCanRun() {
         var repository = repository();
         var queued = new AutarkOsJobService(repository, Runnable::run, false);
-        var steps = java.util.List.of(AutarkOsJobStep.pending("validate", "Check setup"));
-        for (String app : java.util.List.of("first", "second", "third")) {
-            queued.queueReviewedInstall(app, app, steps, "reviewed-" + app, job -> {
-                throw new AssertionError("The old worker cannot run after restart");
-            });
-        }
-        var waiting = repository.activeJobs();
-        var first = waiting.getFirst();
-        first.update("running", "validate", first.stepsJson(), null, null, "{}", first.updatedAt());
-        repository.save(first);
+        var steps = java.util.List.of(AutarkOsJobStep.pending("compose", "Install app"));
+        var first = queued.startReviewedOnce("review-1", "install_app", "project-a", steps,
+                () -> AutarkOsJobOutcome.succeeded("Installed"));
+        var second = queued.startReviewedOnce("review-2", "install_app", "project-b", steps,
+                () -> AutarkOsJobOutcome.succeeded("Installed"));
+        queued.reconcileInterruptedJobs();
+        assertThat(queued.activeJobs()).hasSize(2);
+        queued.cancel(second.jobId());
         var restarted = new AutarkOsJobService(repository, Runnable::run, false);
         restarted.reconcileInterruptedJobs();
-        var resumed = new java.util.ArrayList<String>();
-        restarted.resumeQueuedInstalls((job, inputs) -> {
-            resumed.add(inputs);
-            assertThat(repository.findById(job.jobId()).orElseThrow().queuedInstallJson()).isNull();
-            return AutarkOsJobOutcome.succeeded("Done");
-        });
-        restarted.cancel(waiting.get(1).jobId());
         restarted.runQueuedJobsNow();
-        assertThat(resumed).containsExactly("reviewed-third");
+        assertThat(restarted.activeJobs()).isEmpty();
         assertThat(restarted.findById(first.jobId()).orElseThrow().error().code()).isEqualTo("job_interrupted");
-        assertThat(repository.findAll()).allSatisfy(job -> assertThat(job.queuedInstallJson()).isNull());
+        assertThat(restarted.findById(second.jobId()).orElseThrow().status()).isEqualTo("cancelled");
     }
 
     private AutarkOsJobRepository repository() {

@@ -169,6 +169,46 @@ test('install hands off to the running job and keeps Discover usable with a queu
   await expect(page.getByLabel('Image reference')).toBeVisible();
 });
 
+test('a lost progress update resumes without reporting a failed Compose install', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  const job = { jobId: 'progress', subjectId: 'project-one', status: 'running', type: 'install_app',
+    steps: [{ id: 'compose:test', status: 'running', label: 'Install Test app' }],
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+  let offline = false;
+  await page.route('**/api/jobs', route => route.fulfill(offline
+    ? { status: 503, json: { message: 'Progress offline' } } : { json: [job] }));
+  await page.goto('/discover');
+  const popup = page.locator('[data-sonner-toast]');
+  await expect(popup).toContainText('Installing Test app');
+  offline = true;
+  await expect(popup).toContainText('Progress unavailable');
+  await expect(popup).not.toContainText('failed');
+  offline = false;
+  await expect(popup).toContainText('Installing Test app');
+  await expect(popup.getByRole('progressbar')).toBeVisible();
+});
+
+test('an immediate Compose install failure shows the reason once', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  const failed = { jobId: 'failed-install', type: 'install_app', subjectId: 'project-test', status: 'failed',
+    steps: [{ id: 'compose:test', status: 'failed', label: 'Install Test app' }],
+    createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+    error: { code: 'fixture', message: 'The selected port is already in use.', details: {} } };
+  await page.route('**/api/discover/projects', route => route.fulfill({ json: [template] }));
+  await page.route('**/api/discover/projects/preview', route => route.fulfill({ json: review }));
+  let accepted = false;
+  await page.route('**/api/jobs', route => route.fulfill({ json: accepted ? [failed] : [] }));
+  await page.route('**/api/discover/projects/install', route => {
+    accepted = true;
+    return route.fulfill({ json: { ...failed, status: 'queued', error: null,
+      steps: [{ ...failed.steps[0], status: 'pending' }] } });
+  });
+  await page.goto('/discover?app=test');
+  await page.getByRole('button', { name: 'Install', exact: true }).click();
+  await expect(page.locator('[data-sonner-toast]')).toContainText(failed.error.message);
+  await expect(page.getByText(failed.error.message, { exact: true })).toHaveCount(1);
+});
+
 test('Tailscale review keeps the app off the LAN and My Apps opens only its verified HTTPS link', async ({ page }) => {
   await installMockApi(page, 'idle');
   const privateUrl = 'https://server.example.ts.net:18080';

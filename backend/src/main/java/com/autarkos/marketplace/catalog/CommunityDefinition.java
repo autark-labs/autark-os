@@ -3,7 +3,6 @@ package com.autarkos.marketplace.catalog;
 import java.io.IOException;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 import com.autarkos.marketplace.model.AccessManifest;
@@ -17,7 +16,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 
-/** A restricted data format. Trust comes from the host's approved index, never the submitted JSON. */
+/** Reads saved storage metadata for orphan checks. Never used for new installations. */
 record CommunityDefinition(int schemaVersion, String id, String name, String description, String source,
         String setup, String maintainer, Image image, Web web, List<Folder> folders, List<String> settings,
         List<String> secrets, String probe, List<String> generatedSecrets) {
@@ -42,13 +41,6 @@ record CommunityDefinition(int schemaVersion, String id, String name, String des
     private static final String ID = "[a-z][a-z0-9]*(?:-[a-z0-9]+)*";
     private static final String LINK = "https://[a-zA-Z0-9-]+(?:[.][a-zA-Z0-9-]+)+/[a-zA-Z0-9_./#-]*";
     private static final String REPOSITORY = "[a-z0-9]+(?:[._-][a-z0-9]+)*";
-
-    static CommunityDefinition read(byte[] bytes, Map<String, String> trustedPins, String architecture) {
-        var app = parse(bytes);
-        require(CatalogReview.digest(bytes).equals(trustedPins.get(app.id)));
-        require(app.image.architectures.contains(architecture));
-        return app;
-    }
 
     // A saved definition describes storage only. It cannot admit an app to the catalog.
     static CommunityDefinition parse(byte[] bytes) {
@@ -138,38 +130,6 @@ record CommunityDefinition(int schemaVersion, String id, String name, String des
         if (!condition) throw new IllegalArgumentException("Unsupported or untrusted Community definition.");
     }
 
-    List<String> changesFrom(byte[] previous) {
-        if (previous == null) return List.of();
-        CommunityDefinition before;
-        try {
-            before = parse(previous);
-        } catch (IllegalArgumentException ignored) {
-            return List.of("Previous permissions unavailable. Review all requested access.");
-        }
-        var changes = new java.util.ArrayList<String>();
-        if (!source.equals(before.source)) changes.add("Project link changed from " + before.source + " to " + source + ".");
-        if (!image.location().equals(before.image.location())) {
-            changes.add("Source changed from " + before.image.location() + " to " + image.location() + ". Check the project link.");
-        }
-        if (!settings.equals(before.settings)) {
-            changes.add(settings.isEmpty() ? "No longer requests managed user or timezone settings."
-                    : "App settings changed to " + String.join(", ", environment()) + ". Check retained folder permissions.");
-        }
-        if (!image.digest.equals(before.image.digest)) changes.add("Container image changed. Review the pinned image.");
-        if (!web.equals(before.web)) changes.add("HTTP port changed from " + before.web.port + " to " + web.port + ".");
-        if (!Set.copyOf(generatedSecrets).equals(Set.copyOf(before.generatedSecrets))) {
-            changes.add("The requested generated secrets changed. Check the app's recovery requirements.");
-        }
-        for (Folder f : before.folders) {
-            if (!folders.contains(f)) changes.add("No longer mounts " + f.name + " at " + f.target + ".");
-        }
-        for (Folder f : folders) {
-            if (!before.folders.contains(f)) changes.add("New storage access to " + f.name + " at " + f.target + ".");
-        }
-        return List.copyOf(changes);
-    }
-
-    // Saved definitions also use these stable defaults when rebuilding the runtime.
     private List<String> environment() {
         if (settings.isEmpty()) return List.of();
         String user = "PUID=" + ApplicationManifest.RECIPE_USER_ID;
@@ -198,8 +158,6 @@ record CommunityDefinition(int schemaVersion, String id, String name, String des
         String root = "/var/lib/autark-os/apps/" + id;
         String origin = id.startsWith("custom-") ? "Custom" : "Community";
         String warning = origin + " app. Use at your own risk. Follow the upstream setup guide and keep your own backups.";
-        // Spread previews across stable defaults so a queued batch does not all claim one port.
-        // PortAllocator still checks availability and a changed port requires fresh consent.
         int preferredPort = 18080 + Math.floorMod(id.hashCode(), 14000);
         var runtime = new RuntimeManifest("community-" + id, "autark-os-" + id, image.location() + "@" + image.digest,
                 "autark-os-" + id, root, List.of(preferredPort + ":" + web.port),
@@ -215,6 +173,6 @@ record CommunityDefinition(int schemaVersion, String id, String name, String des
                 image.version, "", "", maintainer == null ? "" : maintainer, origin, source, setup,
                 "", "Advanced", origin, warning, "http://localhost:" + preferredPort, List.of(), List.of(), List.of(),
                 description, description, List.of(), List.of(), List.of(), access, usage, SetupManifest.defaults(),
-                health, null, List.of(), runtime);
+                health, List.of(), runtime);
     }
 }

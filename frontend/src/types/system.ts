@@ -198,8 +198,6 @@ export type OnboardingState = {
   starterApps: { id: string; label: string; detail: string; starter: boolean }[];
   tailscaleConnected: boolean;
   privateAccessChoice: 'setup-now' | 'local-only' | 'already-connected' | string;
-  automaticBackupsEnabled: boolean;
-  backupFrequency: string;
   recommendedApps: string[];
   completedSteps: string[];
   doctor: SystemDoctorStatus;
@@ -214,7 +212,6 @@ export type OnboardingUpdateRequest = {
   currentStep?: number;
   deviceName?: string;
   backupDestination?: string;
-  automaticBackupsEnabled?: boolean;
   privateAccessChoice?: string;
   recommendedApps?: string[];
   completedSteps?: string[];
@@ -241,10 +238,6 @@ export type ProjectSettings = {
   telemetryEnabled: boolean;
   defaultInstallAccess: 'manifest-default' | 'local' | 'private' | 'local-and-private' | string;
   automaticRepairEnabled: boolean;
-  automaticBackupsEnabled: boolean;
-  backupFrequency: 'hourly' | 'daily' | 'weekly' | string;
-  backupRetentionDays: number;
-  backupTime: string;
   updatedAt: string;
 };
 
@@ -280,9 +273,6 @@ export type AppStorageUsage = {
   usedBytes: number;
   sevenDayGrowthBytes: number;
   trend: StorageTrendPoint[];
-  backupEnabled: boolean;
-  backupFrequency: string;
-  backupState: string;
 };
 
 export type StorageTrendPoint = {

@@ -65,10 +65,6 @@ public interface InstalledAppRepository extends JpaRepository<InstalledAppEntity
 
     List<InstalledAppEntity> findAllByOrderByAppNameAsc();
 
-    default void save(InstalledApp app) {
-        save(InstalledApps.entity(app, findById(app.appId()).orElse(null), Instant.now()));
-    }
-
     default List<InstalledApp> findAllApps() {
         return findAllByOrderByAppNameAsc().stream()
                 .map(InstalledApps::app)
@@ -77,13 +73,6 @@ public interface InstalledAppRepository extends JpaRepository<InstalledAppEntity
 
     default Optional<InstalledApp> findAppById(String appId) {
         return findById(appId).map(InstalledApps::app);
-    }
-
-    default void saveOwnershipMetadata(RuntimeModels.InstalledAppOwnershipMetadata metadata) {
-        findById(metadata.appId()).ifPresent(entity -> {
-            entity.updateOwnership(metadata);
-            save(entity);
-        });
     }
 
     default Optional<RuntimeModels.InstalledAppOwnershipMetadata> ownershipFor(String appId) {
@@ -118,105 +107,6 @@ public interface InstalledAppRepository extends JpaRepository<InstalledAppEntity
     void updateRepairStatus(@Param("appId") String appId, @Param("attemptAt") String attemptAt,
             @Param("status") String status);
 
-    default void saveSettings(String appId, InstallModels.InstallSettings settings) {
-        upsertSettings(
-                appId,
-                settings.accessUrl(),
-                settings.privateAccessUrl(),
-                settings.tailscaleEnabled() ? 1 : 0,
-                InstalledApps.encodeMap(settings.storageSubfolders()),
-                settings.backup().enabled() ? 1 : 0,
-                settings.backup().frequency(),
-                settings.backup().retention(),
-                settings.desiredAccessMode(),
-                settings.privateAccessRequirement(),
-                settings.expectedLocalPort(),
-                settings.expectedProtocol(),
-                InstalledApps.encodeInstant(settings.lastAccessCheckAt()),
-                InstalledApps.encodeInstant(settings.lastSuccessfulAccessAt()),
-                InstalledApps.encodeInstant(settings.lastRepairAttemptAt()),
-                settings.lastRepairStatus(),
-                settings.autoRepairEnabled() ? 1 : 0);
-    }
-
-    @Transactional
-    @Modifying
-    @Query(value = """
-            insert into installed_app_settings(
-                app_id,
-                access_url,
-                private_access_url,
-                tailscale_enabled,
-                storage_subfolders,
-                backup_enabled,
-                backup_frequency,
-                backup_retention,
-                desired_access_mode,
-                private_access_requirement,
-                expected_local_port,
-                expected_protocol,
-                last_access_check_at,
-                last_successful_access_at,
-                last_repair_attempt_at,
-                last_repair_status,
-                auto_repair_enabled
-            )
-            values(
-                :appId,
-                :accessUrl,
-                :privateAccessUrl,
-                :tailscaleEnabled,
-                :storageSubfolders,
-                :backupEnabled,
-                :backupFrequency,
-                :backupRetention,
-                :desiredAccessMode,
-                :privateAccessRequirement,
-                :expectedLocalPort,
-                :expectedProtocol,
-                :lastAccessCheckAt,
-                :lastSuccessfulAccessAt,
-                :lastRepairAttemptAt,
-                :lastRepairStatus,
-                :autoRepairEnabled
-            )
-            on conflict(app_id) do update set
-                access_url = excluded.access_url,
-                private_access_url = excluded.private_access_url,
-                tailscale_enabled = excluded.tailscale_enabled,
-                storage_subfolders = excluded.storage_subfolders,
-                backup_enabled = excluded.backup_enabled,
-                backup_frequency = excluded.backup_frequency,
-                backup_retention = excluded.backup_retention,
-                desired_access_mode = excluded.desired_access_mode,
-                private_access_requirement = excluded.private_access_requirement,
-                expected_local_port = excluded.expected_local_port,
-                expected_protocol = excluded.expected_protocol,
-                last_access_check_at = excluded.last_access_check_at,
-                last_successful_access_at = excluded.last_successful_access_at,
-                last_repair_attempt_at = excluded.last_repair_attempt_at,
-                last_repair_status = excluded.last_repair_status,
-                auto_repair_enabled = excluded.auto_repair_enabled
-            """, nativeQuery = true)
-    void upsertSettings(
-            @Param("appId") String appId,
-            @Param("accessUrl") String accessUrl,
-            @Param("privateAccessUrl") String privateAccessUrl,
-            @Param("tailscaleEnabled") int tailscaleEnabled,
-            @Param("storageSubfolders") String storageSubfolders,
-            @Param("backupEnabled") int backupEnabled,
-            @Param("backupFrequency") String backupFrequency,
-            @Param("backupRetention") int backupRetention,
-            @Param("desiredAccessMode") String desiredAccessMode,
-            @Param("privateAccessRequirement") String privateAccessRequirement,
-            @Param("expectedLocalPort") Integer expectedLocalPort,
-            @Param("expectedProtocol") String expectedProtocol,
-            @Param("lastAccessCheckAt") String lastAccessCheckAt,
-            @Param("lastSuccessfulAccessAt") String lastSuccessfulAccessAt,
-            @Param("lastRepairAttemptAt") String lastRepairAttemptAt,
-            @Param("lastRepairStatus") String lastRepairStatus,
-            @Param("autoRepairEnabled") int autoRepairEnabled);
-
     default Optional<InstallModels.InstallSettings> settingsFor(String appId) {
         return settingsRowFor(appId).map(InstalledApps::settings);
     }
@@ -226,10 +116,6 @@ public interface InstalledAppRepository extends JpaRepository<InstalledAppEntity
                 access_url as accessUrl,
                 private_access_url as privateAccessUrl,
                 tailscale_enabled as tailscaleEnabled,
-                storage_subfolders as storageSubfolders,
-                backup_enabled as backupEnabled,
-                backup_frequency as backupFrequency,
-                backup_retention as backupRetention,
                 desired_access_mode as desiredAccessMode,
                 private_access_requirement as privateAccessRequirement,
                 expected_local_port as expectedLocalPort,

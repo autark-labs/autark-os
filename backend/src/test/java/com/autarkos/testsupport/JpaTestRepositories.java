@@ -66,6 +66,10 @@ public final class JpaTestRepositories {
         return context(layout).getBean(ObservedServiceRepository.class);
     }
 
+    public static InstalledAppFixtures appFixtures(RuntimeLayout layout) {
+        return new InstalledAppFixtures(new org.springframework.jdbc.core.JdbcTemplate(context(layout).getBean(DataSource.class)));
+    }
+
     public static InstalledAppRepository installedAppRepository(RuntimeLayout layout) {
         return context(layout).getBean(InstalledAppRepository.class);
     }

@@ -26,7 +26,7 @@ import com.autarkos.marketplace.catalog.ManifestYamlReader;
 import com.autarkos.marketplace.install.models.RuntimeModels;
 import com.autarkos.marketplace.model.ApplicationManifest;
 
-/** The single durable-data boundary used by every managed app operation. */
+/** Verifies saved manifests, mounts and ownership before Storage offers orphan cleanup. */
 @Service
 public class ManagedStorageContractService {
 

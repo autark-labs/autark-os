@@ -56,12 +56,15 @@ against an absent data mount. The development default is
 | Deployment | `ComposeProjects` renders `compose.yaml` for Docker Compose. | Files and containers alone cannot register an app. Mismatched ownership or changed files block controls. There is no directory import. |
 | Readiness | Docker service and port observations plus the local HTTP check | A stopped app stays installed. A failed refresh marks the last usable snapshot stale. No successful snapshot means app information is unavailable. |
 | Links | A shared `AppAccessRoute` built from the reviewed binding, live Docker ports and owned Tailscale Serve mapping | Use the server’s primary URL. For combined access, offer LAN separately. Withhold the private link until verified. Browsers on other machines cannot use server loopback. |
-| Activity and repair | Durable jobs, observed health and app preferences | A running job takes priority over automatic changes. Missing private mappings and unhealthy services have distinct repair actions. |
-| Recovery | `ProjectBackups` and the complete backup inventory | Native copies outlive the registered app. A complete backup cannot silently skip a blocked registration. |
+| Activity and repair | Durable jobs, observed health and app preferences | Refresh after the terminal job status commits. Complete backups and restores block changes across apps. Failed backups stay in Activity and leave repair available. |
+| Recovery | `ProjectBackups` and the complete backup inventory | Native copies outlive the registered app. A complete backup cannot silently skip a blocked registration. The native scheduler owns the SQLite setting `appBackupSchedule`. |
 
 `ApplicationStateService` joins these observations through `AppLifecycleService`
 and `ApplicationInventoryService`. All screens consume `applications[]` from
-`/api/application-state`. Each managed row includes its runtime and Compose
+`/api/application-state`. A blocked registration retains its `catalogAppId`
+and reserves the template without exposing deployment controls. My Apps and
+Activity share samples from `/api/discover/projects/usage`.
+Each managed row includes its runtime and Compose
 project. The Java `projects()` and browser `managedProjects()` helpers derive
 their lists from those rows. Other services can be shown for review without
 receiving management controls.
@@ -153,8 +156,9 @@ and the app card.
   and labels; it does not become a general Docker dashboard.
 - **SQLite is appliance state.** Flyway owns schema changes. Runtime code does
   not create or repair schema ad hoc.
-- **Catalog manifests are declarative input.** They describe approved apps;
-  they are not user-supplied arbitrary Compose execution.
+- **Discover uses Compose templates.** Bundled and community templates, direct
+  images and owner YAML use the same review and deployment path. Storage reads
+  saved manifests only to verify old folders before orphan cleanup.
 
 ## Security Model
 

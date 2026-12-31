@@ -12,7 +12,6 @@ import com.autarkos.activity.ActivityLogService;
 import com.autarkos.backups.RecoveryOperationConflictException;
 import com.autarkos.jobs.JobCancellationConflictException;
 import com.autarkos.marketplace.catalog.ManifestValidationException;
-import com.autarkos.marketplace.install.DuplicateInstallAcknowledgementRequiredException;
 import com.autarkos.marketplace.install.InstallationException;
 import com.autarkos.system.BetaScope;
 
@@ -90,18 +89,6 @@ public class MarketplaceExceptionHandler {
                 List.of(
                         "Current status: " + exception.currentStatus() + ".",
                         "Wait for the current job to finish before starting another action."),
-                Instant.now()));
-    }
-
-    @ExceptionHandler(DuplicateInstallAcknowledgementRequiredException.class)
-    public ResponseEntity<ApiError> duplicateInstallAcknowledgementRequired(DuplicateInstallAcknowledgementRequiredException exception) {
-        activityLogService.warning("applications", "duplicate_install_acknowledgement_required", "Install needs confirmation", exception.getMessage(), exception.appId());
-        return ResponseEntity.status(HttpStatus.CONFLICT).body(new ApiError(
-                "duplicate_install_acknowledgement_required",
-                exception.getMessage(),
-                List.of(
-                        "Review the service Autark-OS already found before installing another copy.",
-                        "To continue intentionally, retry the install with duplicateAcknowledged set to true."),
                 Instant.now()));
     }
 

@@ -1,8 +1,6 @@
 package com.autarkos.marketplace.install;
 
 import java.time.Instant;
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 import com.autarkos.marketplace.install.models.InstallModels;
 import com.autarkos.marketplace.install.models.RuntimeModels;
@@ -10,14 +8,6 @@ import com.autarkos.marketplace.install.models.RuntimeModels;
 final class InstalledApps {
 
     private InstalledApps() {
-    }
-
-    static InstalledAppEntity entity(InstalledApp app, InstalledAppEntity existing, Instant now) {
-        if (existing == null) {
-            return new InstalledAppEntity(app, now.toString());
-        }
-        existing.updateFrom(app, now.toString());
-        return existing;
     }
 
     static InstalledApp app(InstalledAppEntity entity) {
@@ -48,8 +38,6 @@ final class InstalledApps {
                 row.getAccessUrl(),
                 row.getPrivateAccessUrl(),
                 row.getTailscaleEnabled() == 1,
-                decodeMap(row.getStorageSubfolders()),
-                new InstallModels.BackupPolicy(row.getBackupEnabled() == 1, row.getBackupFrequency(), row.getBackupRetention()),
                 row.getDesiredAccessMode(),
                 row.getPrivateAccessRequirement(),
                 row.getExpectedLocalPort(),
@@ -83,34 +71,6 @@ final class InstalledApps {
                 Instant.parse(row.getCheckedAt()));
     }
 
-    static String encodeMap(Map<String, String> values) {
-        if (values == null || values.isEmpty()) {
-            return "";
-        }
-        return values.entrySet().stream()
-                .map(entry -> entry.getKey() + "=" + entry.getValue())
-                .reduce((left, right) -> left + ";" + right)
-                .orElse("");
-    }
-
-    static String encodeInstant(Instant value) {
-        return value == null ? null : value.toString();
-    }
-
-    private static Map<String, String> decodeMap(String value) {
-        if (value == null || value.isBlank()) {
-            return Map.of();
-        }
-        Map<String, String> values = new LinkedHashMap<>();
-        for (String pair : value.split(";")) {
-            String[] parts = pair.split("=", 2);
-            if (parts.length == 2 && !parts[0].isBlank() && !parts[1].isBlank()) {
-                values.put(parts[0], parts[1]);
-            }
-        }
-        return values;
-    }
-
     private static Instant instant(String value) {
         if (value == null || value.isBlank()) {
             return null;
@@ -128,14 +88,6 @@ final class InstalledApps {
         String getPrivateAccessUrl();
 
         int getTailscaleEnabled();
-
-        String getStorageSubfolders();
-
-        int getBackupEnabled();
-
-        String getBackupFrequency();
-
-        int getBackupRetention();
 
         String getDesiredAccessMode();
 

@@ -2,7 +2,6 @@ import { useRef, useState, type ReactNode } from 'react';
 import { Boxes, Check, CircleAlert, ExternalLink, Loader2, Server, Settings } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
 import { AdminSessionControl } from '@/components/autark-os/AdminSessionControl';
-import { AppBrowserLink } from '@/components/autark-os/AppBrowserLink';
 import { ApplicationStateNotice } from '@/components/autark-os/ApplicationStateNotice';
 import { NotificationCenterPopover } from '@/components/autark-os/NotificationCenter';
 import { TailscaleControlPopover } from '@/components/autark-os/TailscaleControlPopover';
@@ -162,9 +161,9 @@ function DockerStatus({ check, loading, failed }: { check?: SystemSetupCheck; lo
           <Button asChild size="sm"><Link to="/diagnostics" onClick={() => setOpen(false)}>{unavailable ? 'Diagnostics' : healthy ? 'View details' : 'Set up'}</Link></Button>
           <Button size="sm" variant="outline" onClick={() => showSettings('advanced')}>Settings</Button>
           <Button asChild size="sm" variant="outline">
-            <AppBrowserLink href="https://docs.docker.com/engine/" rel="noreferrer" target="_blank">
+            <a href="https://docs.docker.com/engine/" rel="noreferrer" target="_blank">
               Docker docs <ExternalLink data-icon="inline-end" />
-            </AppBrowserLink>
+            </a>
           </Button>
         </div>
       </PopoverContent>

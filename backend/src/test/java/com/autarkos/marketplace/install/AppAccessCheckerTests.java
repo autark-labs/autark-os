@@ -23,7 +23,7 @@ class AppAccessCheckerTests {
         });
         server.start();
         try {
-            var result = new AppAccessChecker().localHealthCheck("homepage", null,
+            var result = new AppAccessChecker().accessCheck("homepage",
                     "http://127.0.0.1:" + server.getAddress().getPort());
             assertThat(result.status()).isEqualTo("reachable");
             assertThat(upgrade.get()).isNull();
@@ -42,7 +42,7 @@ class AppAccessCheckerTests {
         });
         server.start();
         try {
-            assertThat(new AppAccessChecker().localHealthCheck("homepage", null,
+            assertThat(new AppAccessChecker().accessCheck("homepage",
                     "http://127.0.0.1:" + server.getAddress().getPort()).status()).isEqualTo("unreachable");
         } finally {
             server.stop(0);

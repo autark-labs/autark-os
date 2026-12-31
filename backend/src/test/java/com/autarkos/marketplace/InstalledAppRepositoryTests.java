@@ -25,16 +25,16 @@ class InstalledAppRepositoryTests {
 
     @Test
     void accessObservationCannotOverwritePreferencesOrResurrectRemovedSettings() {
-        InstalledAppRepository repository = JpaTestRepositories.installedAppRepository(runtimeLayout());
-        repository.save(new InstalledApp("syncthing", "Syncthing", "Ready", "/apps/syncthing", "syncthing", Instant.now()));
+        var layout = runtimeLayout();
+        InstalledAppRepository repository = JpaTestRepositories.installedAppRepository(layout);
+        JpaTestRepositories.appFixtures(layout).insert(new InstalledApp("syncthing", "Syncthing", "Ready", "/apps/syncthing", "syncthing", Instant.now()));
         var preferences = InstallModels.InstallSettings.defaults("http://localhost:18384");
-        repository.saveSettings("syncthing", preferences);
+        JpaTestRepositories.appFixtures(layout).settings("syncthing", preferences);
         repository.updateAccessCheckTimestamps("syncthing", "2026-09-07T12:00:10Z", 1);
         repository.updateAccessCheckTimestamps("syncthing", "2026-09-07T12:00:11Z", 0);
         repository.updateAccessCheckTimestamps("syncthing", "2026-09-07T12:00:09Z", 1);
         var actual = repository.settingsFor("syncthing").orElseThrow();
         assertThat(actual.accessUrl()).isEqualTo(preferences.accessUrl());
-        assertThat(actual.backup()).isEqualTo(preferences.backup());
         assertThat(actual.autoRepairEnabled()).isEqualTo(preferences.autoRepairEnabled());
         assertThat(actual.lastAccessCheckAt()).isEqualTo(Instant.parse("2026-09-07T12:00:11Z"));
         assertThat(actual.lastSuccessfulAccessAt()).isEqualTo(Instant.parse("2026-09-07T12:00:10Z"));
@@ -48,8 +48,8 @@ class InstalledAppRepositoryTests {
         var repository = JpaTestRepositories.installedAppRepository(layout);
         var observed = JpaTestRepositories.observedServiceRepository(layout);
         var now = Instant.now();
-        repository.save(new InstalledApp("syncthing", "Syncthing", "Ready", "/apps/syncthing", "syncthing", now));
-        repository.saveSettings("syncthing", InstallModels.InstallSettings.defaults("http://localhost:8384"));
+        JpaTestRepositories.appFixtures(layout).insert(new InstalledApp("syncthing", "Syncthing", "Ready", "/apps/syncthing", "syncthing", now));
+        JpaTestRepositories.appFixtures(layout).settings("syncthing", InstallModels.InstallSettings.defaults("http://localhost:8384"));
         var start = new java.util.concurrent.CountDownLatch(1);
         try (var workers = java.util.concurrent.Executors.newFixedThreadPool(4)) {
             var futures = java.util.stream.IntStream.range(0, 4).mapToObj(worker -> workers.submit(() -> {
@@ -83,17 +83,16 @@ class InstalledAppRepositoryTests {
 
     @Test
     void savesAppsSettingsEventsAndHealthSnapshots() {
-        InstalledAppRepository repository = JpaTestRepositories.installedAppRepository(runtimeLayout());
+        var layout = runtimeLayout();
+        InstalledAppRepository repository = JpaTestRepositories.installedAppRepository(layout);
         Instant installedAt = Instant.parse("2026-06-19T00:00:00Z");
         Instant checkedAt = Instant.parse("2026-06-19T01:00:00Z");
 
-        repository.save(new InstalledApp("vaultwarden", "Vaultwarden", "Installed", "/apps/vaultwarden", "autark-os-vaultwarden", installedAt));
-        repository.saveSettings("vaultwarden", new InstallModels.InstallSettings(
+        JpaTestRepositories.appFixtures(layout).insert(new InstalledApp("vaultwarden", "Vaultwarden", "Installed", "/apps/vaultwarden", "autark-os-vaultwarden", installedAt));
+        JpaTestRepositories.appFixtures(layout).settings("vaultwarden", new InstallModels.InstallSettings(
                 "http://localhost:8090",
                 "https://vaultwarden.tail.ts.net",
                 true,
-                Map.of("data", "/apps/vaultwarden/data"),
-                new InstallModels.BackupPolicy(true, "weekly", 3),
                 "private",
                 "recommended",
                 8090,
@@ -111,8 +110,6 @@ class InstalledAppRepositoryTests {
         assertThat(repository.settingsFor("vaultwarden"))
                 .hasValueSatisfying(settings -> {
                     assertThat(settings.tailscaleEnabled()).isTrue();
-                    assertThat(settings.storageSubfolders()).containsEntry("data", "/apps/vaultwarden/data");
-                    assertThat(settings.backup().frequency()).isEqualTo("weekly");
                     assertThat(settings.autoRepairEnabled()).isFalse();
                 });
         assertThat(repository.eventsFor("vaultwarden", 5)).singleElement().satisfies(event -> assertThat(event.type()).isEqualTo("installed"));
@@ -122,12 +119,13 @@ class InstalledAppRepositoryTests {
 
     @Test
     void savesAndReadsOwnershipMetadataWithoutChangingInstalledAppApi() {
-        InstalledAppRepository repository = JpaTestRepositories.installedAppRepository(runtimeLayout());
+        var layout = runtimeLayout();
+        InstalledAppRepository repository = JpaTestRepositories.installedAppRepository(layout);
         Instant installedAt = Instant.parse("2026-06-19T00:00:00Z");
         Instant updatedAt = Instant.parse("2026-06-19T01:00:00Z");
-        repository.save(new InstalledApp("vaultwarden", "Vaultwarden", "Installed", "/apps/vaultwarden", "autarkos_homelab-box_vaultwarden", installedAt));
+        JpaTestRepositories.appFixtures(layout).insert(new InstalledApp("vaultwarden", "Vaultwarden", "Installed", "/apps/vaultwarden", "autarkos_homelab-box_vaultwarden", installedAt));
 
-        repository.saveOwnershipMetadata(new RuntimeModels.InstalledAppOwnershipMetadata(
+        JpaTestRepositories.appFixtures(layout).ownership(new RuntimeModels.InstalledAppOwnershipMetadata(
                 "vaultwarden",
                 "appinst_vaultwarden",
                 "vaultwarden",

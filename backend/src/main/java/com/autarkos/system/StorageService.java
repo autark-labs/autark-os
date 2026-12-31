@@ -188,7 +188,7 @@ public class StorageService {
         var trend = trend(app.id());
         return new StorageModels.AppStorageUsage(app.id(), app.name(), app.status(), "", usage.bytes(),
                 trend.isEmpty() || usage.bytes() < 0 ? 0 : usage.bytes() - trend.getFirst().usedBytes(),
-                trend, false, "", "manual", app.volumes());
+                trend, app.volumes());
     }
 
     private List<StorageModels.StorageTrendPoint> trend(String id) {

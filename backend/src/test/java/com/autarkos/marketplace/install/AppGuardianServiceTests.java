@@ -47,6 +47,7 @@ class AppGuardianServiceTests {
     final AutomationService automation = mock(AutomationService.class);
     final RecoveryOperationCoordinator coordinator = new RecoveryOperationCoordinator();
     InstalledAppRepository repository;
+    com.autarkos.testsupport.InstalledAppFixtures fixtures;
     AutarkOsJobService jobs;
     AppGuardianService guardian;
 
@@ -56,7 +57,8 @@ class AppGuardianServiceTests {
         properties.setRuntimeRoot(root.toString());
         var layout = new RuntimeLayout(properties);
         repository = JpaTestRepositories.installedAppRepository(layout);
-        repository.save(new InstalledApp(ID, "Vaultwarden", "Installed", root.resolve(ID).toString(), ID, Instant.now()));
+        fixtures = JpaTestRepositories.appFixtures(layout);
+        fixtures.insert(new InstalledApp(ID, "Vaultwarden", "Installed", root.resolve(ID).toString(), ID, Instant.now()));
         jobs = new AutarkOsJobService(JpaTestRepositories.jobRepository(layout), Runnable::run, true);
         guardian = new AppGuardianService(repository, projects, true, mock(ActivityLogService.class),
                 automation, state, jobs, coordinator);
@@ -194,10 +196,9 @@ class AppGuardianServiceTests {
     }
 
     private void saveSettings(boolean autoRepair) {
-        var settings = new InstallModels.InstallSettings("http://127.0.0.1:18080", PRIVATE, true,
-                Map.of(), InstallModels.BackupPolicy.defaults(), "private", "required", 18080, "http",
+        var settings = new InstallModels.InstallSettings("http://127.0.0.1:18080", PRIVATE, true, "private", "required", 18080, "http",
                 null, null, null, null, autoRepair);
-        repository.saveSettings(ID, settings);
+        fixtures.settings(ID, settings);
         when(runtime.settings()).thenReturn(settings);
     }
 

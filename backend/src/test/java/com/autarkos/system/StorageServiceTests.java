@@ -64,7 +64,6 @@ class StorageServiceTests {
             assertThat(app.usedBytes()).isEqualTo(5);
             assertThat(app.appId()).isEqualTo(project.id());
             assertThat(app.volumes()).containsExactly("inventory");
-            assertThat(app.backupEnabled()).isFalse();
         });
         assertThat(report.dockerDisk().path()).isEqualTo(tempDir.resolve("volumes").toString());
         assertThat(report.dockerDisk().usableBytes()).isPositive();
@@ -122,9 +121,8 @@ class StorageServiceTests {
         Files.createDirectories(layout.appRoot("homepage"));
         Files.createDirectories(layout.appRoot("vaultwarden"));
         InstalledAppRepository repository = JpaTestRepositories.installedAppRepository(layout);
-        repository.save(installed(layout, "homepage", "Homepage"));
-        repository.saveSettings("homepage", new com.autarkos.marketplace.install.models.InstallModels.InstallSettings(
-                "http://localhost", null, false, Map.of(), new com.autarkos.marketplace.install.models.InstallModels.BackupPolicy(true, "hourly", 3)));
+        JpaTestRepositories.appFixtures(layout).insert(installed(layout, "homepage", "Homepage"));
+        JpaTestRepositories.appFixtures(layout).settings("homepage", com.autarkos.marketplace.install.models.InstallModels.InstallSettings.defaults("http://localhost"));
         StorageService service = storageService(layout, repository);
 
         StorageModels.StorageReport report = service.report();
@@ -133,7 +131,7 @@ class StorageServiceTests {
         assertThat(overview.status()).isEqualTo(report.status());
         assertThat(overview.orphanPaths()).containsExactly(layout.appRoot("vaultwarden"));
         assertThat(report.apps()).isEmpty();
-        assertThat(repository.settingsFor("homepage").orElseThrow().backup().frequency()).isEqualTo("hourly");
+        assertThat(repository.settingsFor("homepage").orElseThrow().accessUrl()).isEqualTo("http://localhost");
         assertThat(report.orphanedData()).extracting(StorageModels.OrphanedStorage::name).contains("vaultwarden");
     }
 
@@ -247,7 +245,7 @@ class StorageServiceTests {
         RuntimeLayout layout = runtimeLayout(tempDir.resolve("validation"));
         Files.createDirectories(layout.appRoot("old-app"));
         InstalledAppRepository repository = JpaTestRepositories.installedAppRepository(layout);
-        repository.save(installed(layout, "old-app", "Old app"));
+        JpaTestRepositories.appFixtures(layout).insert(installed(layout, "old-app", "Old app"));
         StorageService service = storageService(layout, repository);
         for (String name : List.of("../old-app", "old-app")) {
             assertThatThrownBy(() -> service.cleanupOrphan(name, archive -> { throw new AssertionError("Must not archive"); }))

@@ -32,6 +32,6 @@ public final class ProjectFixtures {
         };
         return ApplicationViewTestRecords.managed(new AppRuntimeView(project.id(), project.name(), "Apps", "", "", "",
                 status, "", "", project.accessRoute() == null ? null : project.accessRoute().primaryOpenUrl(), project.accessRoute(), null, null, Instant.EPOCH,
-                "", "", null, null, null, null, null, List.of(), null, List.of(), project));
+                "", "", null, null, null, List.of(), project));
     }
 }

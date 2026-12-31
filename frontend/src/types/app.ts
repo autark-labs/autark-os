@@ -1,9 +1,3 @@
-export type BackupPolicy = {
-  enabled: boolean;
-  frequency: 'hourly' | 'daily' | 'weekly' | string;
-  retention: number;
-};
-
 export type AutarkOsAction = {
   id: string;
   label: string;
@@ -52,8 +46,6 @@ export type InstallSettings = {
   accessUrl: string | null;
   privateAccessUrl: string | null;
   tailscaleEnabled: boolean;
-  storageSubfolders: Record<string, string>;
-  backup: BackupPolicy;
   desiredAccessMode?: 'local' | 'private' | 'local-and-private' | 'network' | 'public' | 'none' | string | null;
   privateAccessRequirement?: 'required' | 'recommended' | 'optional' | 'disabled' | string | null;
   expectedLocalPort?: number | null;
@@ -101,15 +93,6 @@ export type AppAccessRoute = {
   privateLinkStatus: 'verified' | 'missing' | 'mismatched' | 'waiting' | 'unknown' | 'not_enabled' | 'port_conflict' | string | null;
 };
 
-export type AppTelemetry = {
-  cpuPercent: string;
-  memoryUsage: string;
-  memoryPercent: string;
-  networkIo: string;
-  blockIo: string;
-  checkedAt: string;
-};
-
 export type AppAccessCheck = {
   appId: string;
   url: string | null;
@@ -138,58 +121,6 @@ export type AppEvent = {
   createdAt: string;
 };
 
-export type AppConfigurationItem = {
-  label: string;
-  value: string;
-};
-
-export type AppUsageValue = {
-  label: string;
-  value: string;
-  sensitive: boolean;
-  qr: boolean;
-};
-
-export type AppUsageGuide = {
-  kind: 'web-app' | 'companion-service' | 'admin-service' | 'background-service' | 'infrastructure' | string;
-  primaryAction: string;
-  openUrlLabel: string;
-  headline: string;
-  summary: string;
-  setupSteps: string[];
-  values: AppUsageValue[];
-  notes: string[];
-};
-
-export type AppSetupField = {
-  label: string;
-  value: string;
-  sensitive: boolean;
-  qr: boolean;
-  recoverable: boolean;
-};
-
-export type AppSetupIntegration = {
-  id: string;
-  name: string;
-  targetAppId: string;
-  status: 'ready' | 'missing' | 'available' | string;
-  description: string;
-  requiresApproval: boolean;
-  plannedActions: string[];
-};
-
-export type AppSetupGuide = {
-  kind: 'basic' | 'companion' | 'dashboard' | 'integration' | 'media-stack' | 'infrastructure' | string;
-  automation: 'manual' | 'guided' | 'ready' | 'planned' | string;
-  generatedValues: AppSetupField[];
-  copyableFields: AppSetupField[];
-  qrFields: AppSetupField[];
-  integrations: AppSetupIntegration[];
-  userSteps: string[];
-  automationCapabilities: string[];
-};
-
 export type AppRuntimeView = {
   appId: string;
   appName: string;
@@ -207,11 +138,7 @@ export type AppRuntimeView = {
   installedAt: string;
   lastBackup: string;
   settings: InstallSettings | null;
-  telemetry: AppTelemetry | null;
   healthSnapshot: AppHealthSnapshot | null;
-  usageGuide: AppUsageGuide | null;
-  setupGuide: AppSetupGuide | null;
-  appConfiguration: AppConfigurationItem[];
   recentEvents: AppEvent[];
   backupProtection: string;
   remediation?: AppRemediationView | null;

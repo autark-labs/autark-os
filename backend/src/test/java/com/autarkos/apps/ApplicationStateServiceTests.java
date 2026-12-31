@@ -729,10 +729,6 @@ class ApplicationStateServiceTests {
                 null,
                 null,
                 null,
-                null,
-                null,
-                List.of(),
-                null,
                 List.of(), null);
     }
 

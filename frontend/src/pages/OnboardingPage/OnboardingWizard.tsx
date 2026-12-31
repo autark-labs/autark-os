@@ -110,7 +110,6 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
         ...(review && {
           deviceName: draft.deviceName.trim(),
           backupPosture: 'later',
-          automaticBackupsEnabled: false,
           privateAccessChoice: draft.privateAccessChoice,
           recommendedApps: [],
           completedSteps: completedOnboardingSteps(state.tailscaleConnected),

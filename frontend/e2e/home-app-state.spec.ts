@@ -197,7 +197,7 @@ test('Discover separates managed templates from foreign app evidence without sta
   const review = page.getByRole('link', { name: 'Review Immich' });
   await expect(review).toContainText('Found on this server');
   await review.click();
-  await expect(page.getByText('Immich · Recovery required')).toBeVisible();
+  await expect(page.getByText('Immich · Owned elsewhere')).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(previews).toEqual([]);
 });

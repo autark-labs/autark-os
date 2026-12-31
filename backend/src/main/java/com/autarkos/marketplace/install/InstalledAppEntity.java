@@ -1,6 +1,5 @@
 package com.autarkos.marketplace.install;
 
-import com.autarkos.marketplace.install.models.RuntimeModels;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -55,40 +54,6 @@ public class InstalledAppEntity {
     private String updatedAt;
 
     protected InstalledAppEntity() {
-    }
-
-    InstalledAppEntity(InstalledApp app, String now) {
-        this.appId = app.appId();
-        this.catalogAppId = app.appId();
-        this.runtimePathOrHash = app.runtimePath();
-        this.installState = app.status();
-        this.ownershipStatus = "ownership_uncertain";
-        this.createdAt = app.installedAt().toString();
-        this.updatedAt = now;
-        this.appInstanceId = "";
-        this.autarkOsInstanceId = "";
-        updateFrom(app, now);
-    }
-
-    void updateFrom(InstalledApp app, String now) {
-        this.appId = app.appId();
-        this.appName = app.appName();
-        this.status = app.status();
-        this.runtimePath = app.runtimePath();
-        this.composeProject = app.composeProject();
-        this.installedAt = app.installedAt().toString();
-        this.updatedAt = now;
-    }
-
-    void updateOwnership(RuntimeModels.InstalledAppOwnershipMetadata metadata) {
-        this.appInstanceId = metadata.appInstanceId();
-        this.catalogAppId = metadata.catalogAppId();
-        this.autarkOsInstanceId = metadata.autarkOsInstanceId();
-        this.runtimePathOrHash = metadata.runtimePathOrHash();
-        this.installState = metadata.installState();
-        this.ownershipStatus = metadata.ownershipStatus();
-        this.createdAt = metadata.createdAt().toString();
-        this.updatedAt = metadata.updatedAt().toString();
     }
 
     String appId() {

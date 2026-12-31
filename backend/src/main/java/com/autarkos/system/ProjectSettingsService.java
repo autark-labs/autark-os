@@ -16,7 +16,6 @@ import com.autarkos.activity.ActivityLogService;
 public class ProjectSettingsService {
 
     private static final Set<String> ACCESS_MODES = Set.of("manifest-default", "local", "private", "local-and-private");
-    private static final Set<String> BACKUP_FREQUENCIES = Set.of("hourly", "daily", "weekly");
     private static final Set<String> TIME_FORMATS = Set.of("12-hour", "24-hour");
     private static final Set<String> TEMPERATURE_UNITS = Set.of("fahrenheit", "celsius");
 
@@ -53,7 +52,7 @@ public class ProjectSettingsService {
     }
 
     private ProjectSettingsAppDefaultsResult unchangedAppDefaults() {
-        return new ProjectSettingsAppDefaultsResult(true, "info", "App defaults unchanged", "Saved appliance settings. Existing app backup and repair preferences were preserved. Defaults apply to new apps.", 0, Instant.now());
+        return new ProjectSettingsAppDefaultsResult(true, "info", "App defaults unchanged", "Saved appliance settings. Existing app preferences and the backup schedule are unchanged.", 0, Instant.now());
     }
 
     private ProjectSettings sanitize(ProjectSettings settings, ProjectSettings fallback) {
@@ -71,10 +70,6 @@ public class ProjectSettingsService {
                 settings.telemetryEnabled(),
                 oneOf(settings.defaultInstallAccess(), ACCESS_MODES, fallback.defaultInstallAccess()),
                 settings.automaticRepairEnabled(),
-                settings.automaticBackupsEnabled(),
-                oneOf(settings.backupFrequency(), BACKUP_FREQUENCIES, fallback.backupFrequency()),
-                clamp(settings.backupRetentionDays(), 1, 90, fallback.backupRetentionDays()),
-                clean(settings.backupTime(), fallback.backupTime(), 8),
                 Instant.now());
     }
 
@@ -90,10 +85,6 @@ public class ProjectSettingsService {
                 bool(values, "telemetryEnabled", fallback.telemetryEnabled()),
                 oneOf(string(values, "defaultInstallAccess", fallback.defaultInstallAccess()), ACCESS_MODES, fallback.defaultInstallAccess()),
                 bool(values, "automaticRepairEnabled", fallback.automaticRepairEnabled()),
-                bool(values, "automaticBackupsEnabled", fallback.automaticBackupsEnabled()),
-                oneOf(string(values, "backupFrequency", fallback.backupFrequency()), BACKUP_FREQUENCIES, fallback.backupFrequency()),
-                clamp(intValue(values, "backupRetentionDays", fallback.backupRetentionDays()), 1, 90, fallback.backupRetentionDays()),
-                string(values, "backupTime", fallback.backupTime()),
                 instant(values, "updatedAt", fallback.updatedAt()));
     }
 
@@ -113,14 +104,6 @@ public class ProjectSettingsService {
     private boolean bool(Map<String, String> values, String key, boolean fallback) {
         String value = values.get(key);
         return value == null || value.isBlank() ? fallback : Boolean.parseBoolean(value);
-    }
-
-    private int intValue(Map<String, String> values, String key, int fallback) {
-        try {
-            return Integer.parseInt(values.getOrDefault(key, Integer.toString(fallback)));
-        } catch (NumberFormatException exception) {
-            return fallback;
-        }
     }
 
     private Instant instant(Map<String, String> values, String key, Instant fallback) {
@@ -154,12 +137,5 @@ public class ProjectSettingsService {
         }
         String normalized = value.trim().toLowerCase();
         return allowed.contains(normalized) ? normalized : fallback;
-    }
-
-    private int clamp(int value, int min, int max, int fallback) {
-        if (value < min || value > max) {
-            return fallback;
-        }
-        return value;
     }
 }

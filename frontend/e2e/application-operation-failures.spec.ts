@@ -1,55 +1,32 @@
 import { expect, test } from 'playwright/test';
-import { installMockApi, stabilizePage } from './support/mockApi';
-import type { ApplicationState } from '../src/types/applicationState';
+import { applicationForProject, installMockApi } from './support/mockApi';
 
 for (const type of ['backup_restore', 'uninstall_app']) {
-  test(`${type} shows terminal failure and relevant recovery rather than start/stop advice`, async ({ page }) => {
-    test.setTimeout(45_000);
-    await page.setViewportSize({ width: 1440, height: 960 });
+  test(type + ' failure stays in Activity and releases the app controls', async ({ page }) => {
     await installMockApi(page, 'idle');
-    await page.route('**/api/apps/vaultwarden/uninstall-plan', route => route.fulfill({ json: {
-      appName: 'Vaultwarden', headline: 'Remove the app; preserve its data.', willStop: ['Vaultwarden'], willKeep: ['App data'], needsConfirmation: [],
-    } }));
+    const app = applicationForProject({ id: 'project-one', name: 'Photos', status: 'Running', port: 0, services: ['photos'] });
+    const now = new Date().toISOString();
+    const message = 'The backup destination is unavailable.';
     let status = 'running';
-    const label = type === 'backup_restore' ? 'Restore failed' : 'Uninstall failed';
-    const job = () => ({ jobId: 'operation-test', type, subjectId: type === 'backup_restore' ? '42:vaultwarden' : 'vaultwarden',
-      status, createdAt: '2026-06-29T12:00:00Z', updatedAt: '2026-06-29T12:00:00Z', currentStep: 'checkpoint',
-      steps: [{ id: 'checkpoint', label: 'Create safety checkpoint', status, message: 'The backup destination is unavailable.' }],
-      error: status === 'failed' ? { code: 'job_failed', message: 'The backup destination is unavailable.', details: {} } : null });
-    await page.route('**/api/jobs', route => route.fulfill({ json: [job()] }));
-    await page.goto('/home');
-    const snapshot: ApplicationState = await page.evaluate(async () => (await fetch('/api/application-state')).json());
-    await page.route('**/api/application-state*', async route => {
-      const app = snapshot.applications.find((application) => application.id === 'vaultwarden')!;
-      app.operation = status === 'succeeded' ? { kind: 'idle' } : {
-        kind: status === 'failed' ? 'failed' : type === 'backup_restore' ? 'restoring' : 'uninstalling',
-        label: status === 'failed' ? label : type === 'backup_restore' ? 'Restoring' : 'Uninstalling safely',
-        jobId: 'operation-test', jobType: type, message: 'The backup destination is unavailable.',
-      };
-      await route.fulfill({ json: snapshot });
-    });
+    await page.route('**/api/jobs', route => route.fulfill({ json: [{
+      jobId: 'task', type, subjectId: app.id, status, createdAt: now, updatedAt: now,
+      steps: [{ id: 'compose', label: 'Review Photos', status, message: status === 'failed' ? message : 'Working' }],
+      error: status === 'failed' ? { code: 'job_failed', message, advancedDetails: {} } : null,
+    }] }));
+    await page.route('**/api/application-state*', route => route.fulfill({ json: { applications: [app], updatedAt: new Date().toISOString() } }));
     await page.goto('/apps');
-    await stabilizePage(page);
-    await expect(page.getByText(type === 'backup_restore' ? 'Restoring' : 'Uninstalling safely', { exact: true }).first()).toBeVisible();
+    const card = page.getByRole('article');
+    await expect(card.getByRole('status')).toBeVisible();
+    await expect(card.getByRole('status')).not.toContainText('Running');
     status = 'failed';
-    await expect(page.getByText(label, { exact: true }).first()).toBeVisible({ timeout: 15_000 });
-    await page.getByRole('button', { name: /Manage Vaultwarden with a deliberately long/i }).click();
-    await page.getByRole('tab', { name: 'Overview', exact: true }).click();
-    const recovery = page.getByRole('tabpanel', { name: 'Overview', exact: true });
-    await expect(recovery).toContainText('The backup destination is unavailable.');
-    await expect(recovery.getByRole('button', { name: 'Start again', exact: true })).toHaveCount(0);
-    await expect(recovery.getByRole('button', { name: 'Stop app', exact: true })).toHaveCount(0);
-    if (type === 'backup_restore') {
-      await recovery.getByRole('link', { name: 'Review backups and restore plan' }).click();
-      await expect(page).toHaveURL(/\/backups\?app=vaultwarden/);
-    } else {
-      await recovery.getByRole('button', { name: 'Review uninstall plan' }).click();
-      await expect(page.getByRole('dialog', { name: /^Uninstall / })).toBeVisible();
-      await page.getByRole('dialog', { name: /^Uninstall / }).getByRole('button', { name: 'Cancel', exact: true }).click();
-    }
-    status = 'succeeded';
-    await page.goto('/apps');
-    await expect(page.getByRole('button', { name: /Manage Vaultwarden with a deliberately long/i })).toBeVisible();
-    await expect(page.getByText(label, { exact: true })).toHaveCount(0);
+    await expect(card.getByRole('status')).toContainText('Running');
+    await page.getByRole('button', { name: /Open activity/ }).first().click();
+    await page.getByRole('tab', { name: 'History', exact: true }).click();
+    const result = page.locator('summary').filter({ has: page.getByRole('img', { name: 'error' }) }).first();
+    await result.click();
+    await expect(page.getByText(message, { exact: true }).first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.getByRole('link', { name: 'Manage Photos' }).click();
+    await expect(page.getByRole('button', { name: 'Restart', exact: true })).toBeEnabled();
   });
 }

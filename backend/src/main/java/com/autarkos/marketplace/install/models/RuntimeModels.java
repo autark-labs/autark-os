@@ -2,7 +2,6 @@ package com.autarkos.marketplace.install.models;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 
 import com.autarkos.marketplace.install.DockerResourceOwnership;
 
@@ -109,32 +108,5 @@ public final class RuntimeModels {
             String ownershipStatus,
             Instant createdAt,
             Instant updatedAt) {
-    }
-
-    public record ResolvedRuntimeConfiguration(
-            List<String> ports,
-            Map<String, List<String>> servicePorts,
-            String accessUrl,
-            String privateAccessUrl,
-            Map<String, String> storageSubfolders,
-            Map<String, String> storageHostPaths,
-            boolean tailscaleEnabled,
-            InstallModels.BackupPolicy backup,
-            String accessMode) {
-
-        public ResolvedRuntimeConfiguration(List<String> ports, Map<String, List<String>> servicePorts,
-                String accessUrl, String privateAccessUrl, Map<String, String> storageSubfolders,
-                Map<String, String> storageHostPaths, boolean tailscaleEnabled, InstallModels.BackupPolicy backup) {
-            this(ports, servicePorts, accessUrl, privateAccessUrl, storageSubfolders, storageHostPaths,
-                    tailscaleEnabled, backup, tailscaleEnabled ? "local-and-private" : "network");
-        }
-
-        public ResolvedRuntimeConfiguration(List<String> ports, String accessUrl) {
-            this(ports, Map.of(), accessUrl, null, Map.of(), Map.of(), false, InstallModels.BackupPolicy.defaults());
-        }
-
-        public List<String> portsFor(String serviceName) {
-            return servicePorts.getOrDefault(serviceName, List.of());
-        }
     }
 }

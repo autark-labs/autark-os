@@ -19,8 +19,6 @@ public final class OnboardingModels {
             String backupDestination,
             boolean tailscaleConnected,
             String privateAccessChoice,
-            boolean automaticBackupsEnabled,
-            String backupFrequency,
             List<String> recommendedApps,
             List<String> completedSteps,
             SystemDoctorStatus doctor,
@@ -36,7 +34,6 @@ public final class OnboardingModels {
             Integer currentStep,
             String deviceName,
             String backupDestination,
-            Boolean automaticBackupsEnabled,
             String privateAccessChoice,
             List<String> recommendedApps,
             List<String> completedSteps,
@@ -44,15 +41,15 @@ public final class OnboardingModels {
             Boolean acknowledgeOptionalWork,
             String backupDriveIdentity) {
         public OnboardingUpdateRequest(String status, Integer currentStep, String deviceName, String backupDestination,
-                Boolean automaticBackupsEnabled, String privateAccessChoice, List<String> recommendedApps,
+                String privateAccessChoice, List<String> recommendedApps,
                 List<String> completedSteps, String backupPosture, Boolean acknowledgeOptionalWork) {
-            this(status, currentStep, deviceName, backupDestination, automaticBackupsEnabled, privateAccessChoice,
+            this(status, currentStep, deviceName, backupDestination, privateAccessChoice,
                     recommendedApps, completedSteps, backupPosture, acknowledgeOptionalWork, null);
         }
 
         public OnboardingUpdateRequest(String status, Integer currentStep, String deviceName, String backupDestination,
-                Boolean automaticBackupsEnabled, String privateAccessChoice, List<String> recommendedApps, List<String> completedSteps) {
-            this(status, currentStep, deviceName, backupDestination, automaticBackupsEnabled, privateAccessChoice, recommendedApps, completedSteps, null, null);
+                String privateAccessChoice, List<String> recommendedApps, List<String> completedSteps) {
+            this(status, currentStep, deviceName, backupDestination, privateAccessChoice, recommendedApps, completedSteps, null, null);
         }
     }
 

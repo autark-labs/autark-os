@@ -61,15 +61,13 @@ public class OnboardingService {
                 destination,
                 connected,
                 value(values, "privateAccessChoice", connected ? "already-connected" : "local-only"),
-                settings.automaticBackupsEnabled(),
-                settings.backupFrequency(),
                 savedStarters(values),
                 listValue(values, "onboardingCompletedSteps", List.of()).stream()
                         .filter(step -> !"tailscale".equals(step) || connected).toList(),
                 doctor,
                 instantValue(values, "onboardingUpdatedAt"),
                 value(values, "onboardingBackupPosture", !destination.equals(defaultBackupDestination().toString()) ? "external"
-                        : settings.automaticBackupsEnabled() ? "routine" : "later"),
+                        : "later"),
                 BetaScope.CURRENT.apps().stream().filter(BetaScope.App::starter).toList(),
                 appDrive(), backupDestinationService == null || SetupCompletionState.isComplete(values)
                         ? List.of() : backupDestinationService.mountedDrives());
@@ -145,7 +143,7 @@ public class OnboardingService {
                     .filter(step -> !"tailscale".equals(step)).toList()));
         }
         updates.put("onboardingUpdatedAt", Instant.now().toString());
-        if (request.deviceName() != null || request.automaticBackupsEnabled() != null || "later".equals(posture)) {
+        if (request.deviceName() != null) {
             ProjectSettings current = settingsService.current();
             settingsService.update(new ProjectSettings(
                     request.deviceName() == null || request.deviceName().isBlank() ? current.deviceName() : request.deviceName().trim(),
@@ -158,10 +156,6 @@ public class OnboardingService {
                     current.telemetryEnabled(),
                     current.defaultInstallAccess(),
                     current.automaticRepairEnabled(),
-                    "later".equals(posture) ? false : request.automaticBackupsEnabled() == null ? current.automaticBackupsEnabled() : request.automaticBackupsEnabled(),
-                    current.backupFrequency(),
-                    current.backupRetentionDays(),
-                    current.backupTime(),
                     Instant.now()));
         }
         settingsRepository.saveValues(updates);

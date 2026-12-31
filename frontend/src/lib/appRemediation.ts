@@ -1,108 +1,19 @@
-import type { AppAccessCheck, AppHealthSnapshot, AppReliabilityIssue, AppRuntimeView, AppTelemetry } from '@/types/app';
-
-type PrivateAccessReconciliation = {
-  detail?: string | null;
-  message?: string | null;
-  status?: string | null;
-};
+import type { AppReliabilityIssue } from '@/types/app';
 
 type AppActionRemediation = { kind: 'app-action'; action: 'restart'; label: string };
 type LinkRemediation = { kind: 'link'; to: string; label: string };
-type NoopRemediation = { kind: 'none'; label: string };
 
 export type AppRemediation = {
-  cause: 'private-access' | 'app-health' | 'local-link' | 'resource';
+  cause: 'private-access' | 'app-health';
   severity: 'warning' | 'critical';
   tone: 'amber' | 'red';
   title: string;
   summary: string;
   nextStep: string;
-  safeAction: AppActionRemediation | LinkRemediation | NoopRemediation;
+  safeAction: AppActionRemediation | LinkRemediation;
   checklist: string[];
 };
 
-type BuildAppRemediationInput = {
-  access?: AppAccessCheck | null;
-  app?: AppRuntimeView | null;
-  health?: AppHealthSnapshot | null;
-  reconciliation?: PrivateAccessReconciliation | null;
-  telemetry?: AppTelemetry | null;
-};
-
-/**
- * @typedef {{ kind: 'app-action', action: 'restart', label: string }} AppActionRemediation
- * @typedef {{ kind: 'link', to: string, label: string }} LinkRemediation
- * @typedef {{ kind: 'none', label: string }} NoopRemediation
- * @typedef {{
- *   cause: 'private-access' | 'app-health' | 'local-link' | 'resource',
- *   severity: 'warning' | 'critical',
- *   tone: 'amber' | 'red',
- *   title: string,
- *   summary: string,
- *   nextStep: string,
- *   safeAction: AppActionRemediation | LinkRemediation | NoopRemediation,
- *   checklist: string[],
- * }} AppRemediation
- */
-
-/**
- * @param {{ access?: any, app?: any, health?: any, reconciliation?: any, telemetry?: any }} input
- * @returns {AppRemediation | null}
- */
-export function buildAppRemediation({ access, app, health, reconciliation, telemetry }: BuildAppRemediationInput): AppRemediation | null {
-  const status = health?.status || app?.state;
-  const privateAccessIssue = reconciliation && !['healthy', 'waiting'].includes(reconciliation.status ?? '');
-  const linkIssue = access?.status === 'unreachable';
-  const resourceIssue = resourceWarning(telemetry);
-
-  if (privateAccessIssue) {
-    return privateAccessRemediation({
-      appId: app?.appId,
-      summary: reconciliation.detail || reconciliation.message || 'Autark-OS could not verify this private Tailscale link.',
-    });
-  }
-
-  if (status === 'Needs attention' || status === 'Unavailable') {
-    return appHealthRemediation({
-      appId: app?.appId,
-      appName: app?.appName || 'This app',
-      summary: health?.detail || health?.message || 'The app is not reaching its expected healthy state.',
-    });
-  }
-
-  if (linkIssue) {
-    return {
-      cause: 'local-link',
-      severity: 'warning',
-      tone: 'amber',
-      title: 'The app is running, but its link is not responding',
-      summary: access.message || 'Autark-OS could not reach the configured app URL.',
-      nextStep: 'Restart the app. If the URL was changed outside Autark-OS, update the app address in Settings.',
-      safeAction: { kind: 'app-action', action: 'restart', label: 'Restart app' },
-      checklist: ['Confirm the local address is still correct.', 'Restart before changing app data.', 'Use Settings to update the app URL if needed.'],
-    };
-  }
-
-  if (resourceIssue) {
-    return {
-      cause: 'resource',
-      severity: 'warning',
-      tone: 'amber',
-      title: resourceIssue,
-      summary: 'The app is still running, but resource use is high enough to deserve a quick check.',
-      nextStep: 'Open the app, review what it is doing, and restart only if it feels stuck.',
-      safeAction: { kind: 'none', label: 'Review app' },
-      checklist: ['High resource use can be normal during imports or scans.', 'Avoid reinstalling for a temporary resource spike.'],
-    };
-  }
-
-  return null;
-}
-
-/**
- * @param {any} issue
- * @returns {AppRemediation | null}
- */
 export function buildAppRemediationFromIssue(issue: AppReliabilityIssue | null | undefined): AppRemediation | null {
   if (!issue) {
     return null;
@@ -153,24 +64,4 @@ function appHealthRemediation({ appName, summary }: { appId?: string; appName: s
     safeAction: { kind: 'app-action', action: 'restart', label: 'Restart app' },
     checklist: ['Check the latest failure reason below.', 'Let the restart finish before trying another fix.', 'Create a backup before reinstalling or resetting.'],
   };
-}
-
-function resourceWarning(telemetry?: AppTelemetry | null) {
-  const cpu = percent(telemetry?.cpuPercent);
-  const memory = percent(telemetry?.memoryPercent);
-  if (typeof cpu === 'number' && cpu >= 85) {
-    return 'CPU use is unusually high';
-  }
-  if (typeof memory === 'number' && memory >= 85) {
-    return 'Memory use is unusually high';
-  }
-  return null;
-}
-
-function percent(value: string | null | undefined) {
-  if (!value || value === 'Unavailable') {
-    return null;
-  }
-  const parsed = Number.parseFloat(String(value).replace('%', ''));
-  return Number.isNaN(parsed) ? null : Math.max(0, Math.min(100, parsed));
 }

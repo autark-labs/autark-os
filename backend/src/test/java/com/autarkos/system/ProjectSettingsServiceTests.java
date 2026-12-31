@@ -26,28 +26,26 @@ class ProjectSettingsServiceTests {
     Path runtimeRoot;
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({"false,true", "true,false", "false,false"})
-    void globalBackupAndRepairChangesPreserveExistingAppPreferences(boolean repair, boolean backups) {
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void globalRepairChangesPreserveExistingAppPreferences(boolean repair) {
         RuntimeLayout runtimeLayout = runtimeLayout();
         InstalledAppRepository installedApps = JpaTestRepositories.installedAppRepository(runtimeLayout);
         Instant installedAt = Instant.parse("2026-06-21T12:00:00Z");
         Instant checkedAt = Instant.parse("2026-06-21T12:30:00Z");
         AutarkOsIdentity identity = new AutarkOsIdentity("current-instance", "test", runtimeRoot.toString(),
                 "runtime-hash", installedAt, 1);
-        installedApps.save(new InstalledApp("vaultwarden", "Vaultwarden", "Ready",
+        JpaTestRepositories.appFixtures(runtimeLayout).insert(new InstalledApp("vaultwarden", "Vaultwarden", "Ready",
                 runtimeLayout.appRoot("vaultwarden").toString(), "autarkos_test_vaultwarden", installedAt));
-        installedApps.save(new InstalledApp("homepage", "Homepage", "Ready",
+        JpaTestRepositories.appFixtures(runtimeLayout).insert(new InstalledApp("homepage", "Homepage", "Ready",
                 runtimeLayout.appRoot("homepage").toString(), "autarkos_test_homepage", installedAt));
-        saveOwnership(installedApps, runtimeLayout, identity, "vaultwarden", installedAt);
-        saveOwnership(installedApps, runtimeLayout, identity, "homepage", installedAt);
+        saveOwnership(runtimeLayout, identity, "vaultwarden", installedAt);
+        saveOwnership(runtimeLayout, identity, "homepage", installedAt);
         ProjectSettingsService service = new ProjectSettingsService(JpaTestRepositories.projectSettingsRepository(runtimeLayout),
                 new ActivityLogService(mock(ActivityLogRepository.class)));
-        installedApps.saveSettings("vaultwarden", new InstallModels.InstallSettings(
+        JpaTestRepositories.appFixtures(runtimeLayout).settings("vaultwarden", new InstallModels.InstallSettings(
                 "http://localhost:8090",
                 "https://vaultwarden.tailnet.ts.net",
                 true,
-                Map.of("data", "/apps/vaultwarden/data"),
-                new InstallModels.BackupPolicy(true, "weekly", 3),
                 "local-and-private",
                 "required",
                 8090,
@@ -69,34 +67,28 @@ class ProjectSettingsServiceTests {
                 false,
                 "manifest-default",
                 repair,
-                backups,
-                "monthly",
-                120,
-                "02:00",
                 Instant.parse("2026-06-21T13:00:00Z")));
         ProjectSettingsAppDefaultsResult result = saveResult.appDefaults();
 
         assertThat(result.ok()).isTrue();
         assertThat(result.updatedApps()).isZero();
-        assertThat(saveResult.settings().automaticBackupsEnabled()).isEqualTo(backups);
+        assertThat(saveResult.settings().automaticRepairEnabled()).isEqualTo(repair);
         assertThat(installedApps.settingsFor("vaultwarden")).hasValueSatisfying(settings -> {
             assertThat(settings.accessUrl()).isEqualTo("http://localhost:8090");
             assertThat(settings.privateAccessUrl()).isEqualTo("https://vaultwarden.tailnet.ts.net");
             assertThat(settings.tailscaleEnabled()).isTrue();
-            assertThat(settings.storageSubfolders()).containsEntry("data", "/apps/vaultwarden/data");
             assertThat(settings.desiredAccessMode()).isEqualTo("local-and-private");
             assertThat(settings.privateAccessRequirement()).isEqualTo("required");
             assertThat(settings.expectedLocalPort()).isEqualTo(8090);
             assertThat(settings.lastRepairStatus()).isEqualTo("completed");
-            assertThat(settings.backup()).isEqualTo(new InstallModels.BackupPolicy(true, "weekly", 3));
             assertThat(settings.autoRepairEnabled()).isTrue();
         });
         assertThat(installedApps.settingsFor("homepage")).isEmpty();
     }
 
-    private void saveOwnership(InstalledAppRepository repository, RuntimeLayout layout, AutarkOsIdentity identity,
+    private void saveOwnership(RuntimeLayout layout, AutarkOsIdentity identity,
             String appId, Instant installedAt) {
-        repository.saveOwnershipMetadata(new RuntimeModels.InstalledAppOwnershipMetadata(
+        JpaTestRepositories.appFixtures(layout).ownership(new RuntimeModels.InstalledAppOwnershipMetadata(
                 appId, "appinst_" + appId, appId, identity.instanceId(), layout.appRoot(appId).toString(),
                 "ready", "owned", installedAt, installedAt));
     }
@@ -122,10 +114,6 @@ class ProjectSettingsServiceTests {
                 defaults.telemetryEnabled(),
                 defaults.defaultInstallAccess(),
                 defaults.automaticRepairEnabled(),
-                defaults.automaticBackupsEnabled(),
-                defaults.backupFrequency(),
-                defaults.backupRetentionDays(),
-                defaults.backupTime(),
                 Instant.now()));
 
         assertThat(saved.timeZone()).isEqualTo("America/Chicago");

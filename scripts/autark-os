@@ -2801,7 +2801,7 @@ SETUP_USAGE
 
   browser_url="$(setup_value doctor.lanUrl "${onboarding_file}")"
   [[ -n "${browser_url}" ]] || browser_url="${base_url}"
-  local status device_name runtime_path backup_destination backup_posture tailscale_connected automatic_backups private_choice
+  local status device_name runtime_path backup_destination backup_posture tailscale_connected private_choice
   status="$(setup_value status "${onboarding_file}")"
   if [[ "${status}" == "complete" ]]; then
     rm -f "${onboarding_file}" "${doctor_file}"
@@ -2814,7 +2814,6 @@ SETUP_USAGE
   backup_destination="$(setup_value backupDestination "${onboarding_file}")"
   backup_posture="$(setup_value backupPosture "${onboarding_file}")"
   tailscale_connected="$(setup_value tailscaleConnected "${onboarding_file}")"
-  automatic_backups="$(setup_value automaticBackupsEnabled "${onboarding_file}")"
   private_choice="$(setup_value privateAccessChoice "${onboarding_file}")"
   log "Autark-OS first-boot setup"
   log "Browser URL: ${browser_url}"
@@ -2834,17 +2833,10 @@ SETUP_USAGE
     case "${location_choice}" in
       this-device) backup_posture=routine; backup_destination="${runtime_path}/backups" ;;
       external) backup_posture=external; backup_destination="$(read_default "External backup destination" "${backup_destination}")" ;;
-      later) backup_posture=later; automatic_backups=false; log "Routine backups stay off. Manual backups use this device until you choose another destination." ;;
+      later) backup_posture=later; log "Manual backups use this device until you choose another destination." ;;
       *) rm -f "${onboarding_file}" "${doctor_file}"; log "Choose this-device, external, or later. No choices were saved."; return 1 ;;
     esac
-    if [[ "${backup_posture}" != "later" ]]; then
-      log "Routine backups temporarily stop participating apps; manual backups remain available with routines off."
-      if [[ "${automatic_backups}" == "true" ]]; then
-        if confirm_default_yes "Turn on routine backups?"; then automatic_backups=true; else automatic_backups=false; fi
-      else
-        if confirm_default_no "Turn on routine backups?"; then automatic_backups=true; else automatic_backups=false; fi
-      fi
-    fi
+    log "After setup, open Backups to create copies or set a schedule."
     printf '\nRecommended starter apps:\n'
     local app_id app_label app_detail
     while IFS=$'\t' read -r app_id app_label app_detail <&3; do
@@ -2867,11 +2859,11 @@ PYSTARTERS
   fi
 
   local body
-  body="$(python3 - "${device_name}" "${backup_destination}" "${backup_posture}" "${automatic_backups}" "${recommended[@]}" <<'PYBODY'
+  body="$(python3 - "${device_name}" "${backup_destination}" "${backup_posture}" "${recommended[@]}" <<'PYBODY'
 import json, sys
-name, destination, posture, automatic = sys.argv[1:5]
+name, destination, posture = sys.argv[1:4]
 body = {'currentStep': 5, 'deviceName': name, 'backupPosture': posture,
-        'automaticBackupsEnabled': automatic == 'true', 'recommendedApps': sys.argv[5:]}
+        'recommendedApps': sys.argv[4:]}
 if posture != 'later':
     body['backupDestination'] = destination
 print(json.dumps(body))

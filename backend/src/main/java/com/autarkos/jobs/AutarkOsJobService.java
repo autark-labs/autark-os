@@ -10,7 +10,6 @@ import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
-import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -78,7 +77,7 @@ public class AutarkOsJobService {
     }
 
     public AutarkOsJob startWithJob(String type, String subjectId, List<AutarkOsJobStep> steps, Object parameters, Function<AutarkOsJob, AutarkOsJobOutcome> operation) {
-        return startWithId(null, type, subjectId, steps, parameters, operation, null);
+        return startWithId(null, type, subjectId, steps, parameters, operation);
     }
 
     /** Replay a reviewed request without repeating an already accepted destructive operation. */
@@ -88,16 +87,10 @@ public class AutarkOsJobService {
 
     public AutarkOsJob startReviewedWithJob(String key, String type, String subjectId, List<AutarkOsJobStep> steps,
             Function<AutarkOsJob, AutarkOsJobOutcome> operation) {
-        return startWithId(onceJobId("review:" + key), type, subjectId, steps, key, operation, null);
+        return startWithId(onceJobId("review:" + key), type, subjectId, steps, key, operation);
     }
 
-    public AutarkOsJob queueReviewedInstall(String key, String appId, List<AutarkOsJobStep> steps,
-            String reviewedInputs, Function<AutarkOsJob, AutarkOsJobOutcome> operation) {
-        return startWithId(onceJobId("review:" + key), AutarkOsStates.JobType.INSTALL_APP,
-                appId, steps, key, operation, reviewedInputs);
-    }
-
-    private AutarkOsJob startWithId(String jobId, String type, String subjectId, List<AutarkOsJobStep> steps, Object parameters, Function<AutarkOsJob, AutarkOsJobOutcome> operation, String reviewedInputs) {
+    private AutarkOsJob startWithId(String jobId, String type, String subjectId, List<AutarkOsJobStep> steps, Object parameters, Function<AutarkOsJob, AutarkOsJobOutcome> operation) {
         RequestSignature request = signature(steps, parameters);
         AutarkOsJob job;
         synchronized (jobStartTransition) {
@@ -109,7 +102,7 @@ public class AutarkOsJobService {
             if (active.isPresent()) {
                 return active.get();
             }
-            job = create(jobId, type, subjectId, steps, reviewedInputs);
+            job = create(jobId, type, subjectId, steps);
             activeRequests.put(job.jobId(), request);
             Runnable task = () -> run(job, operation);
             queuedTasks.put(job.jobId(), task);
@@ -160,34 +153,8 @@ public class AutarkOsJobService {
         return executingJob.get();
     }
 
-    /** Called inside the installation transaction, after the final progress step. */
-    public void completeExecutingInstall(String appId) {
-        String id = executingJobId();
-        if (id == null) return;
-        var job = findById(id).orElseThrow();
-        if (!AutarkOsStates.JobType.INSTALL_APP.equals(job.type()) || !appId.equals(job.subjectId())) {
-            throw new IllegalStateException("The active job does not match this installation.");
-        }
-        succeed(id, "Installation completed.", job.steps());
-    }
-
     public List<AutarkOsJob> activeJobs() {
         return repository.activeJobs().stream().map(this::toDomain).toList();
-    }
-
-    /** Keep the recovery obligation in the same durable job, before touching a container. */
-    public void recordAppRecovery(String jobId, String appName, AutarkOsJobStep.Recovery recovery, String status, String message) {
-        if (jobId == null) return; // Synchronous internal/test invocation has no job wrapper.
-        var job = findById(jobId).orElseThrow();
-        var steps = new ArrayList<>(job.steps());
-        String id = "resume_app:" + recovery.appId();
-        var previous = steps.stream().filter(step -> id.equals(step.id())).findFirst();
-        var step = new AutarkOsJobStep(id, "Restore availability for " + appName, status, message,
-                previous.map(AutarkOsJobStep::startedAt).orElse(clock.get()),
-                "succeeded".equals(status) || "failed".equals(status) ? clock.get() : null, recovery);
-        int index = previous.map(steps::indexOf).orElse(steps.size());
-        if (index == steps.size()) steps.add(step); else steps.set(index, step);
-        recordProgress(jobId, steps);
     }
 
     public AutarkOsJob recordProgress(String jobId, List<AutarkOsJobStep> steps) {
@@ -265,28 +232,9 @@ public class AutarkOsJobService {
             return;
         }
         for (var entity : repository.activeJobs()) {
-            // Only Discover can rebuild the operation, and only before its first claim.
-            if (waitingInstall(entity) || queuedTasks.containsKey(entity.jobId())) continue;
+            if (queuedTasks.containsKey(entity.jobId())) continue;
             var job = toDomain(entity);
             fail(job.jobId(), "job_interrupted", interruptedMessage(job), Map.of("previousStatus", job.status()));
-        }
-    }
-
-    private boolean waitingInstall(AutarkOsJobEntity entity) {
-        return AutarkOsStates.JobType.INSTALL_APP.equals(entity.type())
-                && "queued".equals(entity.status()) && entity.queuedInstallJson() != null;
-    }
-
-    public void resumeQueuedInstalls(BiFunction<AutarkOsJob, String, AutarkOsJobOutcome> execute) {
-        if (!reconcileOnStartup) return;
-        synchronized (jobStartTransition) {
-            for (var entity : repository.activeJobs()) {
-                if (!waitingInstall(entity)) continue;
-                var job = toDomain(entity);
-                String inputs = entity.queuedInstallJson();
-                if (queuedTasks.putIfAbsent(job.jobId(), () -> run(job, active -> execute.apply(active, inputs))) == null
-                        && autoRun) schedule(job);
-            }
         }
     }
 
@@ -416,7 +364,7 @@ public class AutarkOsJobService {
                 .id();
     }
 
-    private AutarkOsJob create(String jobId, String type, String subjectId, List<AutarkOsJobStep> steps, String reviewedInputs) {
+    private AutarkOsJob create(String jobId, String type, String subjectId, List<AutarkOsJobStep> steps) {
         if (jobId == null) jobId = "job_" + UUID.randomUUID().toString().replace("-", "");
         Instant now = clock.get();
         List<AutarkOsJobStep> safeSteps = steps == null ? List.of() : steps;
@@ -430,7 +378,6 @@ public class AutarkOsJobService {
                 AutarkOsJobs.stepsJson(safeSteps, objectMapper),
                 now.toString(),
                 now.toString());
-        entity.queueInstall(reviewedInputs);
         return toDomain(repository.save(entity));
     }
 
@@ -537,7 +484,7 @@ public class AutarkOsJobService {
             case AutarkOsStates.JobType.STORAGE_CLEANUP -> "Storage cleanup was interrupted. Review the folder in Storage and any manual recovery archive in the backup destination's storage-cleanup folder before retrying. Cleanup was not automatically resumed.";
             case AutarkOsStates.JobType.INSTALL_APP -> "This app install was interrupted when Autark-OS stopped. Review My Apps, then retry the install if needed.";
             case AutarkOsStates.JobType.RECOVER_APP -> "This app recovery was interrupted when Autark-OS stopped. Autark-OS kept the safety checkpoint; review the app before starting recovery again.";
-            case AutarkOsStates.JobType.SAVE_APP_SETTINGS -> "This settings change was interrupted. Autark-OS will try the saved recovery. If attention is still needed, use Repair in My Apps.";
+            case AutarkOsStates.JobType.SAVE_APP_SETTINGS -> "This settings change was interrupted. Check the saved settings and app status in My Apps before retrying.";
             case "pro_module_change" -> "This Autark Pro module operation was interrupted. Its persisted state will be recovered safely.";
             case AutarkOsStates.JobType.BACKUP_RESTORE -> "Restore was interrupted. Check your files before retrying. If needed, look for the safety checkpoint in Backups.";
             case "backup" -> "This backup was interrupted when Autark-OS stopped. Rerun the backup to create a fresh restore point.";

@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 
-import com.autarkos.marketplace.api.InstallOptionsRequest;
 import com.autarkos.network.api.DeviceTrustUpdateRequest;
 import com.autarkos.system.OnboardingModels;
 import com.autarkos.system.SupportModels;
@@ -14,7 +13,6 @@ class ApiRequestPackageTests {
 
     @Test
     void controllerRequestsLiveAtTheApiBoundary() {
-        assertThat(InstallOptionsRequest.class.getPackageName()).isEqualTo("com.autarkos.marketplace.api");
         assertThat(DeviceTrustUpdateRequest.class.getPackageName()).isEqualTo("com.autarkos.network.api");
         assertThat(OnboardingModels.OnboardingUpdateRequest.class.getPackageName()).isEqualTo("com.autarkos.system");
     }

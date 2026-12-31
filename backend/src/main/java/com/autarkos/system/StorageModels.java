@@ -19,9 +19,6 @@ public final class StorageModels {
             long usedBytes,
             long sevenDayGrowthBytes,
             List<StorageTrendPoint> trend,
-            boolean backupEnabled,
-            String backupFrequency,
-            String backupState,
             Set<String> volumes) {
     }
 

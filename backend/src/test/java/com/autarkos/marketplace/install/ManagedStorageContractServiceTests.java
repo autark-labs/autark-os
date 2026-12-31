@@ -100,16 +100,20 @@ class ManagedStorageContractServiceTests {
     void refusesChangedServiceImagesEvenWhenEveryDataMountStillMatches() throws Exception {
         var root = tempDir.resolve("apps/paperless-ngx");
         Files.createDirectories(root);
-        var resource = new ClassPathResource("catalog/apps/paperless-ngx/manifest.yaml");
+        var resource = new ClassPathResource("orphan-storage/paperless-ngx.yaml");
         try (var source = resource.getInputStream()) {
             Files.copy(source, root.resolve("manifest.yaml"));
         }
         var manifest = new ManifestYamlReader().read(resource);
-        var properties = new com.autarkos.marketplace.runtime.AutarkOsRuntimeProperties();
-        properties.setRuntimeRoot(tempDir.toString());
-        var layout = new com.autarkos.marketplace.runtime.RuntimeLayout(properties);
-        var compose = new ComposeRenderer(layout).render(manifest, root,
-                new RuntimeModels.ResolvedRuntimeConfiguration(manifest.runtime().ports(), manifest.accessUrl()));
+        var compose = root.resolve("compose.yaml");
+        var yaml = new StringBuilder("services:\n");
+        for (var service : manifest.runtime().services()) {
+            yaml.append("  ").append(service.name()).append(":\n    image: ").append(service.image()).append("\n    volumes:\n");
+            for (String volume : service.volumes()) {
+                yaml.append("      - ").append(volume.replace(manifest.runtime().runtimeRoot(), root.toString())).append("\n");
+            }
+        }
+        Files.writeString(compose, yaml);
         var app = new InstalledApp(manifest.id(), "Paperless", "Ready", root.toString(), "project", Instant.now());
         var metadata = new RuntimeModels.AppRuntimeMetadata("appinst_archive", manifest.id(), "current-instance", "project",
                 manifest.version(), Instant.now(), ManagedStorageContractService.readComposeMounts(compose));
@@ -133,7 +137,7 @@ class ManagedStorageContractServiceTests {
     private Path prepareRuntime() throws Exception {
         Path appRoot = tempDir.resolve("vaultwarden").toAbsolutePath().normalize();
         Files.createDirectories(appRoot.resolve("data"));
-        try (var source = new ClassPathResource("catalog/apps/vaultwarden/manifest.yaml").getInputStream()) {
+        try (var source = new ClassPathResource("orphan-storage/vaultwarden.yaml").getInputStream()) {
             Files.copy(source, appRoot.resolve("manifest.yaml"));
         }
         Files.writeString(appRoot.resolve("compose.yaml"), """

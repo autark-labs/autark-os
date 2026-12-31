@@ -11,7 +11,6 @@ import com.autarkos.host.DockerInventorySnapshot;
 import com.autarkos.marketplace.compose.ComposeProjects;
 import com.autarkos.marketplace.compose.ProjectBackups;
 import com.autarkos.marketplace.install.models.AccessModels.*;
-import com.autarkos.marketplace.install.models.RuntimeModels.AppTelemetry;
 
 /** Assemble one managed runtime per verified SQL registration, including custom images. */
 @Service
@@ -67,7 +66,7 @@ public class AppLifecycleService {
                     app.composeProject(), route.primaryOpenUrl(), route, desired, observed, app.installedAt(),
                     copy == null ? "" : copy.toString(),
                     !readable ? "unknown" : copy == null ? "not_protected" : "protected_by_restore_point",
-                    settings, AppTelemetry.unavailable(), status, null, null, List.of(),
+                    settings, status,
                     AppRemediationPolicy.remediation(view.name(), status.status(), settings.lastRepairStatus(),
                             settings.autoRepairEnabled(), copy != null, "Unhealthy".equals(status.dockerStatus())),
                     repository.eventsFor(view.id(), 10), view));

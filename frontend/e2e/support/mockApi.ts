@@ -1,5 +1,4 @@
 import type { Page, Route } from 'playwright/test';
-import type { DiscoverAppView } from '../../src/types/discover';
 
 export type FixtureScenario = 'ready' | 'idle' | 'onboarding' | 'loading' | 'empty' | 'error' | 'app-state-stale' | 'app-state-unavailable' | 'auth-unclaimed' | 'auth-claimed';
 
@@ -75,8 +74,6 @@ const appSettings = {
   accessUrl: 'http://vaultwarden.local',
   privateAccessUrl: 'https://vaultwarden.fixture.ts.net',
   tailscaleEnabled: true,
-  storageSubfolders: { data: 'vaultwarden/data' },
-  backup: { enabled: true, frequency: 'daily', retention: 14 },
   desiredAccessMode: 'local-and-private',
   privateAccessRequirement: 'recommended',
   expectedLocalPort: 8080,
@@ -145,11 +142,7 @@ const runtimeApp = {
   installedAt: '2025-01-08T12:00:00.000Z',
   lastBackup: '2025-01-14T03:00:00.000Z',
   settings: appSettings,
-  telemetry: { cpuPercent: '3.2%', memoryUsage: '184 MB', memoryPercent: '4.2%', networkIo: '12 MB', blockIo: '18 MB', checkedAt: fixedAt },
   healthSnapshot: { appId: 'vaultwarden', status: 'Ready', message: 'Vaultwarden is reachable.', detail: 'The local and private links responded successfully.', dockerStatus: 'healthy', localAccessStatus: 'reachable', privateAccessStatus: 'reachable', startupGrace: false, checkedAt: fixedAt },
-  usageGuide: { kind: 'web-app', primaryAction: 'Open Vaultwarden', openUrlLabel: 'Open password manager', headline: 'Your password manager is ready', summary: 'Use the private link from trusted devices.', setupSteps: ['Create an account.', 'Save the recovery phrase.'], values: [], notes: [] },
-  setupGuide: { kind: 'basic', automation: 'ready', generatedValues: [], copyableFields: [], qrFields: [], integrations: [], userSteps: ['Open the app and create your first account.'], automationCapabilities: [] },
-  appConfiguration: [],
   recentEvents: [],
   canonicalUserStatus: 'Ready',
   canonicalRuntimeState: 'running',
@@ -187,21 +180,18 @@ const managedApp = {
 const managedApplication = {
   operation: { kind: 'idle' },
   id: 'vaultwarden', name: runtimeApp.appName, category: 'Security', image: '', summary: 'Private password vault', description: 'Private password vault',
-  relationship: 'managed', catalogAvailability: 'installable', appInstanceId: runtimeApp.appInstanceId, runtimeState: 'running', ownershipState: 'owned_managed', accessState: 'private_ready', backupState: 'protected_by_restore_point', issues: [],
+  relationship: 'managed', catalogAppId: 'vaultwarden', appInstanceId: runtimeApp.appInstanceId, runtimeState: 'running', ownershipState: 'owned_managed', accessState: 'private_ready', backupState: 'protected_by_restore_point', issues: [],
   relationshipLabel: 'Installed', relationshipDescription: 'Managed by this Autark-OS installation.', statusTone: 'success', cardTone: 'success',
   primaryAction: { id: 'manage', label: 'Manage', kind: 'route', href: '/apps?focus=managed%3Avaultwarden&panel=manage', method: null, disabled: false, reason: '' },
-  availableActions: [
-    { id: 'open', label: 'Open', kind: 'external', href: runtimeApp.accessRoute.privateUrl, method: null, disabled: false, reason: '' },
-    ...['stop', 'restart', 'backup'].map((id) => ({ id, label: id === 'stop' ? 'Pause' : id === 'backup' ? 'Create backup' : 'Restart', kind: 'action', href: id === 'backup' ? '/api/backups/apps/vaultwarden/run' : `/api/apps/vaultwarden/${id}`, method: 'POST', disabled: false, reason: '' })),
-  ], runtime: runtimeApp, evidence: null,
+  availableActions: [], runtime: runtimeApp, evidence: null,
 };
 
 const immichApplication = {
   operation: { kind: 'idle' },
   id: 'immich', name: 'Immich', category: 'Photos', image: '', summary: 'Private photo library', description: 'Keep photos on your own server.',
-  relationship: 'recovery_required', catalogAvailability: 'installable', appInstanceId: '', runtimeState: 'running', ownershipState: 'foreign_autark_os', accessState: 'not_ready', backupState: 'backup_disabled', issues: [],
-  relationshipLabel: 'Recovery required', relationshipDescription: 'This app belongs to another Autark-OS installation.', statusTone: 'warning', cardTone: 'warning',
-  primaryAction: { id: 'recover', label: 'Recover app', kind: 'route', href: '/apps?review=immich', method: null, disabled: false, reason: '' }, availableActions: [{ id: 'recover', label: 'Recover app', kind: 'route', href: '/apps?review=immich', method: null, disabled: false, reason: '' }], runtime: null,
+  relationship: 'blocked', catalogAppId: 'immich', appInstanceId: '', runtimeState: 'running', ownershipState: 'foreign_autark_os', accessState: 'not_ready', backupState: 'backup_disabled', issues: [],
+  relationshipLabel: 'Owned elsewhere', relationshipDescription: 'This app belongs to another Autark-OS installation.', statusTone: 'warning', cardTone: 'warning',
+  primaryAction: { id: 'review_existing', label: 'Review existing service', kind: 'route', href: '/apps?review=immich', method: null, disabled: false, reason: '' }, availableActions: [{ id: 'review_existing', label: 'Review existing service', kind: 'route', href: '/apps?review=immich', method: null, disabled: false, reason: '' }], runtime: null,
   evidence: { resourceId: 'foreign-immich', source: 'docker', url: 'http://immich.local:2283', accessScope: 'Home network', ownershipState: 'foreign_autark_os', runtimeState: 'running', statusLabel: 'Owned elsewhere', summary: 'This app belongs to another Autark-OS installation.', appInstanceId: 'appinst_immich', ownerInstanceId: 'other-instance', runtimePath: '/var/lib/autark-os/apps/immich', composeProject: 'legacy-immich' },
 };
 
@@ -230,68 +220,12 @@ const storageReport = {
   hostDisk: { label: 'Host disk', path: '/', totalBytes: 1_000_000_000_000, usableBytes: 430_000_000_000, usedBytes: 570_000_000_000, usedPercent: 57 },
   runtimeDisk: { label: 'Autark-OS data', path: '/var/lib/autark-os', totalBytes: 1_000_000_000_000, usableBytes: 430_000_000_000, usedBytes: 90_000_000_000, usedPercent: 9 },
   backupStorage: { label: 'Backups', path: '/var/lib/autark-os/backups', totalBytes: 1_000_000_000_000, usableBytes: 430_000_000_000, usedBytes: 28_800_000, usedPercent: 1 },
-  apps: [{ appId: 'vaultwarden', appName: runtimeApp.appName, status: 'healthy', path: runtimeApp.runtimePath, usedBytes: 19_000_000, sevenDayGrowthBytes: 1_000_000, trend: [{ usedBytes: 18_000_000, sampledAt: '2025-01-08T12:00:00.000Z' }, { usedBytes: 19_000_000, sampledAt: fixedAt }], backupEnabled: true, backupFrequency: 'daily', backupState: 'protected_by_restore_point' }],
+  apps: [{ appId: 'vaultwarden', appName: runtimeApp.appName, status: 'healthy', path: runtimeApp.runtimePath, usedBytes: 19_000_000, sevenDayGrowthBytes: 1_000_000, trend: [{ usedBytes: 18_000_000, sampledAt: '2025-01-08T12:00:00.000Z' }, { usedBytes: 19_000_000, sampledAt: fixedAt }] }],
   orphanedData: [{ name: 'old-paperless-import', path: '/var/lib/autark-os/orphans/old-paperless-import', usedBytes: 8_400_000, cleanupAllowed: true, cleanupBlockedReason: '' }],
   recommendations: [{ id: 'review-orphan', tone: 'warning', title: 'Review unused data', message: 'An old import folder can be removed after review.', actionLabel: 'Review folder' }],
   installSafety: { status: 'ready', message: 'Enough disk space is available for a typical verified app.', minimumRecommendedFreeBytes: 50_000_000_000, currentFreeBytes: 430_000_000_000, installAllowed: true },
   checkedAt: fixedAt,
 };
-
-const catalogApp = {
-  id: 'vaultwarden',
-  name: 'Vaultwarden',
-  category: 'Security',
-  description: 'A private password manager for your household.',
-  shortValue: 'Keep passwords private',
-  badge: '',
-  downloads: '12k installs',
-  rating: '4.9',
-  image: '',
-  version: '1.32.7',
-  lastUpdated: '2025-01-10',
-  size: '180 MB',
-  maintainer: 'Vaultwarden Community',
-  source: 'GitHub',
-  sourceUrl: 'https://github.com/dani-garcia/vaultwarden',
-  documentationUrl: 'https://github.com/dani-garcia/vaultwarden/wiki',
-  installTime: 'About 2 minutes',
-  difficulty: 'Easy',
-  supportLevel: 'Needs testing',
-  supportSummary: 'Setup and recovery still need testing.',
-  accessUrl: 'http://vaultwarden.local',
-  tags: ['Passwords', 'Security', 'Starter'],
-  bestFor: ['Household password storage'],
-  highlights: ['Private by default', 'Daily backups'],
-  plainLanguage: 'Store and share passwords privately.',
-  technicalSummary: 'A single container with persistent SQLite data.',
-  requirements: ['Docker'],
-  includes: ['Vaultwarden web vault'],
-  configuration: [],
-  access: { kind: 'web', defaultMode: 'local-and-private', privateAccessRecommended: true, requiresFirstRunSetup: true, notes: [] },
-  usage: { kind: 'web-app', primaryAction: 'Open Vaultwarden', openUrlLabel: 'Open Vaultwarden', headline: 'Password management', summary: 'Use a private link from trusted devices.', privateHttpsRequired: false, setupSteps: ['Create an account'], fields: [], notes: [] },
-  setup: { kind: 'basic', automation: 'guided', generatedValues: [], copyableFields: [], qrFields: [], integrations: [], userSteps: ['Create an account'], automationCapabilities: [] },
-  health: { type: 'http', path: '/', startupGraceSeconds: 30, successLabel: 'Ready', startingLabel: 'Starting', failureLabel: 'Needs attention', description: 'Checks the web vault.' },
-  smokeTests: [{ label: 'Open the web vault', status: 'Passed', detail: 'Verified in the fixture catalog.' }],
-};
-
-const discoverApps = [
-  {
-    application: managedApplication,
-    app: catalogApp,
-    serviceKindLabel: 'Web app',
-    estimatedInstallTime: catalogApp.installTime,
-    difficulty: catalogApp.difficulty,
-    setupSchema: { appId: 'vaultwarden', version: 1, inputs: [{ id: 'access', label: 'Access', type: 'choice', tier: 'recommended', required: true, defaultValue: 'local-and-private', help: 'Choose where the app can be opened.', options: [{ value: 'local-and-private', label: 'Home and private', description: 'Use your local network and Tailscale.', recommended: true, advanced: false }], showWhen: {} }] },
-  },
-  {
-    application: immichApplication,
-    app: { ...catalogApp, id: 'immich', name: 'Immich', category: 'Photos',
-      maintainer: 'Immich Team', sourceUrl: 'https://github.com/immich-app/immich',
-      documentationUrl: 'https://immich.app/docs/overview/introduction', shortValue: 'Private photo library', description: 'Keep photos on your own server.', tags: ['Photos', 'Starter'], badge: 'Found on server' },
-    serviceKindLabel: 'Photo library', estimatedInstallTime: 'About 5 minutes', difficulty: 'Easy',
-    setupSchema: { appId: 'immich', version: 1, inputs: [] },
-  },
-];
 
 type FixtureProject = {
   id: string;
@@ -303,6 +237,7 @@ type FixtureProject = {
   privateUrl?: string | null;
   audience?: string;
   accessIssue?: string;
+  template?: string;
   hiddenFromHome?: boolean;
   repairAvailable?: boolean;
   autoRepairEnabled?: boolean;
@@ -320,9 +255,9 @@ export function applicationForProject<T extends FixtureProject>(input: T) {
     privateLinkStatus: privateAccess ? (privateUrl ? 'verified' : 'missing') : 'not_enabled',
   };
   return {
-    ...managedApplication, id, appInstanceId: id, name, hiddenFromHome,
+    ...managedApplication, id, appInstanceId: id, catalogAppId: input.template ?? null, name, hiddenFromHome,
     availableActions: input.repairAvailable ? [{ id: 'repair', disabled: false }] : [],
-    project: { ...input, accessRoute, audience },
+    project: { images: [], volumes: [], services: [], ...input, accessRoute, audience },
     runtime: {
       ...runtimeApp, appId: id, appName: name, appInstanceId: id, accessRoute,
       settings: { ...runtimeApp.settings, autoRepairEnabled: input.autoRepairEnabled ?? false },
@@ -364,7 +299,7 @@ const systemSummary = {
 
 const onboardingComplete = {
   appDrive: "System drive · 43 GB free",
-  backupPosture: 'routine', status: 'complete', currentStep: 4, deviceName: systemSummary.deviceName, runtimePath: '/var/lib/autark-os', backupDestination: '/var/lib/autark-os/backups', tailscaleConnected: true, privateAccessChoice: 'already-connected', automaticBackupsEnabled: true, backupFrequency: 'daily', recommendedApps: ['vaultwarden'], completedSteps: ['welcome', 'host_check', 'tailscale', 'starter_apps', 'done'], doctor, updatedAt: fixedAt,
+  backupPosture: 'routine', status: 'complete', currentStep: 4, deviceName: systemSummary.deviceName, runtimePath: '/var/lib/autark-os', backupDestination: '/var/lib/autark-os/backups', tailscaleConnected: true, privateAccessChoice: 'already-connected', recommendedApps: ['vaultwarden'], completedSteps: ['welcome', 'host_check', 'tailscale', 'starter_apps', 'done'], doctor, updatedAt: fixedAt,
 };
 
 const onboardingIncomplete = { ...onboardingComplete, status: 'in_progress', currentStep: 1, completedSteps: ['welcome'] };
@@ -381,7 +316,7 @@ const metrics = { deviceName: systemSummary.deviceName, runAsUser: 'autark', osN
 const appReliability = { posture: 'healthy', headline: 'Managed apps are ready', summary: 'The fixture app is responding normally.', totalApps: 1, readyApps: 1, startingApps: 0, pausedApps: 0, needsAttentionApps: 0, unavailableApps: 0, privateApps: 1, autoRepairEnabledApps: 1, recentSuccessfulRepairs: 0, recentFailedRepairs: 0, issues: [], recentActivity: [], checkedAt: fixedAt };
 const monitoringHistory = { windowMinutes: 60, retentionMinutes: 1440, windowLabel: 'Last 60 minutes', hostSamples: [], appSamples: [], checkedAt: fixedAt };
 const version = { version: '0.9.0-fixture', buildSha: 'fixture', buildDate: fixedAt, installPath: '/opt/autark-os', runtimePath: '/var/lib/autark-os', backendJar: '/opt/autark-os/autark-os.jar', checkedAt: fixedAt };
-const settings = { deviceName: systemSummary.deviceName, timeZone: 'America/Chicago', language: 'en', temperatureUnit: 'fahrenheit', dateFormat: 'MMM d, yyyy', timeFormat: '12-hour', startOnBoot: true, telemetryEnabled: false, defaultInstallAccess: 'local-and-private', automaticRepairEnabled: true, automaticBackupsEnabled: true, backupFrequency: 'daily', backupRetentionDays: 14, backupTime: '03:00', updatedAt: fixedAt };
+const settings = { deviceName: systemSummary.deviceName, timeZone: 'America/Chicago', language: 'en', temperatureUnit: 'fahrenheit', dateFormat: 'MMM d, yyyy', timeFormat: '12-hour', startOnBoot: true, telemetryEnabled: false, defaultInstallAccess: 'local-and-private', automaticRepairEnabled: true, updatedAt: fixedAt };
 const activity = [{ id: 1, level: 'success', category: 'backup', action: 'backup_completed', title: 'Vaultwarden backup verified', message: 'A verified restore point is ready.', appId: 'vaultwarden', outcome: 'completed', details: 'Fixture event', createdAt: fixedAt }];
 
 const supportSummary = { status: 'ready_with_notes', headline: 'Diagnostics are ready', summary: 'One non-critical storage item can be reviewed.', redacted: true, backendHealth: 'healthy', dockerStatus: 'ready', tailscaleStatus: 'connected', serviceStatus: 'running', version, recentFailures: 0, findings: [{ id: 'storage-orphan', area: 'Storage', severity: 'warning', title: 'Unused data is available to review', message: 'Review the old import folder before cleanup.', actionLabel: 'Open storage', route: '/storage' }], unifiedIssues: systemSummary.issues, redactionRules: [{ id: 'tokens', label: 'Tokens', description: 'Secrets are redacted from support output.' }], commands: [{ id: 'doctor', label: 'Run doctor', description: 'Check core services.', command: 'autark-os doctor', destination: 'terminal' }], checkedAt: fixedAt };
@@ -478,22 +413,9 @@ function defaultResponse(pathname: string, method: string, scenario: FixtureScen
   ];
   if (pathname.startsWith('/api/backups/')) return activeJob;
   if (pathname === '/api/discover/projects') return [{ id: 'immich', name: 'Immich', category: 'Photos', description: 'Private photos.', fields: [] }];
-  if (pathname === '/api/discover/projects/usage') return {};
-  if (pathname === '/api/discover/starters') return { revision: 'initial', phase: 'empty', pending: [], installed: [], jobId: null };
-  if (pathname === '/api/discover/apps/catalog/status') return { state: 'disabled' };
-  if (pathname === '/api/discover/apps') return discoverApps;
-  if (pathname.includes('/install-preview')) {
-    const previewApp = discoverApps.find((app) => pathname.includes(app.application.id)) ?? discoverApps[0];
-    const appName = previewApp.application.name;
-    return { planId: 'fixture-review', valid: true, blockingIssues: [], warnings: [], sections: [
-      { id: 'create', title: 'Create', items: [{ label: `Create ${appName} as a managed Autark-OS app.`, description: 'Create managed folders for app data.', tone: 'default' }] },
-      { id: 'connect', title: 'Connect', items: [{ label: 'Create a home network link and request private Tailscale access.', tone: 'default' }] },
-      { id: 'protect', title: 'Protect', items: [{ label: 'Include this app in backups and recommend a first restore point.', tone: 'success' }] },
-      { id: 'check', title: 'Check', items: [{ label: 'Start the app and wait for its dashboard to respond.', tone: 'default' }] },
-      { id: 'afterInstall', title: 'After install', items: [{ label: `Open ${appName} from My Apps.`, description: 'Create a first restore point before making major changes.', tone: 'default' }] },
-    ], technicalDetails: { friendly: { headline: 'Ready to install', willCreate: [appName], willExpose: ['Local link'], willConfigure: [], willBackUp: ['Daily backup'] }, technical: { runtimeRoot: '/var/lib/autark-os', composeProject: `autark-${previewApp.application.id}`, network: 'autark', containers: [{ name: previewApp.application.id, image: previewApp.app.image || `${previewApp.application.id}:latest` }], ports: ['8080'], volumes: [`${previewApp.application.id}-data`], labels: [], backupPaths: ['data'] } }, installOptions: { ports: { hostPort: 8080 }, access: { tailscaleEnabled: true }, storage: { subfolders: { data: 'data' } }, backup: { enabled: true, frequency: 'daily', retention: 14 } } };
-  }
-  if (pathname.startsWith('/api/discover/apps/')) return discoverApps.find((app) => pathname.includes(app.application.id)) ?? discoverApps[0];
+  if (pathname === '/api/discover/projects/usage') return scenario === 'empty' ? {} : {
+    'project-example': { cpuPercent: 4.2, memoryBytes: 128_000_000 },
+  };
   return {};
 }
 
@@ -504,12 +426,6 @@ async function fulfill(route: Route, body: unknown, status = 200, headers: Recor
     contentType: 'application/json',
     body: JSON.stringify(body),
   });
-}
-
-export async function mockCatalogInventory(page: Page, apps: DiscoverAppView[]) {
-  await page.route(url => ['/api/application-state', '/api/application-state/refresh'].includes(url.pathname), route => route.fulfill({
-    json: { ...appState, applications: apps.map(view => view.application) },
-  }));
 }
 
 export async function installMockApi(page: Page, scenario: FixtureScenario = 'ready') {

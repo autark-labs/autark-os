@@ -11,15 +11,3 @@ export function appBrowserAccessReason(value?: string | null, browserHostname = 
     return null;
   }
 }
-
-export function privateConnection(value: string, browserHostname?: string) {
-  if (!appBrowserAccessReason(value, browserHostname)) return null;
-  const url = new URL(value);
-  if (!['http:', 'https:'].includes(url.protocol)) return null;
-  const port = url.port || (url.protocol === 'https:' ? '443' : '80');
-  const destination = url.hostname === 'localhost' ? '127.0.0.1' : url.hostname;
-  return {
-    command: 'ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8090:' + destination + ':' + port + ' user@server',
-    address: url.protocol + '//127.0.0.1:8090' + url.pathname,
-  };
-}

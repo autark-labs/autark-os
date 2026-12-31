@@ -154,7 +154,7 @@ class PrivateAccessReconciliationServiceTests {
         when(runtime.accessRoute()).thenReturn(new AccessModels.AppAccessRoute(actual, lan ? LAN : null, actual,
                 LOOPBACK, "http", 18080, 18080, status));
         when(runtime.settings()).thenReturn(new InstallModels.InstallSettings(lan ? LAN : LOOPBACK, HTTPS,
-                true, Map.of(), InstallModels.BackupPolicy.defaults(), lan ? "local-and-private" : "private",
+                true, lan ? "local-and-private" : "private",
                 "required", 18080, "http", null, null, null, null, true));
     }
 }

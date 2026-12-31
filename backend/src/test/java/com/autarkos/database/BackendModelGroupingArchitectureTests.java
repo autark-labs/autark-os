@@ -8,11 +8,6 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import com.autarkos.marketplace.install.models.AccessModels;
-import com.autarkos.marketplace.install.models.GuideModels;
-import com.autarkos.marketplace.install.models.InstallModels;
-import com.autarkos.marketplace.install.models.ReliabilityModels;
-import com.autarkos.marketplace.install.models.RuntimeModels;
 
 class BackendModelGroupingArchitectureTests {
 
@@ -22,7 +17,6 @@ class BackendModelGroupingArchitectureTests {
                 Path.of("src/main/java/com/autarkos/backups/BackupModels.java"),
                 Path.of("src/main/java/com/autarkos/host/HostModels.java"),
                 Path.of("src/main/java/com/autarkos/marketplace/install/models/AccessModels.java"),
-                Path.of("src/main/java/com/autarkos/marketplace/install/models/GuideModels.java"),
                 Path.of("src/main/java/com/autarkos/marketplace/install/models/InstallModels.java"),
                 Path.of("src/main/java/com/autarkos/marketplace/install/models/ReliabilityModels.java"),
                 Path.of("src/main/java/com/autarkos/marketplace/install/models/RuntimeModels.java"),
@@ -40,6 +34,8 @@ class BackendModelGroupingArchitectureTests {
         }
 
         List<Path> oldStandaloneModels = List.of(
+                Path.of("src/main/java/com/autarkos/marketplace/install/ComposeRenderer.java"),
+                Path.of("src/main/java/com/autarkos/marketplace/catalog/MarketplaceCatalogService.java"),
                 Path.of("src/main/java/com/autarkos/discover/DiscoverInstallPreview.java"),
                 Path.of("src/main/java/com/autarkos/discover/DiscoverSetupSchema.java"),
                 Path.of("src/main/java/com/autarkos/backups/BackupReport.java"),

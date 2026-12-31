@@ -171,10 +171,10 @@ test('one inventory keeps foreign evidence separate from managed controls, prote
   await page.goto('/home');
   const snapshot: ApplicationState = await page.evaluate(async () => (await fetch('/api/application-state')).json());
   const managed = snapshot.applications.find(app => app.relationship === 'managed')!;
-  const found = snapshot.applications.find(app => app.relationship === 'recovery_required')!;
+  const found = snapshot.applications.find(app => app.relationship === 'blocked' && app.evidence)!;
   managed.runtime!.backupProtection = 'protected_by_restore_point';
   snapshot.applications.push({
-    ...found, id: 'project-blocked', name: 'Registered app', relationship: 'blocked', evidence: null,
+    ...found, id: 'project-blocked', catalogAppId: null, name: 'Registered app', relationship: 'blocked', evidence: null,
     relationshipLabel: 'Ownership unverified', relationshipDescription: 'Check registration and storage in Diagnostics.',
     primaryAction: { ...found.primaryAction, href: '/diagnostics', label: 'Review in Diagnostics' },
   });

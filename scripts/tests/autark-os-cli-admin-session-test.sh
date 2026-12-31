@@ -54,7 +54,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"status": "complete" if scenario() in completed or scenario() == "already-complete" else "in_progress",
                 "deviceName": "Autark-OS", "runtimePath": runtime_dir, "backupDestination": runtime_dir + "/external",
                 "backupPosture": "external", "tailscaleConnected": False, "privateAccessChoice": "setup-now",
-                "automaticBackupsEnabled": False, "recommendedApps": ["freshrss", "homepage", "syncthing"] if scenario().startswith("selected-") else [],
+                "recommendedApps": ["freshrss", "homepage", "syncthing"] if scenario().startswith("selected-") else [],
                 "starterApps": [{"id": app, "label": label, "detail": detail, "starter": True} for app, label, detail in
                     [("freshrss", "FreshRSS", "Read your feeds."), ("homepage", "Homepage", "Your start page."), ("syncthing", "Syncthing", "Sync your files.")]],
                 "doctor": {"status": "ready"}})
@@ -164,7 +164,8 @@ run_setup --non-interactive >"${tmp_dir}/output"
 grep -q 'already complete' "${tmp_dir}/output"
 
 printf interactive >"${scenario_file}"
-printf '\n\n\nn\nn\nn\nn\n' | run_setup >"${tmp_dir}/output"
+printf '\n\n\nn\nn\nn\n' | run_setup >"${tmp_dir}/output"
+grep -q 'open Backups to create copies or set a schedule.' "${tmp_dir}/output"
 grep -q 'FreshRSS: Read your feeds.' "${tmp_dir}/output"
 grep -q 'Homepage: Your start page.' "${tmp_dir}/output"
 grep -q 'Syncthing: Sync your files.' "${tmp_dir}/output"
@@ -173,7 +174,7 @@ import json, sys
 requests = [json.loads(line[6:]) for line in open(sys.argv[1]) if line.startswith("SETUP ")]
 assert all(body["recommendedApps"] == [] for body in requests), requests
 assert all(body["backupPosture"] == "external" for body in requests), requests
-assert all(body["automaticBackupsEnabled"] is False for body in requests), requests
+assert all("automaticBackupsEnabled" not in body for body in requests), requests
 assert all(body["backupDestination"] == sys.argv[2] + "/external" for body in requests), requests
 PYASSERT
 
@@ -184,13 +185,13 @@ if run_setup --non-interactive --acknowledge-optional-work >"${tmp_dir}/output" 
 fi
 
 printf this-device >"${scenario_file}"
-printf '\nthis-device\n\n\n\n\n' | run_setup >"${tmp_dir}/output"
+printf '\nthis-device\n\n\n\n' | run_setup >"${tmp_dir}/output"
 python3 - "${request_log}" "${runtime_dir}" <<'PYASSERT'
 import json, sys
 body = [json.loads(line[6:]) for line in open(sys.argv[1]) if line.startswith("SETUP ")][-1]
 assert body["backupPosture"] == "routine", body
 assert body["backupDestination"] == sys.argv[2] + "/backups", body
-assert body["automaticBackupsEnabled"] is False, body
+assert "automaticBackupsEnabled" not in body, body
 assert body["recommendedApps"] == [], body
 PYASSERT
 
@@ -201,7 +202,7 @@ import json, sys
 body = [json.loads(line[6:]) for line in open(sys.argv[1]) if line.startswith("SETUP ")][-1]
 assert body["backupPosture"] == "later", body
 assert "backupDestination" not in body, body
-assert body["automaticBackupsEnabled"] is False, body
+assert "automaticBackupsEnabled" not in body, body
 assert body["recommendedApps"] == [], body
 PYASSERT
 
@@ -212,7 +213,7 @@ for scenario in selected-non-interactive selected-default-input selected-none; d
   case "${scenario}" in
     selected-non-interactive) run_setup --non-interactive >"${tmp_dir}/output" ;;
     selected-default-input) run_setup </dev/null >"${tmp_dir}/output" ;;
-    selected-none) printf '\n\n\n\nn\nn\nn\n' | run_setup >"${tmp_dir}/output" ;;
+    selected-none) printf '\n\n\nn\nn\nn\n' | run_setup >"${tmp_dir}/output" ;;
   esac
   python3 - "${request_log}" "${scenario}" <<'PYROSTER'
 import json, sys

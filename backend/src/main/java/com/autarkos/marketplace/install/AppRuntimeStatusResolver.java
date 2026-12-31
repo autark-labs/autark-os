@@ -5,7 +5,6 @@ import java.util.List;
 
 import com.autarkos.api.AutarkOsStates;
 import com.autarkos.marketplace.install.models.RuntimeModels;
-import com.autarkos.marketplace.model.ApplicationManifest;
 
 public class AppRuntimeStatusResolver {
     /** Match the declared services, not just a count of running containers. */
@@ -23,34 +22,6 @@ public class AppRuntimeStatusResolver {
 
     AppRuntimeStatus normalize(List<RuntimeModels.DockerContainerStatus> containers) {
         return normalize(containers, List.of());
-    }
-
-    AppRuntimeStatus normalize(List<RuntimeModels.DockerContainerStatus> containers, ApplicationManifest manifest) {
-        return normalize(containers, manifest, false);
-    }
-
-    AppRuntimeStatus normalize(List<RuntimeModels.DockerContainerStatus> containers, ApplicationManifest manifest,
-            boolean checkingStartup) {
-        List<String> requiredServices = manifest == null || manifest.runtime() == null || manifest.runtime().services() == null
-                ? List.of()
-                : manifest.runtime().services().stream()
-                        .map(com.autarkos.marketplace.model.RuntimeServiceManifest::name)
-                        .filter(name -> name != null && !name.isBlank())
-                        .toList();
-        var status = normalize(containers, requiredServices);
-        // Docker can exhaust its probes while a running app is still initializing its database.
-        if (!"failing".equals(status.healthCheck()) || !containers.stream().allMatch(this::running)) {
-            return status;
-        }
-        // Install and restore enforce their own deadline. Monitoring needs actual start times.
-        Instant start = containers.stream().filter(this::unhealthy)
-                .map(container -> java.util.Objects.requireNonNullElse(container.startedAt(), Instant.EPOCH))
-                .min(Instant::compareTo).orElse(Instant.EPOCH);
-        if (checkingStartup || (manifest != null && manifest.health() != null
-                && start.plusSeconds(manifest.health().startupGraceSeconds()).isAfter(Instant.now()))) {
-            return new AppRuntimeStatus(AutarkOsStates.AppStatus.STARTING, status.technicalStatus(), "starting", start);
-        }
-        return status;
     }
 
     AppRuntimeStatus normalize(List<RuntimeModels.DockerContainerStatus> containers, List<String> requiredServices) {

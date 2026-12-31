@@ -41,14 +41,15 @@ class OnboardingServiceTests {
     Path externalRoot;
 
     @Test
-    void onboardingReportsTheSharedCadenceWithoutReplacingItOnUnrelatedSave() {
+    void onboardingLeavesTheNativeBackupScheduleAlone() {
         RuntimeLayout layout = runtimeLayout();
         var repository = JpaTestRepositories.projectSettingsRepository(layout);
-        repository.saveValues(java.util.Map.of("backupFrequency", "hourly"));
+        repository.saveValues(Map.of("appBackupSchedule", "saved schedule"));
         var onboarding = service(repository, layout);
-        assertThat(onboarding.state().backupFrequency()).isEqualTo("hourly");
-        assertThat(onboarding.update(new OnboardingModels.OnboardingUpdateRequest(
-                "in_progress", 3, "renamed", null, null, null, null, null)).backupFrequency()).isEqualTo("hourly");
+        onboarding.update(new OnboardingModels.OnboardingUpdateRequest(
+                "in_progress", 3, "renamed", null, null, null, null));
+        assertThat(repository.readAll()).containsEntry("appBackupSchedule", "saved schedule")
+                .doesNotContainKeys("backupFrequency", "automaticBackupsEnabled", "backupRetentionDays", "backupTime");
     }
 
     @Test
@@ -62,10 +63,10 @@ class OnboardingServiceTests {
         repository.saveValues(java.util.Map.of("onboardingRecommendedApps", "vaultwarden,homepage"));
         assertThat(onboarding.state().recommendedApps()).containsExactly("homepage");
 
-        onboarding.update(new OnboardingModels.OnboardingUpdateRequest(null, null, null, null, null, null,
+        onboarding.update(new OnboardingModels.OnboardingUpdateRequest(null, null, null, null, null,
                 List.of("immich", "freshrss"), null));
         assertThat(onboarding.state().recommendedApps()).containsExactly("freshrss");
-        onboarding.update(new OnboardingModels.OnboardingUpdateRequest(null, null, null, null, null, null,
+        onboarding.update(new OnboardingModels.OnboardingUpdateRequest(null, null, null, null, null,
                 List.of("immich"), null));
         assertThat(onboarding.state().recommendedApps()).isEmpty();
     }
@@ -100,11 +101,10 @@ class OnboardingServiceTests {
         OnboardingService service = service();
         Path destination = externalRoot.resolve("autark-os-backups");
 
-        OnboardingModels.OnboardingState state = service.update(new OnboardingModels.OnboardingUpdateRequest("in_progress", 3, null, destination.toString(), true, null, null, null));
+        OnboardingModels.OnboardingState state = service.update(new OnboardingModels.OnboardingUpdateRequest("in_progress", 3, null, destination.toString(), null, null, null));
 
         assertThat(state.backupDestination()).isEqualTo(destination.toAbsolutePath().normalize().toString());
         assertThat(Files.isDirectory(destination)).isTrue();
-        assertThat(state.automaticBackupsEnabled()).isTrue();
     }
 
     @Test
@@ -112,7 +112,7 @@ class OnboardingServiceTests {
         OnboardingService service = service();
         Path destination = externalRoot.resolve("missing-parent/autark-os-backups");
 
-        assertThatThrownBy(() -> service.update(new OnboardingModels.OnboardingUpdateRequest("in_progress", 3, null, destination.toString(), true, null, null, null)))
+        assertThatThrownBy(() -> service.update(new OnboardingModels.OnboardingUpdateRequest("in_progress", 3, null, destination.toString(), null, null, null)))
                 .isInstanceOf(InstallationException.class)
                 .hasMessageContaining("parent folder");
     }
@@ -128,7 +128,7 @@ class OnboardingServiceTests {
         String destination = layout.runtimeRoot().resolve("backups") + suffix;
 
         assertThatThrownBy(() -> service.update(new OnboardingModels.OnboardingUpdateRequest(
-                "in_progress", 3, null, destination, false, null, null, null, "external", null)))
+                "in_progress", 3, null, destination, null, null, null, "external", null)))
                 .hasMessageContaining("external backup location");
 
         assertThat(repository.readAll()).isEqualTo(before);
@@ -138,7 +138,7 @@ class OnboardingServiceTests {
     void storesPrivateAccessChoiceForFirstBootSetup() {
         OnboardingService service = service();
 
-        OnboardingModels.OnboardingState state = service.update(new OnboardingModels.OnboardingUpdateRequest("in_progress", 2, null, null, null, "local-only", null, null));
+        OnboardingModels.OnboardingState state = service.update(new OnboardingModels.OnboardingUpdateRequest("in_progress", 2, null, null, "local-only", null, null));
 
         assertThat(state.privateAccessChoice()).isEqualTo("local-only");
     }
@@ -192,7 +192,7 @@ class OnboardingServiceTests {
 
         assertThat(service.complete().status()).isEqualTo("complete");
         assertThat(service.update(new OnboardingModels.OnboardingUpdateRequest(
-                "in_progress", 0, "stale draft name", null, true, "setup-now", List.of(), List.of(), "routine", false))
+                "in_progress", 0, "stale draft name", null, "setup-now", List.of(), List.of(), "routine", false))
                 .status()).isEqualTo("complete");
         assertThat(repository.readAll()).isEqualTo(completed);
     }
@@ -209,7 +209,7 @@ class OnboardingServiceTests {
         repository.saveValues(Map.of("onboardingCompletedSteps", "device,tailscale", "privateAccessChoice", "already-connected"));
         assertThat(service.state().completedSteps()).doesNotContain("tailscale");
         service.update(new OnboardingModels.OnboardingUpdateRequest(
-                "in_progress", 2, null, null, null, "already-connected", null, List.of("device", "tailscale")));
+                "in_progress", 2, null, null, "already-connected", null, List.of("device", "tailscale")));
 
         assertThat(service.complete().completedSteps()).doesNotContain("tailscale");
         assertThat(new SetupProgressService(repository, service).status().completedSteps()).doesNotContain("tailscale_connect");
@@ -239,29 +239,26 @@ class OnboardingServiceTests {
         var service = service(repository, layout);
         var external = externalRoot.resolve("manual-archives").toString();
         service.update(new OnboardingModels.OnboardingUpdateRequest(
-                "in_progress", 3, null, external, false, "local-only", List.of(), null, "external", null));
+                "in_progress", 3, null, external, "local-only", List.of(), null, "external", null));
         var reloaded = service(repository, layout).state();
         assertThat(reloaded.backupPosture()).isEqualTo("external");
         assertThat(reloaded.backupDestination()).isEqualTo(external);
-        assertThat(reloaded.automaticBackupsEnabled()).isFalse();
         assertThat(reloaded.recommendedApps()).isEmpty();
         assertThat(reloaded.starterApps()).isEqualTo(BetaScope.CURRENT.apps().stream().filter(BetaScope.App::starter).toList());
 
         service.update(new OnboardingModels.OnboardingUpdateRequest(
-                null, null, null, null, false, null, null, null, "routine", null));
+                null, null, null, null, null, null, null, "routine", null));
         reloaded = service(repository, layout).state();
         assertThat(reloaded.backupPosture()).isEqualTo("routine");
         assertThat(reloaded.backupDestination()).isEqualTo(layout.runtimeRoot().resolve("backups").toString());
-        assertThat(reloaded.automaticBackupsEnabled()).isFalse();
         assertThat(reloaded.recommendedApps()).isEmpty();
 
         repository.saveValues(Map.of("backupDestination", externalRoot.resolve("unavailable-drive/archives").toString()));
         service.update(new OnboardingModels.OnboardingUpdateRequest(
-                null, null, null, null, true, null, null, null, "later", null));
+                null, null, null, null, null, null, null, "later", null));
         reloaded = service(repository, layout).state();
         assertThat(reloaded.backupPosture()).isEqualTo("later");
         assertThat(reloaded.backupDestination()).isEqualTo(layout.runtimeRoot().resolve("backups").toString());
-        assertThat(reloaded.automaticBackupsEnabled()).isFalse();
         assertThat(reloaded.recommendedApps()).isEmpty();
     }
 
@@ -271,16 +268,15 @@ class OnboardingServiceTests {
         var repository = JpaTestRepositories.projectSettingsRepository(layout);
         var service = service(repository, layout);
         service.update(new OnboardingModels.OnboardingUpdateRequest(
-                "in_progress", 3, null, externalRoot.resolve("archives").toString(), false,
+                "in_progress", 3, null, externalRoot.resolve("archives").toString(),
                 null, null, null, "external", null));
 
         service.update(new OnboardingModels.OnboardingUpdateRequest(
-                null, null, null, layout.runtimeRoot().resolve("backups") + "/./", false, null, null, null));
+                null, null, null, layout.runtimeRoot().resolve("backups") + "/./", null, null, null));
 
         var reloaded = service(repository, layout).state();
         assertThat(reloaded.backupPosture()).isEqualTo("routine");
         assertThat(reloaded.backupDestination()).isEqualTo(layout.runtimeRoot().resolve("backups").toString());
-        assertThat(reloaded.automaticBackupsEnabled()).isFalse();
     }
 
     @Test
@@ -289,16 +285,15 @@ class OnboardingServiceTests {
         var repository = JpaTestRepositories.projectSettingsRepository(layout);
         var service = service(repository, layout);
         service.update(new OnboardingModels.OnboardingUpdateRequest(
-                "in_progress", 3, null, null, false, null, null, null, "later", null));
+                "in_progress", 3, null, null, null, null, null, "later", null));
         String destination = externalRoot.resolve("archives").toString();
 
         service.update(new OnboardingModels.OnboardingUpdateRequest(
-                null, null, null, destination, false, null, null, null));
+                null, null, null, destination, null, null, null));
 
         var reloaded = service(repository, layout).state();
         assertThat(reloaded.backupPosture()).isEqualTo("external");
         assertThat(reloaded.backupDestination()).isEqualTo(destination);
-        assertThat(reloaded.automaticBackupsEnabled()).isFalse();
     }
 
     @Test
@@ -307,15 +302,14 @@ class OnboardingServiceTests {
         var repository = JpaTestRepositories.projectSettingsRepository(layout);
         var service = service(repository, layout);
         service.update(new OnboardingModels.OnboardingUpdateRequest(
-                "in_progress", 3, null, null, false, null, null, null, "later", null));
+                "in_progress", 3, null, null, null, null, null, "later", null));
 
         service.update(new OnboardingModels.OnboardingUpdateRequest(
-                null, 4, null, layout.runtimeRoot().resolve("backups") + "/./", null, null, null, null));
+                null, 4, null, layout.runtimeRoot().resolve("backups") + "/./", null, null, null));
 
         var reloaded = service(repository, layout).state();
         assertThat(reloaded.backupPosture()).isEqualTo("later");
         assertThat(reloaded.backupDestination()).isEqualTo(layout.runtimeRoot().resolve("backups").toString());
-        assertThat(reloaded.automaticBackupsEnabled()).isFalse();
     }
 
     @Test
@@ -358,7 +352,7 @@ class OnboardingServiceTests {
         var service = transactional(target, layout);
 
         assertThatThrownBy(() -> service.update(new OnboardingModels.OnboardingUpdateRequest(
-                "in_progress", 4, "New server", null, false, null, List.of(), null, "routine", null)))
+                "in_progress", 4, "New server", null, null, List.of(), null, "routine", null)))
                 .hasMessageContaining("Shared settings failed");
 
         assertThat(repository.readAll()).isEqualTo(before);
@@ -387,7 +381,7 @@ class OnboardingServiceTests {
                 doctor, new BackupDestinationService(layout, repository)), layout);
 
         assertThatThrownBy(() -> service.update(new OnboardingModels.OnboardingUpdateRequest(
-                "complete", 6, "Changed server", null, true, "setup-now", List.of(), List.of("device"), "routine", true)))
+                "complete", 6, "Changed server", null, "setup-now", List.of(), List.of("device"), "routine", true)))
                 .hasMessageContaining("Runtime storage");
 
         assertThat(repository.readAll()).isEqualTo(before);
@@ -395,7 +389,7 @@ class OnboardingServiceTests {
 
     private static OnboardingModels.OnboardingState finish(OnboardingService service, boolean viaUpdate, boolean acknowledge) {
         return viaUpdate ? service.update(new OnboardingModels.OnboardingUpdateRequest(
-                " Complete ", 6, null, null, null, null, null, null, null, acknowledge)) : service.complete(acknowledge);
+                " Complete ", 6, null, null, null, null, null, null, acknowledge)) : service.complete(acknowledge);
     }
 
     private static OnboardingService transactional(OnboardingService target, RuntimeLayout layout) {

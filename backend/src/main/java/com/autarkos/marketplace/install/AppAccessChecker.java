@@ -1,21 +1,15 @@
 package com.autarkos.marketplace.install;
 
 import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.Set;
 
 import org.springframework.stereotype.Component;
 
 import com.autarkos.marketplace.install.models.AccessModels;
-import com.autarkos.marketplace.model.AccessManifest;
-import com.autarkos.marketplace.model.ApplicationManifest;
-import com.autarkos.marketplace.model.HealthManifest;
 
 @Component
 public class AppAccessChecker {
@@ -28,34 +22,6 @@ public class AppAccessChecker {
             .connectTimeout(ACCESS_CHECK_TIMEOUT)
             .followRedirects(HttpClient.Redirect.NEVER)
             .build();
-
-    public boolean shouldCheckLocalAccess(ApplicationManifest manifest, String accessUrl) {
-        if (accessUrl == null || accessUrl.isBlank()) {
-            return false;
-        }
-        HealthManifest health = healthContract(manifest);
-        if (Set.of("container", "no-web-ui", "none").contains(health.type())) {
-            return false;
-        }
-        String kind = manifest == null || manifest.access() == null ? "" : manifest.access().kind();
-        return kind == null || !kind.equals("background");
-    }
-
-    HealthManifest healthContract(ApplicationManifest manifest) {
-        if (manifest == null || manifest.health() == null) {
-            return HealthManifest.defaults(AccessManifest.defaults(), com.autarkos.marketplace.model.UsageManifest.defaults());
-        }
-        return manifest.health();
-    }
-
-    public AccessModels.AppAccessCheck localHealthCheck(String appId, ApplicationManifest manifest, String accessUrl) {
-        HealthManifest health = healthContract(manifest);
-        String probeUrl = com.autarkos.network.HostAddress.probeUrl(accessUrl);
-        if ("tcp".equals(health.type())) {
-            return tcpAccessCheck(appId, probeUrl);
-        }
-        return accessCheck(appId, probeUrl);
-    }
 
     protected AccessModels.AppAccessCheck accessCheck(String appId, String accessUrl) {
         if (accessUrl == null || accessUrl.isBlank()) {
@@ -75,25 +41,6 @@ public class AppAccessChecker {
             return AccessModels.AppAccessCheck.unreachable(appId, accessUrl);
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-            return AccessModels.AppAccessCheck.unreachable(appId, accessUrl);
-        }
-    }
-
-    private AccessModels.AppAccessCheck tcpAccessCheck(String appId, String accessUrl) {
-        if (accessUrl == null || accessUrl.isBlank()) {
-            return AccessModels.AppAccessCheck.notConfigured(appId);
-        }
-        try {
-            URI uri = URI.create(accessUrl);
-            int port = uri.getPort();
-            if (port < 1) {
-                port = "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
-            }
-            try (Socket socket = new Socket()) {
-                socket.connect(new InetSocketAddress(uri.getHost(), port), (int) ACCESS_CHECK_TIMEOUT.toMillis());
-                return AccessModels.AppAccessCheck.reachable(appId, accessUrl);
-            }
-        } catch (IllegalArgumentException | IOException exception) {
             return AccessModels.AppAccessCheck.unreachable(appId, accessUrl);
         }
     }

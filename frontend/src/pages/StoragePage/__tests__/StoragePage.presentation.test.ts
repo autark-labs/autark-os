@@ -14,8 +14,8 @@ function report(overrides: Partial<StorageReport> = {}): StorageReport {
     runtimeDisk: { label: 'Runtime', path: '/var/lib/autark-os', totalBytes: 1_000, usableBytes: 400, usedBytes: 200, usedPercent: 20 },
     backupStorage: { label: 'Backups', path: '/backups', totalBytes: 1_000, usableBytes: 900, usedBytes: 100, usedPercent: 10 },
     apps: [
-      { volumes: ['photos'], appId: 'immich', appName: 'Immich', status: 'healthy', path: '/apps/immich', usedBytes: 300, sevenDayGrowthBytes: 40, trend: [{ sampledAt: '2026-07-01T00:00:00.000Z', usedBytes: 260 }, { sampledAt: '2026-07-02T00:00:00.000Z', usedBytes: 300 }], backupEnabled: true, backupFrequency: 'daily', backupState: 'backup_enabled_no_restore_point' },
-      { appId: 'vaultwarden', appName: 'Vaultwarden', status: 'healthy', path: '/apps/vaultwarden', usedBytes: 80, sevenDayGrowthBytes: 5, trend: [{ sampledAt: '2026-07-01T00:00:00.000Z', usedBytes: 75 }, { sampledAt: '2026-07-02T00:00:00.000Z', usedBytes: 80 }], backupEnabled: true, backupFrequency: 'daily', backupState: 'backup_enabled_no_restore_point' },
+      { volumes: ['photos'], appId: 'immich', appName: 'Immich', status: 'healthy', path: '/apps/immich', usedBytes: 300, sevenDayGrowthBytes: 40, trend: [{ sampledAt: '2026-07-01T00:00:00.000Z', usedBytes: 260 }, { sampledAt: '2026-07-02T00:00:00.000Z', usedBytes: 300 }] },
+      { appId: 'vaultwarden', appName: 'Vaultwarden', status: 'healthy', path: '/apps/vaultwarden', usedBytes: 80, sevenDayGrowthBytes: 5, trend: [{ sampledAt: '2026-07-01T00:00:00.000Z', usedBytes: 75 }, { sampledAt: '2026-07-02T00:00:00.000Z', usedBytes: 80 }] },
     ],
     orphanedData: [],
     recommendations: [],

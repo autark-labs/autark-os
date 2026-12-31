@@ -290,7 +290,7 @@ test('history uses the same confirmation, failure feedback and disabled explanat
   await installMockApi(page, 'idle');
   const server = await historyServer(page);
   const action = {
-    id: 'repair-app', label: 'Repair app', href: '/api/apps/syncthing/repair',
+    id: 'repair-app', label: 'Repair app', href: '/api/discover/projects/project-syncthing/repair',
     method: 'POST', confirmationRequired: true, danger: false,
   };
   server.records.push({
@@ -299,7 +299,7 @@ test('history uses the same confirmation, failure feedback and disabled explanat
     appId: null, outcome: 'recorded', details: '', createdAt: new Date().toISOString(), nextAction: action,
   });
   let writes = 0;
-  await page.route('**/api/apps/syncthing/repair', (route) => {
+  await page.route('**/api/discover/projects/project-syncthing/repair', (route) => {
     writes++;
     expect(route.request().method()).toBe('POST');
     return route.fulfill({ status: 409, json: { message: 'The app is no longer available.' } });

@@ -1,9 +1,10 @@
 package com.autarkos.marketplace.catalog;
 
-import java.io.IOException;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
@@ -26,6 +27,17 @@ import com.autarkos.marketplace.model.UsageManifest;
 
 @Component
 public class ManifestYamlReader {
+    // Orphan cleanup must never treat a formerly bundled app directory as a community snapshot.
+    private static final Set<String> BUNDLED_STORAGE_IDS = Set.of(
+            "actual-budget", "adguard-home", "audiobookshelf", "bazarr", "changedetection-io", "dokuwiki",
+            "flatnotes", "freshrss", "gitea", "gokapi", "gotify", "grafana",
+            "grav", "grocy", "heimdall", "home-assistant", "homepage", "immich",
+            "jellyfin", "kanboard", "kavita", "komga", "mealie", "memos",
+            "navidrome", "netdata", "nextcloud", "nginx-proxy-manager", "nzbget", "obsidian-livesync",
+            "paperless-ngx", "pi-hole", "portainer", "prometheus", "prowlarr", "qbittorrent",
+            "radarr", "sabnzbd", "silverbullet", "sonarr", "stirling-pdf", "syncthing",
+            "tautulli", "transmission", "trilium", "uptime-kuma", "vaultwarden", "wallos",
+            "wikijs");
 
     public ApplicationManifest readInstalled(Resource resource, ManifestValidator validator) throws IOException {
         // JSON is a YAML subset. Rebuild the restricted runtime instead of accepting raw runtime fields.
@@ -35,7 +47,7 @@ public class ManifestYamlReader {
             if (first == '{') {
                 if (resource.contentLength() > CommunityDefinition.MAX_BYTES) throw new IllegalArgumentException("Invalid saved definition.");
                 var saved = CommunityDefinition.parse(resource.getContentAsByteArray());
-                if (new org.springframework.core.io.ClassPathResource("catalog/apps/" + saved.id() + "/manifest.yaml").exists()) {
+                if (BUNDLED_STORAGE_IDS.contains(saved.id())) {
                     throw new IllegalArgumentException("Community snapshots cannot replace a bundled release.");
                 }
                 return saved.manifest();
@@ -99,7 +111,6 @@ public class ManifestYamlReader {
                     usageManifest,
                     setupManifest,
                     healthManifest(health, accessManifest, usageManifest),
-                    CatalogReview.CURRENT.matches(id, definition) ? CatalogReview.CURRENT.evidence() : null,
                     smokeTests(testing),
                     runtimeManifest(runtime, accessManifest, usageManifest));
         } catch (IOException exception) {
