@@ -1,0 +1,28 @@
+.home-scene {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  z-index: -1;
+}
+.home-greeting {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: clamp(13rem, 17vw, 17rem);
+}
+@media (max-width: 900px) {
+  .home-greeting {
+    background: linear-gradient(90deg, #121943fc, #182055aa 43%, transparent 85%);
+  }
+}
+@media (max-width: 540px) {
+  .home-scene {
+    left: auto;
+    right: -16%;
+    width: 116%;
+  }
+  .home-greeting > p.flex {
+    max-width: 62%;
+  }
+}

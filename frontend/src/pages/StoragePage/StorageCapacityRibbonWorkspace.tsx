@@ -1,23 +1,21 @@
 import { useMutation } from '@tanstack/react-query';
 import { appDrive } from '@/api/appDrive';
 import { showActionErrorNotification, showActionNotification } from '@/lib/actionNotifications';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { useMemo } from 'react';
+import type { ProjectTemplate } from '@/types/compose';
+import { ProjectIcon } from '@/components/autark-os/ProjectIcon';
+import { useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   Archive,
   ArrowUpRight,
-  AppWindow,
   CheckCircle2,
   ChevronRight,
   Copy,
   Database,
   FolderSearch,
   HardDrive,
-  LineChart,
   PackageOpen,
   ShieldCheck,
-  Trash2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { RefreshStatus } from '@/components/RefreshStatus';
@@ -33,7 +31,6 @@ import { cn } from '@/lib/utils';
 import type { AppStorageUsage, OrphanedStorage, StorageReport, StorageUsage } from '@/types/system';
 import {
   aggregateAppStorageTrend,
-  appStorageTotal,
   capacitySegments,
   formatStorageBytes,
   storageGrowthLabel,
@@ -46,8 +43,10 @@ import {
   type StorageWorkspaceTab,
 } from './StoragePage.detailRoute';
 
+type AppArtwork = { template?: ProjectTemplate; url: string | null };
+
 type StorageCapacityRibbonWorkspaceProps = {
-  appIconUrlById: Record<string, string | null>;
+  appArtworkById: Record<string, AppArtwork>;
   copiedPathId: string | null;
   onCopyPath: (value: string, id: string) => void;
   onReviewOrphan: (orphan: OrphanedStorage) => void;
@@ -59,7 +58,7 @@ type StorageCapacityRibbonWorkspaceProps = {
 };
 
 export function StorageCapacityRibbonWorkspace({
-  appIconUrlById,
+  appArtworkById,
   copiedPathId,
   onCopyPath,
   onRefresh,
@@ -69,8 +68,9 @@ export function StorageCapacityRibbonWorkspace({
   report,
   updatedAt,
 }: StorageCapacityRibbonWorkspaceProps) {
+  const workspace = useRef<HTMLElement>(null);
   const [searchParams, setSearchParams] = useSearchParams();
-  const appDataBytes = appStorageTotal(report);
+
   const reconnect = useMutation({
     mutationFn: appDrive.reconnect,
     onSuccess: () => {
@@ -79,14 +79,20 @@ export function StorageCapacityRibbonWorkspace({
     },
     onError: error => showActionErrorNotification(error, 'Check the original drive and try again'),
   });
-  const largestApps = report.apps.slice(0, 3);
+
   const route = useMemo(
     () => parseStorageWorkspaceRoute(searchParams, report.apps),
     [report.apps, searchParams],
   );
   const workspaceTab = route.tab;
+  const needsAttention = report.recommendations.some(r => r.tone === 'danger' || r.tone === 'warning');
   const selectedApp = report.apps.find((app) => app.appId === route.appId) ?? report.apps[0] ?? null;
   function selectApp(appId: string) {
+    if (workspaceTab !== 'apps') {
+      const tab = workspace.current?.querySelector<HTMLButtonElement>('[role="tab"][data-app-tab]');
+      tab?.focus({ preventScroll: true });
+      tab?.scrollIntoView({ block: 'nearest' });
+    }
     updateRoute({ appId, tab: 'apps' });
   }
 
@@ -99,17 +105,12 @@ export function StorageCapacityRibbonWorkspace({
   }
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col gap-3">
-      <StorageCapacityHeader
-        freeBytes={report.dockerDisk.usableBytes}
-        onRefresh={onRefresh}
-        refreshing={refreshing}
-        refreshError={refreshError}
-        updatedAt={updatedAt}
-        usedPercent={report.dockerDisk.usedPercent}
-      />
-
-      <CapacityReadout appDataBytes={appDataBytes} report={report} />
+    <section ref={workspace} className="flex min-w-0 flex-col gap-5">
+      <header className="library-heading">
+        <h1>Storage</h1>
+        <RefreshStatus error={refreshError} intervalLabel="Updates every 30s" onRefresh={onRefresh} refreshing={refreshing} updatedAt={updatedAt} />
+      </header>
+      <CapacityReadout report={report} />
       {report.appDriveConnected === false && (
         <p role="alert" className="text-sm text-amber-100">
           Reconnect the original drive for older apps. {report.appDriveLabel}
@@ -118,127 +119,90 @@ export function StorageCapacityRibbonWorkspace({
       )}
 
       <Tabs className="min-h-0 flex-1 gap-0" onValueChange={(value) => selectTab(value as StorageWorkspaceTab)} value={workspaceTab}>
-        <Surface className="flex min-h-0 flex-1 flex-col overflow-hidden border-sky-300/20 bg-slate-900" tone="panel">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-sky-300/15 px-3 py-3">
-            <TabsList className="min-w-0 max-w-full justify-start overflow-x-auto rounded-lg border border-sky-300/15 bg-slate-950/25 p-1" variant="default">
-              <StorageWorkspaceTabTrigger icon={LineChart} label="Overview" value="overview" />
-              <StorageWorkspaceTabTrigger icon={PackageOpen} label="App data" value="apps" />
-              <StorageWorkspaceTabTrigger icon={Archive} label="Backups" value="backups" />
-              <StorageWorkspaceTabTrigger icon={Trash2} label="Cleanup" value="cleanup" />
-              <StorageWorkspaceTabTrigger icon={Database} label="Technical details" value="advanced" />
-            </TabsList>
-          </div>
+        <TabsList aria-label="Storage sections" className="library-tabs">
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger data-app-tab value="apps">App data</TabsTrigger>
+          <TabsTrigger value="backups">Backups</TabsTrigger>
+          <TabsTrigger value="cleanup">Cleanup</TabsTrigger>
+          <TabsTrigger value="advanced">Technical details</TabsTrigger>
+        </TabsList>
 
-          <TabsContent className="m-0 min-h-0 flex-1 overflow-y-auto overscroll-contain p-3" value="overview">
-            <section className="grid min-h-full gap-3 xl:grid-cols-[minmax(18rem,1fr)_minmax(17rem,0.8fr)_17rem]">
-              <GrowthPanel apps={report.apps} status={report.status} weeklyGrowthBytes={weeklyAppGrowth(report)} />
-              <SpaceDriversPanel appIconUrlById={appIconUrlById} apps={largestApps} onSelectApp={selectApp} totalApps={report.apps.length} />
-              <AttentionPanel onOpenCleanup={() => selectTab('cleanup')} report={report} />
-            </section>
-          </TabsContent>
+        <TabsContent className="mt-5 space-y-5" value="overview">
+          {needsAttention &&
+            <AttentionPanel onOpenCleanup={() => selectTab('cleanup')} report={report} />}
+          <SpaceDriversPanel appArtworkById={appArtworkById} apps={report.apps} onSelectApp={selectApp} />
+          <GrowthPanel apps={report.apps} status={report.status} weeklyGrowthBytes={weeklyAppGrowth(report)} />
+          {!needsAttention &&
+            <AttentionPanel onOpenCleanup={() => selectTab('cleanup')} report={report} />}
+        </TabsContent>
 
-          <TabsContent className="m-0 min-h-0 flex-1 overflow-y-auto overscroll-contain p-3" value="apps">
-            <AppDataWorkspace
-              appIconUrlById={appIconUrlById}
-              apps={report.apps}
-              copiedPathId={copiedPathId}
-              onCopyPath={onCopyPath}
-              onSelectApp={selectApp}
-              selectedApp={selectedApp}
-              selectedAppId={route.appId ?? selectedApp?.appId ?? null}
-            />
-          </TabsContent>
+        <TabsContent className="mt-5" value="apps">
+          <AppDataWorkspace
+            appArtworkById={appArtworkById}
+            apps={report.apps}
+            copiedPathId={copiedPathId}
+            onCopyPath={onCopyPath}
+            onSelectApp={selectApp}
+            selectedApp={selectedApp}
+            selectedAppId={route.appId ?? selectedApp?.appId ?? null}
+          />
+        </TabsContent>
 
-          <TabsContent className="m-0 min-h-0 flex-1 overflow-y-auto overscroll-contain p-3" value="backups">
-            <BackupWorkspace />
-          </TabsContent>
+        <TabsContent className="mt-5" value="backups">
+          <BackupWorkspace />
+        </TabsContent>
 
-          <TabsContent className="m-0 min-h-0 flex-1 overflow-y-auto overscroll-contain p-3" value="cleanup">
-            <CleanupWorkspace onReviewOrphan={onReviewOrphan} orphans={report.orphanedData} />
-          </TabsContent>
+        <TabsContent className="mt-5" value="cleanup">
+          <CleanupWorkspace onReviewOrphan={onReviewOrphan} orphans={report.orphanedData} />
+        </TabsContent>
 
-          <TabsContent className="m-0 min-h-0 flex-1 overflow-y-auto overscroll-contain p-3" value="advanced">
-            <AdvancedStorageWorkspace report={report} />
-          </TabsContent>
-        </Surface>
+        <TabsContent className="mt-5" value="advanced">
+          <AdvancedStorageWorkspace report={report} />
+        </TabsContent>
       </Tabs>
     </section>
   );
 }
 
-function StorageWorkspaceTabTrigger({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: StorageWorkspaceTab }) {
-  return <TabsTrigger className="shrink-0 px-3 py-1.5 text-xs text-sky-100/60 data-active:bg-cyan-300/15 data-active:text-cyan-100" value={value}><Icon aria-hidden="true" className="size-3.5" />{label}</TabsTrigger>;
-}
-
-function StorageCapacityHeader({ freeBytes, onRefresh, refreshing, refreshError, updatedAt, usedPercent }: {
-  freeBytes: number;
-  onRefresh: () => void;
-  refreshing: boolean;
-  refreshError?: string | null;
-  updatedAt: Date | null;
-  usedPercent: number;
-}) {
-  return (
-    <PageHeader icon={HardDrive} title="Storage" description="Space on the drive that holds Docker’s saved folders." metrics={[
-      { label: 'Used', value: storagePercentLabel(usedPercent) },
-      { label: 'Free', value: formatStorageBytes(freeBytes) },
-    ]}>
-      <RefreshStatus error={refreshError} intervalLabel="Updates every 30s" onRefresh={onRefresh} refreshing={refreshing} tone="info" updatedAt={updatedAt} />
-    </PageHeader>
-  );
-}
-
-function CapacityReadout({ appDataBytes, report }: {
-  appDataBytes: number;
-  report: StorageReport;
-}) {
-  return (
-    <Surface className="shrink-0 border-sky-300/20 bg-slate-900 px-4 py-3 sm:px-5" tone="panel">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-white">{report.headline || 'Storage position'}</p>
-          <p className="mt-0.5 max-w-2xl text-xs text-sky-100/60">{report.summary}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-sky-100/60">
-          <CapacityValue label="in saved folders" value={formatStorageBytes(appDataBytes)} />
-          <CapacityValue label="used on drive" value={formatStorageBytes(report.dockerDisk.usedBytes)} />
-          <CapacityValue label="free on drive" value={formatStorageBytes(report.dockerDisk.usableBytes)} />
-        </div>
-      </div>
-      <CapacityRibbon report={report} />
-      {report.projectsStale && <p role="alert" className="mt-2 text-xs text-amber-100">App inventory is out of date. Check Docker and refresh.</p>}
-    </Surface>
-  );
-}
-
-function CapacityValue({ label, value }: { label: string; value: string }) {
-  return <span><strong className="text-white">{value}</strong> {label}</span>;
-}
-
-function CapacityRibbon({ report }: { report: StorageReport }) {
+function CapacityReadout({ report }: { report: StorageReport }) {
   const segments = capacitySegments(report);
-  const total = Math.max(1, report.dockerDisk.totalBytes);
-
+  const disk = report.dockerDisk;
+  const measured = disk.totalBytes > 0 && segments.length > 0;
   return (
-    <div className="mt-3 h-5 overflow-hidden rounded-full border border-sky-300/15 bg-slate-950 p-0.5" role="img" aria-label={`Storage capacity: ${storagePercentLabel(report.dockerDisk.usedPercent)} used`}>
-      <div className="flex h-full overflow-hidden rounded-full">
-        {segments.map((segment) => (
-          <span
-            className={cn('h-full first:rounded-l-full last:rounded-r-full', capacitySegmentClass(segment.tone))}
-            key={segment.tone}
-            style={{ width: `${(segment.bytes / total) * 100}%` }}
-            title={`${segment.label}: ${formatStorageBytes(segment.bytes)}`}
-          />
-        ))}
+    <section className="library-panel bg-linear-to-br from-cyan-800/25 to-slate-900/30 p-5 sm:p-6">
+      <div className="flex flex-wrap items-center gap-3">
+        <HardDrive aria-hidden className="hidden size-11 rounded-xl bg-cyan-300/10 p-2.5 text-cyan-200 sm:block" />
+        <div className="mr-auto">
+          <p className="text-sm text-slate-300">Docker drive</p>
+          <h2 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+            {measured ? <>{formatStorageBytes(disk.usableBytes)} free <span className="text-lg font-medium text-slate-300">of {formatStorageBytes(disk.totalBytes)}</span></> : 'Space unavailable'}
+          </h2>
+        </div>
+        {measured && <span className="text-sm font-medium">{storagePercentLabel(disk.usedPercent)} used</span>}
       </div>
-    </div>
+      {measured && <>
+        <div className="my-4 flex h-5 gap-0.5 overflow-hidden rounded-full" role="img" aria-label={`Storage capacity: ${storagePercentLabel(disk.usedPercent)} used`}>
+          {segments.map(segment => <span className={capacitySegmentClass(segment.tone)} key={segment.tone}
+            style={{ width: (segment.bytes / disk.totalBytes) * 100 + '%' }}
+            title={segment.label + ': ' + formatStorageBytes(segment.bytes)} />)}
+        </div>
+        <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm text-slate-300">
+          {segments.map(segment => <span key={segment.tone} className="flex items-center gap-2">
+            <span className={cn('size-2.5 rounded-sm', capacitySegmentClass(segment.tone))} />
+            {segment.label} <strong className="font-semibold text-white">{formatStorageBytes(segment.bytes)}</strong>
+          </span>)}
+        </div>
+      </>}
+      {report.projectsStale && <p role="alert" className="mt-3 text-sm text-amber-200">App inventory is out of date. Check Docker and refresh.</p>}
+      {(!measured || report.status !== 'healthy') && <p className="mt-3 text-sm text-slate-200">{report.headline} · {report.summary}</p>}
+    </section>
   );
 }
 
 function capacitySegmentClass(tone: 'apps' | 'free' | 'other') {
-  if (tone === 'apps') return 'bg-cyan-300';
-  if (tone === 'free') return 'bg-slate-300';
-  return 'bg-slate-600';
+  if (tone === 'apps') return 'bg-teal-300';
+  if (tone === 'free') return 'bg-slate-600';
+  return 'bg-violet-400';
 }
 
 function GrowthPanel({ apps, status, weeklyGrowthBytes }: { apps: AppStorageUsage[]; status: string; weeklyGrowthBytes: number }) {
@@ -298,44 +262,37 @@ function InlineMetric({ label, value }: { label: string; value: string }) {
   );
 }
 
-function SpaceDriversPanel({ appIconUrlById, apps, onSelectApp, totalApps }: {
-  appIconUrlById: Record<string, string | null>;
+function SpaceDriversPanel({ appArtworkById, apps, onSelectApp }: {
+  appArtworkById: Record<string, AppArtwork>;
   apps: AppStorageUsage[];
   onSelectApp: (appId: string) => void;
-  totalApps: number;
 }) {
+  const measuredBytes = apps.reduce((total, app) => total + Math.max(0, app.usedBytes), 0);
   return (
-    <Surface className="min-h-0 border-sky-300/20 bg-slate-900 p-4" tone="panel">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <p className="text-sm font-semibold text-white">Space drivers</p>
-          <p className="mt-1 text-xs text-sky-100/60">Largest managed apps first</p>
-        </div>
-        <PackageOpen aria-hidden="true" className="size-4 text-cyan-200" />
+    <section>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xl font-semibold tracking-tight">Saved folders</h2>
+        <details className="group text-sm text-slate-300 open:basis-full">
+          <summary className="cursor-pointer text-cyan-200">How sizes work</summary>
+          <p className="mt-2">Bars compare measured app folders. Only Docker volumes count toward saved folders in the drive bar. Other data includes images and system files.</p>
+        </details>
       </div>
-      <div className="mt-3 grid gap-2">
-        {apps.length
-          ? apps.map((app) => <SpaceDriverRow app={app} iconUrl={appIconUrlById[app.appId]} key={app.appId} onClick={() => onSelectApp(app.appId)} />)
-          : <ProjectInset className="border-sky-300/15 bg-slate-950/25 text-xs text-sky-100/60">Installed app storage will appear here.</ProjectInset>}
+      <div className="library-panel divide-y divide-white/10 px-4">
+        {apps.length ? apps.map(app => (
+          <button className="flex w-full items-center gap-3 py-3.5 text-left hover:text-cyan-200" key={app.appId} onClick={() => onSelectApp(app.appId)} type="button">
+            <StorageAppIcon app={app} artwork={appArtworkById[app.appId]} className="size-10" />
+            <span className="min-w-0 flex-1">
+              <span className="block break-words font-semibold">{app.appName}</span>
+              <span className="block text-sm text-slate-300">{formatStorageBytes(app.usedBytes)}{!app.volumes && ' · Legacy'}</span>
+            </span>
+            {app.usedBytes >= 0 && measuredBytes > 0 && <span className="h-2 w-1/4 overflow-hidden rounded-full bg-slate-950/70">
+              <span className="block h-full rounded-full bg-cyan-300" style={{width: app.usedBytes / measuredBytes * 100 + '%'}} />
+            </span>}
+            <ChevronRight aria-hidden className="size-4 text-slate-400" />
+          </button>
+        )) : <p className="py-5 text-sm text-slate-300">Installed app storage will appear here.</p>}
       </div>
-      {totalApps > apps.length && <p className="mt-3 text-xs text-sky-100/55">Showing the largest {apps.length} of {totalApps} tracked apps. Select one to inspect its storage.</p>}
-    </Surface>
-  );
-}
-
-function SpaceDriverRow({ app, iconUrl, onClick }: { app: AppStorageUsage; iconUrl: string | null; onClick: () => void }) {
-  return (
-    <button className="flex min-w-0 items-center gap-2.5 rounded-lg border border-sky-300/15 bg-slate-950/25 px-2.5 py-2 text-left transition hover:border-cyan-300/30 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/60" onClick={onClick} type="button">
-      <StorageAppIcon appName={app.appName} iconUrl={iconUrl} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-xs font-medium text-white">{app.appName}</span>
-        <span className="block truncate text-[0.68rem] text-slate-400">{app.status}</span>
-      </span>
-      <span className="text-right">
-        <span className="block text-xs font-semibold text-white">{formatStorageBytes(app.usedBytes)}</span>
-        <span className={cn('block text-[0.68rem]', app.sevenDayGrowthBytes > 0 ? 'text-amber-200' : 'text-sky-100/60')}>{storageGrowthLabel(app)}</span>
-      </span>
-    </button>
+    </section>
   );
 }
 
@@ -352,7 +309,7 @@ function AttentionPanel({ onOpenCleanup, report }: { onOpenCleanup: () => void; 
 }
 
 function AppDataWorkspace({
-  appIconUrlById,
+  appArtworkById,
   apps,
   copiedPathId,
   onCopyPath,
@@ -360,7 +317,7 @@ function AppDataWorkspace({
   selectedApp,
   selectedAppId,
 }: {
-  appIconUrlById: Record<string, string | null>;
+  appArtworkById: Record<string, AppArtwork>;
   apps: AppStorageUsage[];
   copiedPathId: string | null;
   onCopyPath: (value: string, id: string) => void;
@@ -370,15 +327,15 @@ function AppDataWorkspace({
 
 }) {
   return (
-    <section className="grid min-h-full gap-3 xl:grid-cols-[minmax(15rem,0.55fr)_minmax(0,1.45fr)]">
-      <Surface className="min-h-0 p-3" tone="inset">
+    <section className="grid min-h-full gap-3 lg:grid-cols-[minmax(15rem,0.55fr)_minmax(0,1.45fr)]">
+      <Surface className="min-w-0 max-h-64 overflow-y-auto p-3 lg:max-h-[60vh]" tone="inset">
         <div className="flex items-center justify-between gap-3 px-1">
           <div><p className="text-sm font-semibold text-white">App data</p><p className="mt-1 text-xs text-sky-100/60">Choose an app to inspect its storage.</p></div>
           <PackageOpen aria-hidden="true" className="size-4 text-cyan-200" />
         </div>
         <div className="mt-3 grid gap-2">
           {apps.length
-            ? apps.map((app) => <StorageAppSelectorRow active={app.appId === selectedAppId} app={app} iconUrl={appIconUrlById[app.appId]} key={app.appId} onClick={() => onSelectApp(app.appId)} />)
+            ? apps.map((app) => <StorageAppSelectorRow active={app.appId === selectedAppId} app={app} artwork={appArtworkById[app.appId]} key={app.appId} onClick={() => onSelectApp(app.appId)} />)
             : <ProjectInset className="border-sky-300/15 bg-slate-950/25 text-sm text-slate-400">Installed app storage will appear here after apps are installed.</ProjectInset>}
         </div>
       </Surface>
@@ -390,8 +347,8 @@ function AppDataWorkspace({
           <div className="flex min-h-full flex-col">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="flex min-w-0 items-center gap-3">
-                <StorageAppIcon appName={selectedApp.appName} className="size-10 rounded-xl" iconUrl={appIconUrlById[selectedApp.appId]} />
-                <div className="min-w-0"><p className="truncate text-base font-semibold text-white">{selectedApp.appName}</p><p className="mt-0.5 text-xs text-sky-100/60">Managed app storage</p></div>
+                <StorageAppIcon app={selectedApp} className="size-10 rounded-xl" artwork={appArtworkById[selectedApp.appId]} />
+                <div className="min-w-0"><p className="break-words text-base font-semibold text-white">{selectedApp.appName}</p><p className="mt-0.5 text-xs text-sky-100/60">Managed app storage</p></div>
               </div>
               <MetadataBadge>{selectedApp.status}</MetadataBadge>
             </div>
@@ -407,7 +364,7 @@ function AppDataWorkspace({
                 <Link className="text-sm text-cyan-200 underline" to={appRoutes.apps + '?focus=' + encodeURIComponent(selectedApp.appId)}>Manage in My Apps</Link>
               </div>
             ) : (
-              <details className="mt-3"><summary className="cursor-pointer text-sm text-muted-foreground">Technical details</summary><div className="mt-3 flex items-center gap-2"><p className="min-w-0 flex-1 select-text truncate font-mono text-xs text-slate-300" title={selectedApp.path}>{selectedApp.path}</p><ProjectDarkControlButton className="shrink-0" onClick={() => onCopyPath(selectedApp.path, selectedApp.appId)} size="sm" type="button">{copiedPathId === selectedApp.appId ? <CheckCircle2 aria-hidden="true" className="size-3.5" /> : <Copy aria-hidden="true" className="size-3.5" />}{copiedPathId === selectedApp.appId ? 'Copied' : 'Copy path'}</ProjectDarkControlButton></div></details>
+              <details className="mt-3"><summary className="cursor-pointer text-sm text-muted-foreground">Technical details</summary><div className="mt-3 flex items-center gap-2"><p className="min-w-0 flex-1 select-text break-all font-mono text-xs text-slate-300" title={selectedApp.path}>{selectedApp.path}</p><ProjectDarkControlButton className="shrink-0" onClick={() => onCopyPath(selectedApp.path, selectedApp.appId)} size="sm" type="button">{copiedPathId === selectedApp.appId ? <CheckCircle2 aria-hidden="true" className="size-3.5" /> : <Copy aria-hidden="true" className="size-3.5" />}{copiedPathId === selectedApp.appId ? 'Copied' : 'Copy path'}</ProjectDarkControlButton></div></details>
             )}
           </div>
         )}
@@ -416,8 +373,8 @@ function AppDataWorkspace({
   );
 }
 
-function StorageAppSelectorRow({ active, app, iconUrl, onClick }: { active: boolean; app: AppStorageUsage; iconUrl: string | null; onClick: () => void }) {
-  return <button aria-pressed={active} className={cn('flex w-full min-w-0 items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/60', active ? 'border-cyan-300/40 bg-cyan-400/10' : 'border-sky-300/15 bg-slate-950/25 hover:border-cyan-300/30 hover:bg-slate-800')} onClick={onClick} type="button"><StorageAppIcon appName={app.appName} iconUrl={iconUrl} /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-white">{app.appName}</span><span className="mt-0.5 block truncate text-xs text-sky-100/60">{app.status}</span></span><span className="shrink-0 text-right"><span className="block text-xs font-semibold text-white">{formatStorageBytes(app.usedBytes)}</span><span className={cn('block text-[0.68rem]', app.sevenDayGrowthBytes > 0 ? 'text-amber-200' : 'text-sky-100/60')}>{storageGrowthLabel(app)}</span></span></button>;
+function StorageAppSelectorRow({ active, app, artwork, onClick }: { active: boolean; app: AppStorageUsage; artwork: AppArtwork; onClick: () => void }) {
+  return <button aria-pressed={active} className={cn('flex w-full min-w-0 items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/60', active ? 'border-cyan-300/40 bg-cyan-400/10' : 'border-sky-300/15 bg-slate-950/25 hover:border-cyan-300/30 hover:bg-slate-800')} onClick={onClick} type="button"><StorageAppIcon app={app} artwork={artwork} /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-white">{app.appName}</span><span className="mt-0.5 block truncate text-xs text-sky-100/60">{app.status}</span></span><span className="shrink-0 text-right"><span className="block text-xs font-semibold text-white">{formatStorageBytes(app.usedBytes)}</span><span className={cn('block text-[0.68rem]', app.sevenDayGrowthBytes > 0 ? 'text-amber-200' : 'text-sky-100/60')}>{storageGrowthLabel(app)}</span></span></button>;
 }
 
 function BackupWorkspace() {
@@ -449,8 +406,13 @@ function WorkspaceHeading({ description, icon: Icon, title }: { description: str
   return <div className="flex items-start gap-2"><span className="grid size-7 shrink-0 place-items-center rounded-lg border border-cyan-300/15 bg-cyan-400/10 text-cyan-200"><Icon aria-hidden="true" className="size-3.5" /></span><div><h2 className="text-sm font-semibold text-white">{title}</h2><p className="mt-0.5 text-xs leading-5 text-slate-400">{description}</p></div></div>;
 }
 
-function StorageAppIcon({ appName, className, iconUrl }: { appName: string; className?: string; iconUrl: string | null }) {
-  return <span aria-hidden="true" className={cn('relative grid size-7 shrink-0 place-items-center overflow-hidden rounded-lg border border-cyan-300/15 bg-cyan-400/10 text-cyan-200', className)}><AppWindow aria-hidden="true" className="size-3.5" />{iconUrl && <img alt="" className="absolute inset-0 size-full object-contain p-1" onError={(event) => { event.currentTarget.style.display = 'none'; }} src={iconUrl} />}</span>;
+function StorageAppIcon({ app, className, artwork }: { app: AppStorageUsage; className?: string; artwork: AppArtwork }) {
+  const { template, url } = artwork;
+  return template ? <ProjectIcon name={app.appName} template={template} className={cn('size-8',className)} />
+    : <span className={cn('relative grid size-8 shrink-0 place-items-center overflow-hidden rounded-xl bg-cyan-400/10 text-cyan-200',className)}>
+        <PackageOpen aria-hidden className="size-4" />
+        {url && <img alt="" className="absolute inset-0 size-full bg-slate-100 object-contain p-1" onError={event => {event.currentTarget.hidden = true}} src={url} />}
+      </span>;
 }
 
 function DetailFact({ label, value }: { label: string; value: string }) {

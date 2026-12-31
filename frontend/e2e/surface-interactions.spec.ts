@@ -170,8 +170,8 @@ test('Diagnostics keeps generated reports as snapshots with independent copy and
   await page.getByRole('button', { name: 'Regenerate report', exact: true }).click();
   await expect(page.getByText('Support report failed', { exact: true }).first()).toBeVisible();
   await expect(page.getByLabel('Report preview', { exact: true })).toHaveText(text);
-  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Run checks', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Run checks', exact: true })).toBeEnabled();
   await expect(page.getByLabel('Report preview', { exact: true })).toHaveText(text);
   expect(requests).toBe(2);
   failing = false;
@@ -210,14 +210,14 @@ test('Diagnostics refresh failures preserve checks and logs, and setup findings 
   await expect(health).toBeVisible();
   const oldChecks = await health.innerText();
   failing = true;
-  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await page.getByRole('button', { name: 'Run checks', exact: true }).click();
   await page.getByRole('button', { name: 'Checks stale', exact: true }).click();
   await expect(page.getByText('Previous checks remain visible.', { exact: false })).toBeVisible();
   await expect(health).toHaveText(oldChecks, { useInnerText: true });
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Checks stale', exact: true })).toBeFocused();
   failing = false;
-  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await page.getByRole('button', { name: 'Run checks', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Checks stale', exact: true })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Technical logs', exact: true }).click();
   const logs = page.getByRole('region', { name: 'Redacted logs' });
@@ -236,7 +236,7 @@ test('Diagnostics refresh failures preserve checks and logs, and setup findings 
   const summary = await page.evaluate(async () => (await fetch('/api/system/support/summary')).json());
   summary.findings = [{ id: 'docker', title: 'Docker unavailable', message: 'Review host setup.', severity: 'error', area: 'Setup', route: '/settings', actionLabel: 'Install Docker' }];
   await page.route('**/api/system/support/summary', route => route.fulfill({ json: summary }));
-  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await page.getByRole('button', { name: 'Run checks', exact: true }).click();
   await page.getByRole('tab', { name: 'Health checks', exact: true }).click();
   await expect(health.getByText('error:', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Open host settings', exact: true }).click();
@@ -252,7 +252,7 @@ for (const width of [1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/diagnostics');
     await expect(page.getByRole('tablist', { name: 'Diagnostics sections' }).getByRole('tab')).toHaveCount(3);
-    await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Run checks', exact: true })).toHaveCount(1);
     await expect(page.getByText('Diagnostics tools', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'System details', exact: true }).click();
     for (const title of ['App ownership details', 'Docker resources', 'Tailscale details']) {

@@ -392,3 +392,23 @@ test('shortcut changes are blocked on stale data and a failed save keeps the pre
     await page.unrouteAll({ behavior: 'wait' });
   }
 });
+
+test('Home shows Compose launch and management links with server shortcuts', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  const project = { id: 'homebox', name: 'Homebox', template: 'homebox', status: 'Running', services: ['web'], images: [], volumes: ['data'],
+    address: '0.0.0.0', port: 18081, privateAccess: true, privateUrl: 'https://server.example.ts.net:18081' };
+  const projects = [project, { ...project, id: 'second', name: 'Second', status: 'Stopped' }];
+  await page.route('**/api/application-state*', route => route.fulfill({ json: {
+    projects, applications: [], stale: false, refreshStatus: 'idle', updatedAt: new Date().toISOString(),
+  } }));
+  await page.goto('/home');
+  await expect(page.getByText('1 of 2 apps running', { exact: false })).toBeVisible();
+  const apps = page.getByRole('region', { name: 'Your Apps' });
+  await expect(apps.getByRole('link', { name: 'Open Homebox' })).toHaveAttribute('href', project.privateUrl);
+  await expect(apps.getByRole('link', { name: 'Manage Second' })).toHaveAttribute('href', '/apps?focus=managed%3Asecond&panel=manage');
+  const status = page.getByRole('region', { name: 'System Status' });
+  for (const path of ['storage', 'access', 'backups']) await expect(status.locator('a[href="/' + path + '"]')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'View all' })).toHaveAttribute('href', '/activity');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoHorizontalOverflow(page);
+});

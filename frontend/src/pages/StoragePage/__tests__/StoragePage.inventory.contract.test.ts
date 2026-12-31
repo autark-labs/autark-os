@@ -27,16 +27,16 @@ test('storage app rows use live application artwork with a safe fallback', () =>
   const page = source('src/pages/StoragePage/StoragePage.tsx');
   const workspace = source('src/pages/StoragePage/StorageCapacityRibbonWorkspace.tsx');
 
-  assert.match(page, /storageAppIconUrls/);
+  assert.match(page, /storageAppArtwork/);
   assert.match(page, /catalogAppImageUrl/);
   assert.match(page, /preferredAppImageUrl/);
   assert.match(workspace, /function StorageAppIcon/);
-  assert.match(workspace, /appIconUrlById/);
+  assert.match(workspace, /appArtworkById/);
 });
 
 test('advanced technical paths use readable, selectable text', () => {
   const workspace = source('src/pages/StoragePage/StorageCapacityRibbonWorkspace.tsx');
 
-  assert.match(workspace, /select-text truncate font-mono text-xs text-slate-300/);
+  assert.match(workspace, /select-text break-all font-mono text-xs text-slate-300/);
   assert.match(workspace, /select-text break-all font-mono text-xs text-amber-100\/85/);
 });

@@ -1,5 +1,5 @@
 import { isManagedApplication } from '@/repositories/applicationStateRepository.logic';
-import { PageHeader } from '@/components/layout/PageHeader';
+import '@/components/autark-os/project-surface.css';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { diagnosticsOptions, useSystemDoctorQuery } from '@/repositories/systemRepository';
 import { useMemo, useState } from 'react';
@@ -34,6 +34,8 @@ import { downloadSupportReport } from './SupportPage.supportReport';
 import { FindingCard, InfoLine, LogLine, RedactionRuleCard, RelatedLink, SectionHeader, SupportInset } from './SupportPage.components';
 
 type NotebookHealthCheck = {
+  id: string;
+  message: string;
   detail: string;
   label: string;
   status: string;
@@ -121,33 +123,32 @@ function SupportPage() {
     return <DiagnosticsLoadingState />;
   }
 
-
   return (
-    <PageShell>
+    <PageShell className="library-page">
       <ExtensionActionTarget actionId="review-diagnostics" routeId="diagnostics">
         {!summary ? <DiagnosticsErrorState message={error || 'Diagnostics are unavailable.'} onRetry={refresh} /> : (
-          <section className="space-y-4">
+          <section className="space-y-6">
             <DiagnosticsHeader error={error} onRefresh={refresh} refreshing={refreshing || appState.isFetching} checkedAt={summary.checkedAt} />
-            <Tabs defaultValue="health" className="gap-0 rounded-2xl border border-border/50 bg-card">
-              <TabsList aria-label="Diagnostics sections" className="mx-5 mt-2 gap-5 border-b border-border/30" variant="line">
-                <TabsTrigger className="h-auto gap-2 px-3 py-3" value="health"><ListChecks aria-hidden="true" />Health checks</TabsTrigger>
-                <TabsTrigger className="h-auto gap-2 px-3 py-3" value="report"><ClipboardList aria-hidden="true" />Support report</TabsTrigger>
-                <TabsTrigger className="h-auto gap-2 px-3 py-3" value="logs"><TerminalSquare aria-hidden="true" />Technical logs</TabsTrigger>
+            <Tabs defaultValue="health" className="gap-5">
+              <TabsList aria-label="Diagnostics sections" className="library-tabs">
+                <TabsTrigger value="health"><ListChecks aria-hidden="true" />Health checks</TabsTrigger>
+                <TabsTrigger value="report"><ClipboardList aria-hidden="true" />Support report</TabsTrigger>
+                <TabsTrigger value="logs"><TerminalSquare aria-hidden="true" />Technical logs</TabsTrigger>
               </TabsList>
-              <TabsContent className="space-y-5 p-5" value="health">
+              <TabsContent className="space-y-5" value="health">
                 <HealthChecksWorkspace conflict={conflict} findings={findings} healthChecks={healthChecks} />
                 <AdvancedSection icon={Server} title="System details">
                   <SystemDetailsWorkspace dockerResources={dockerResources} onOpenSettings={() => openSettings('advanced')} ownershipResources={ownershipResources} repairResources={repairResources} setup={setup} summary={summary} tailscaleCheck={tailscaleCheck?.message || summary.tailscaleStatus || 'Unknown'} />
                 </AdvancedSection>
               </TabsContent>
-              <TabsContent className="space-y-4 p-5" value="report">
+              <TabsContent className="library-panel space-y-4 p-4 sm:p-5" value="report">
                 <SupportReportWorkspace bundle={bundle} busy={bundleBusy} onCopy={() => void copyBundle()} onDownload={downloadBundle} onGenerate={() => void generateBundle()} />
                 <AdvancedSection icon={ShieldCheck} title="What gets redacted?">
                   <p>Redaction reduces sensitive context. Review the report before sharing it.</p>
                   <div className="grid gap-3 md:grid-cols-2">{redactionRules.length ? redactionRules.map(rule => <RedactionRuleCard rule={rule} key={rule.id} />) : <p>Redaction rules are unavailable.</p>}</div>
                 </AdvancedSection>
               </TabsContent>
-              <TabsContent className="space-y-4 p-5" value="logs">
+              <TabsContent className="library-panel space-y-4 p-4 sm:p-5" value="logs">
                 <TechnicalLogsWorkspace />
               </TabsContent>
             </Tabs>
@@ -160,19 +161,20 @@ function SupportPage() {
 
 function DiagnosticsHeader({ error, onRefresh, refreshing, checkedAt }: { error: string | null; onRefresh: () => void; refreshing: boolean; checkedAt?: string }) {
   return (
-    <PageHeader icon={ListChecks} title="Diagnostics" description="Check this server. Collect context when you need help.">
-      <div className="flex min-h-8 w-48 items-center justify-end text-xs text-muted-foreground">
-        {error ? <ContextChip label="Checks stale" title="Last refresh failed"><p>{error}</p><p>Previous checks remain visible. Use Refresh to try again.</p></ContextChip> : <span>{refreshing ? 'Checking…' : `Checked ${formatDate(checkedAt)}`}</span>}
+    <header className="library-heading">
+      <h1>Diagnostics</h1>
+      <div className="order-last w-full text-xs text-slate-300 sm:order-none sm:w-auto">
+        {error ? <ContextChip label="Checks stale" title="Last refresh failed"><p>{error}</p><p>Previous checks remain visible. Run checks to try again.</p></ContextChip> : <span>{refreshing ? 'Checking…' : `Checked ${formatDate(checkedAt)}`}</span>}
       </div>
-      <Button variant="outline" aria-disabled={refreshing} aria-busy={refreshing} onClick={refreshing ? undefined : onRefresh} type="button"><RefreshCw aria-hidden="true" className={cn('size-4', refreshing && 'animate-spin')} />Refresh</Button>
-    </PageHeader>
+      <ProjectPrimaryButton aria-disabled={refreshing} aria-busy={refreshing} onClick={refreshing ? undefined : onRefresh} type="button"><RefreshCw aria-hidden="true" className={cn('size-4', refreshing && 'animate-spin')} />Run checks</ProjectPrimaryButton>
+    </header>
   );
 }
 
 function HealthChecksWorkspace({ conflict, findings, healthChecks }: { conflict: ReturnType<typeof productionConflictSummary>; findings: SupportFinding[]; healthChecks: NotebookHealthCheck[] }) {
   return (
     <div className="space-y-5">
-      <WorkspaceHeading description="Current setup, app readiness, access, storage, and backup signals." title="Health checks" />
+      {findings.map(finding => <FindingCard finding={finding} key={finding.id} />)}
       {conflict && (
         <div className={cn('rounded-xl border p-3', conflict.tone === 'warning' ? 'border-amber-300/30 bg-amber-400/10' : 'border-cyan-300/25 bg-cyan-400/10')}>
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -181,36 +183,55 @@ function HealthChecksWorkspace({ conflict, findings, healthChecks }: { conflict:
           </div>
         </div>
       )}
-      <div className="divide-y divide-border/30">
-        {healthChecks.length ? healthChecks.map((check) => <NotebookHealthCheckRow check={check} key={`${check.label}-${check.status}`} />) : <p className="text-sm text-muted-foreground">Health checks are unavailable. Refresh to try again.</p>}
-      </div>
-      {findings.length ? <div className="space-y-3">{findings.map(finding => <FindingCard finding={finding} key={finding.id} />)}</div> : <p className="text-sm text-muted-foreground">No support findings reported.</p>}
+      <section>
+        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-xl font-semibold tracking-tight">Server checks</h2>
+          {!findings.length && <span className="text-xs text-muted-foreground">No support findings reported.</span>}
+        </div>
+        <div className="library-panel divide-y divide-white/10 px-4 sm:px-5">
+          {healthChecks.length ? healthChecks.map(check => <NotebookHealthCheckRow check={check} key={check.id} />)
+            : <p className="py-4 text-sm text-muted-foreground">Health checks are unavailable. Run checks to try again.</p>}
+        </div>
+      </section>
     </div>
   );
 }
 
 function NotebookHealthCheckRow({ check }: { check: NotebookHealthCheck }) {
   const Icon = check.tone === 'warning' ? CircleAlert : check.tone === 'success' ? CheckCircle2 : ListChecks;
+  const more = check.message && check.message !== check.detail;
+  const content = <>
+    <span className={cn('grid size-10 shrink-0 place-items-center rounded-xl', check.tone === 'warning' ? 'bg-amber-300/10 text-amber-200' : 'bg-cyan-300/10 text-cyan-200')}>
+      <Icon aria-hidden className="size-5" />
+    </span>
+    <span className="min-w-0 flex-1 break-words">
+      <span className="block font-semibold text-white">{check.label}</span>
+      <span className="mt-1 block text-sm text-slate-300">{more ? check.message : check.detail}</span>
+    </span>
+    <span className={cn('max-w-24 text-right text-xs font-semibold', check.tone === 'warning' ? 'text-amber-200' : check.tone === 'success' ? 'text-emerald-300' : 'text-slate-300')}>{check.status}</span>
+  </>;
+  if (!more) return <div className="flex items-center gap-3 py-4">{content}</div>;
   return (
-    <div className="flex items-center gap-3 py-4">
-      <span className={cn('grid size-7 shrink-0 place-items-center rounded-lg border', check.tone === 'warning' ? 'border-amber-300/25 bg-amber-400/10 text-amber-100' : check.tone === 'success' ? 'border-emerald-300/20 bg-emerald-400/10 text-emerald-100' : 'border-sky-300/20 bg-slate-900 text-sky-100')}><Icon aria-hidden="true" className="size-3.5" /></span>
-      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-white">{check.label}</span><span className="mt-0.5 block text-xs leading-5 text-sky-100/60">{check.detail}</span></span>
-      <span className={cn('shrink-0 text-xs font-semibold', check.tone === 'warning' ? 'text-amber-100' : check.tone === 'success' ? 'text-emerald-100' : 'text-sky-100/75')}>{check.status}</span>
-    </div>
+    <details className="group">
+      <summary className="flex cursor-pointer list-none items-center gap-3 py-4">
+        {content}<ChevronDown aria-hidden className="size-4 text-slate-400 group-open:rotate-180" />
+      </summary>
+      <p className="select-text break-words pb-4 text-sm text-slate-300 sm:pl-13">{check.detail}</p>
+    </details>
   );
 }
 
 function SupportReportWorkspace({ bundle, busy, onCopy, onDownload, onGenerate }: { bundle: SupportBundle | null; busy: boolean; onCopy: () => void; onDownload: () => void; onGenerate: () => void }) {
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-4">
-        <WorkspaceHeading description="Review redacted context before sharing it." title="Support report" />
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <WorkspaceHeading description="Review the report before sharing it. Nothing is sent automatically." title="Support report" />
         <Button aria-disabled={busy} aria-busy={busy} onClick={busy ? undefined : onGenerate}><ClipboardList aria-hidden="true" className={cn('size-4', busy && 'animate-spin')} />{busy ? 'Generating…' : bundle ? 'Regenerate report' : 'Generate report'}</Button>
       </div>
       {bundle ? <>
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">Snapshot · Generated {formatDate(bundle.generatedAt)}</p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={onCopy}><Copy aria-hidden="true" className="size-4" />Copy redacted report</Button>
             <Button variant="outline" size="sm" onClick={onDownload}><Download aria-hidden="true" className="size-4" />Download redacted report</Button>
           </div>
@@ -243,7 +264,7 @@ function TechnicalLogsWorkspace() {
   }
   return (
     <>
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <WorkspaceHeading description="Recent backend events with sensitive details masked." title="Technical logs" />
         <Button variant="outline" aria-disabled={busy} aria-busy={busy} onClick={busy ? undefined : onRefresh}><RefreshCw aria-hidden="true" className={cn('size-4', busy && 'animate-spin')} />{busy ? 'Loading…' : 'Refresh logs'}</Button>
       </div>
@@ -280,6 +301,8 @@ function WorkspaceHeading({ description, title }: { description: string; title: 
 function notebookHealthChecks(doctor: SystemDoctorStatus | null, setup: SystemSetupStatus | null): NotebookHealthCheck[] {
   const checks = doctor?.checks?.length ? doctor.checks : setup?.checks || [];
   return checks.map((check) => ({
+    id: check.id,
+    message: check.message,
     detail: check.detail || check.message || 'No additional detail is available.',
     label: check.label,
     status: notebookCheckStatus(check.status),
@@ -296,13 +319,13 @@ function notebookCheckStatus(status: string) {
 
 function notebookStatusTone(status: string): NotebookHealthCheck['tone'] {
   if (status === 'ok' || status === 'ready') return 'success';
-  if (status === 'warning' || status === 'needs_attention') return 'warning';
+  if (['warning', 'needs_attention', 'error', 'failed', 'blocked'].includes(status)) return 'warning';
   return 'neutral';
 }
 
 function AdvancedSection({ children, defaultOpen = false, icon: Icon, title }: { children: ReactNode; defaultOpen?: boolean; icon: LucideIcon; title: string }) {
   return (
-    <Collapsible className="rounded-xl border border-border/50 bg-background/40 p-4" defaultOpen={defaultOpen}>
+    <Collapsible className="library-panel p-4" defaultOpen={defaultOpen}>
       <CollapsibleTrigger className="group flex w-full items-center gap-2 text-left text-sm font-medium">
         <ChevronDown aria-hidden="true" className="size-4 -rotate-90 transition-transform group-data-[state=open]:rotate-0" />
         <Icon aria-hidden="true" className="size-4 text-muted-foreground" />{title}
@@ -365,7 +388,7 @@ function RepairLine({ app }: { app: AppRuntimeView }) {
 
 function DiagnosticsLoadingState() {
   return (
-    <PageShell>
+    <PageShell className="library-page">
       <PageLoadingState className="min-h-[520px]" model={{ description: 'Checking health, setup state, found apps, and recent logs.', title: 'Loading diagnostics' }} />
     </PageShell>
   );

@@ -23,16 +23,16 @@ export function InfoLine({ label, value }: { label: string; value: string }) {
 export function FindingCard({ finding }: { finding: SupportFinding }) {
   const { openSettings } = useSettingsDialog();
   return (
-    <div className={cn('flex items-center gap-3 rounded-xl border p-4', findingTone(finding.severity))}>
+    <div className={cn('flex flex-wrap items-center gap-4 rounded-2xl border p-5', findingTone(finding.severity))}>
       <CircleAlert aria-hidden="true" className="size-5 shrink-0" />
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-semibold"><span className="capitalize">{humanize(finding.severity)}: </span>{finding.title}</p>
-        <p className="mt-1 text-xs leading-5 text-current/75">{finding.message}</p>
+      <div className="min-w-0 flex-1 basis-56 break-words">
+        <p className="text-base font-semibold"><span className="capitalize">{humanize(finding.severity)}: </span>{finding.title}</p>
+        <p className="mt-1 text-sm leading-5 text-current/85">{finding.message}</p>
       </div>
       {finding.route === '/settings' ? (
-        <ProjectDarkControlButton className="shrink-0 border-current/25 text-current" size="sm" onClick={() => openSettings('advanced')}>Open host settings<ChevronRight aria-hidden="true" className="size-4" /></ProjectDarkControlButton>
+        <ProjectDarkControlButton className="rounded-xl border-0 bg-sky-50 text-slate-900 hover:bg-white hover:text-slate-900" size="sm" onClick={() => openSettings('advanced')}>Open host settings<ChevronRight aria-hidden="true" className="size-4" /></ProjectDarkControlButton>
       ) : (
-        <ProjectDarkControlButton asChild className="shrink-0 border-current/25 text-current" size="sm">
+        <ProjectDarkControlButton asChild className="rounded-xl border-0 bg-sky-50 text-slate-900 hover:bg-white hover:text-slate-900" size="sm">
           <Link to={finding.route || '/monitoring'}>{finding.actionLabel || 'Open page'}<ChevronRight aria-hidden="true" className="size-4" /></Link>
         </ProjectDarkControlButton>
       )}

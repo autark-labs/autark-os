@@ -61,7 +61,7 @@ function MonitoringPage() {
   }
 
   return (
-    <PageShell className="xl:h-[calc(100dvh-7.25rem)] xl:min-h-0" contained contentClassName="gap-3 xl:h-full xl:min-h-0 xl:!overflow-hidden">
+    <PageShell className="library-page" contentClassName="overflow-clip">
       <ExtensionActionTarget actionId="review-activity" className="min-h-0 flex-1" routeId="activity">
         <MonitoringActivityWorkspace
           activity={activity}

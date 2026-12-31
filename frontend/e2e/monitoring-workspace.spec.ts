@@ -24,6 +24,7 @@ async function category(page: Page, label: string) {
 test('one filter owns history and details, including deep links and filtered-empty', async ({ page }) => {
   await fixture(page);
   await page.goto('/activity');
+  await page.getByRole('button', { name: 'Split view' }).click();
   const detail = page.getByRole('region', { name: 'Selected activity' });
   await page.getByRole('button', { name: /Backup verified.*A restore point/ }).click();
   await expect(detail).toContainText('Backup verified');
@@ -37,11 +38,13 @@ test('one filter owns history and details, including deep links and filtered-emp
   await category(page, 'Backups');
   await expect(page).toHaveURL(/category=backup/);
   await page.reload();
+  await page.getByRole('button', { name: 'Split view' }).click();
   await expect(page.getByRole('combobox', { name: 'Filter activity by category' })).toContainText('Backups');
   await expect(detail).toContainText('Backup verified');
   await page.goto('/activity?category=pro');
+  await page.getByRole('button', { name: 'Split view' }).click();
   await expect(detail).toContainText('Pro agent cutover completed');
-  await page.getByRole('button', { name: /Technical detail/ }).click();
+  await detail.locator('summary', { hasText: 'Technical detail' }).click();
   await expect(detail).toContainText('Pro checkpoint');
   await category(page, 'App-related events');
   await expect(page.getByText('App-related events within the latest 120 records matching this level.')).toBeVisible();
@@ -147,6 +150,7 @@ test('pending history and refreshed selection never show details outside the res
   await expect(page.getByText('No activity recorded yet')).toHaveCount(0);
   release();
   const row = page.getByRole('button', { name: /Backup verified.*A restore point/ });
+  await page.getByRole('button', { name: 'Split view' }).click();
   await row.focus();
   await page.keyboard.press('Enter');
   const detail = page.getByRole('region', { name: 'Selected activity' });
@@ -173,4 +177,24 @@ test('current-issue navigation does not promise a restart and categories follow 
   await expect(page.getByRole('combobox', { name: 'Filter activity by category' })).toContainText('Autark Pro');
   await page.goBack();
   await expect(page.getByRole('combobox', { name: 'Filter activity by category' })).toContainText('Backups');
+});
+
+test('History searches event details and opens the complete record without a permanent inspector', async ({ page }) => {
+  await fixture(page);
+  await page.goto('/activity');
+  await expect(page.getByRole('region', { name: 'Selected activity' })).toHaveCount(0);
+  await page.getByRole('searchbox', { name: 'Search activity' }).fill('repair checkpoint');
+  const row = page.getByRole('button', { name: /Earlier restart failed/ });
+  await expect(row).toBeVisible();
+  await expect(page.getByRole('button', { name: /Backup verified/ })).toHaveCount(0);
+  await row.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Earlier restart failed' });
+  await expect(dialog).toContainText('vaultwarden');
+  await dialog.locator('summary').click();
+  await expect(dialog.getByText('Repair checkpoint')).toBeVisible();
+  await expect(dialog).toContainText(events[1].createdAt);
+  await page.keyboard.press('Escape');
+  await expect(row).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoHorizontalOverflow(page);
 });

@@ -203,3 +203,48 @@ main.library-page > div {
 .project-card .job-track::after {
   background-color: var(--color-cyan-300);
 }
+
+.library-page .library-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  height: auto;
+  max-width: 100%;
+  justify-content: flex-start;
+  gap: .5rem;
+  background: transparent;
+  padding: 0;
+}
+.library-tabs [role='tab'] {
+  flex: none;
+  height: auto;
+  padding: .5rem .85rem;
+  font-size: .8125rem;
+  border-radius: 2rem;
+  background: var(--color-slate-800);
+  color: var(--color-slate-200);
+}
+.library-tabs [role='tab']:hover {
+  background: var(--color-slate-700);
+}
+.library-tabs [role='tab'][aria-selected='true'] {
+  background: var(--color-sky-50);
+  color: var(--color-slate-900);
+}
+.library-panel {
+  background: #152339;
+  border: 1px solid #ffffff16;
+  border-radius: 1rem;
+}
+.library-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem;
+  align-items: center;
+}
+.library-heading h1 {
+  margin-right: auto;
+  font-size: clamp(1.625rem, 3vw, 2.25rem);
+  font-weight: 700;
+  letter-spacing: -.035em;
+  line-height: 1.2;
+}
