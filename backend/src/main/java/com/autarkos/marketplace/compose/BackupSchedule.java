@@ -24,20 +24,22 @@ public class BackupSchedule {
     private final ProjectBackups backups;
     private final BackupDestinationService destination;
     private final ProjectBackupJobs jobs;
+    private final CompleteBackups complete;
 
     BackupSchedule(ProjectSettingsRepository settings, ProjectBackups backups,
-                   BackupDestinationService destination, ProjectBackupJobs jobs) {
+                   BackupDestinationService destination, ProjectBackupJobs jobs, CompleteBackups complete) {
         this.settings = settings;
         this.backups = backups;
         this.destination = destination;
         this.jobs = jobs;
+        this.complete = complete;
     }
 
     enum Frequency { hourly, daily, weekly }
     enum Retention { all, count, days }
 
     record Plan(boolean enabled, List<String> projectIds, Frequency frequency, String time, int weekday,
-                String zone, Retention retention, int limit) {
+                String zone, Retention retention, int limit, boolean complete) {
         Instant next(Instant now) {
             if (!enabled) return null;
             var clock = now.atZone(ZoneId.of(zone));
@@ -56,7 +58,7 @@ public class BackupSchedule {
 
         void validate() {
             require(projectIds != null && projectIds.stream().noneMatch(Objects::isNull) && new HashSet<>(projectIds).size() == projectIds.size()
-                    && (!enabled || !projectIds.isEmpty()), "Choose at least one app to back up.");
+                    && (complete ? projectIds.isEmpty() : !enabled || !projectIds.isEmpty()), "Choose at least one app to back up.");
             require(frequency != null && weekday >= 1 && weekday <= 7 && time != null
                     && time.matches("([01][0-9]|2[0-3]):[0-5][0-9]") && zone != null && ZoneId.getAvailableZoneIds().contains(zone),
                     "Choose a valid schedule time and time zone.");
@@ -78,6 +80,14 @@ public class BackupSchedule {
         settings.saveValues(Map.of(KEY, JSON.writeValueAsString(saved)));
     }
 
+    synchronized void restore(Plan plan, Instant now) throws IOException {
+        save(new Saved(plan, plan == null ? null : plan.next(now), 0));
+    }
+
+    Plan current() throws IOException {
+        return read().plan();
+    }
+
     public boolean enabled() {
         try {
             return read().nextRun() != null;
@@ -95,7 +105,7 @@ public class BackupSchedule {
         if (ids.indexOf(id) < cursor) cursor--;
         ids.remove(id);
         var remaining = new Plan(plan.enabled() && !ids.isEmpty(), ids, plan.frequency(), plan.time(),
-                plan.weekday(), plan.zone(), plan.retention(), plan.limit());
+                plan.weekday(), plan.zone(), plan.retention(), plan.limit(), false);
         save(cursor == ids.size() ? new Saved(remaining, remaining.next(now), 0)
                 : new Saved(remaining, saved.nextRun(), cursor));
     }
@@ -138,6 +148,15 @@ public class BackupSchedule {
         var saved = read();
         if (saved.nextRun() == null || now.isBefore(saved.nextRun()) || jobs.recovery().activeOperation().isPresent()) return;
         var plan = saved.plan();
+        if (plan.complete()) {
+            try {
+                complete.submit(plan, saved.nextRun());
+            } catch (JobConflictException busy) {
+                return;
+            }
+            save(new Saved(plan, plan.next(now), 0));
+            return;
+        }
         var id = plan.projectIds().get(saved.cursor());
         if (jobs.jobs().activeJobs().stream().anyMatch(j -> j.type().equals("backup") || id.equals(j.subjectId()))) return;
         var name = jobs.state().snapshot().projects().stream().filter(p -> p.id().equals(id))

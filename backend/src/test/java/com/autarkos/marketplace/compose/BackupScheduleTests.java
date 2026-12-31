@@ -25,7 +25,7 @@ class BackupScheduleTests {
     private static final Instant START = Instant.parse("2026-06-01T01:00:00Z");
 
     private Plan plan(Frequency frequency) {
-        return new Plan(true, List.of("first", "second"), frequency, "02:15", 3, "UTC", Retention.count, 5);
+        return new Plan(true, List.of("first", "second"), frequency, "02:15", 3, "UTC", Retention.count, 5, false);
     }
 
     @Test
@@ -35,11 +35,11 @@ class BackupScheduleTests {
         var weekly = plan(Frequency.weekly);
         assertThat(weekly.next(START)).isEqualTo("2026-06-03T02:15:00Z");
         assertThat(weekly.next(weekly.next(START))).isEqualTo("2026-06-10T02:15:00Z");
-        var daily = new Plan(true, List.of("app"), Frequency.daily, "02:15", 1, "America/New_York", Retention.all, 1);
+        var daily = new Plan(true, List.of("app"), Frequency.daily, "02:15", 1, "America/New_York", Retention.all, 1, false);
         var gap = daily.next(Instant.parse("2026-03-08T05:00:00Z"));
         assertThat(gap).isEqualTo("2026-03-08T07:15:00Z");
         assertThat(daily.next(gap)).isEqualTo("2026-03-09T06:15:00Z");
-        var unsafe = new Plan(true, List.of("app"), Frequency.daily, "02:15", 1, "UTC", Retention.count, 0);
+        var unsafe = new Plan(true, List.of("app"), Frequency.daily, "02:15", 1, "UTC", Retention.count, 0, false);
         assertThatThrownBy(unsafe::validate).isInstanceOf(ComposePlan.Invalid.class);
     }
 
@@ -65,7 +65,7 @@ class BackupScheduleTests {
         doThrow(new InstallationException("Reconnect drive")).when(copies).scheduledBackup("first", Retention.count, 5);
         var jobs = new AutarkOsJobService(repo, Runnable::run, true);
         var scheduler = new BackupSchedule(settings, copies, destination,
-                new ProjectBackupJobs(new RecoveryOperationCoordinator(), jobs, state));
+                new ProjectBackupJobs(new RecoveryOperationCoordinator(), jobs, state), mock(CompleteBackups.class));
         assertThat(scheduler.view().nextRun()).isNull();
         var view = scheduler.configure(new Update(plan(Frequency.hourly), null), START);
         assertThat(view.warning()).isEqualTo("Reconnect drive");
@@ -79,7 +79,7 @@ class BackupScheduleTests {
         settings.saveValues(before);
         var freshJobs = new AutarkOsJobService(repo, Runnable::run, true);
         var restart = new BackupSchedule(settings, copies, destination,
-                new ProjectBackupJobs(new RecoveryOperationCoordinator(), freshJobs, state));
+                new ProjectBackupJobs(new RecoveryOperationCoordinator(), freshJobs, state), mock(CompleteBackups.class));
         restart.dispatch(late);
         restart.dispatch(late);
         restart.dispatch(late);
@@ -92,7 +92,7 @@ class BackupScheduleTests {
         assertThat(restart.view().plan().projectIds()).containsExactly("second");
         restart.forget("second", late);
         assertThat(restart.enabled()).isFalse();
-        var off = new Plan(false, List.of(), Frequency.daily, "02:00", 1, "UTC", Retention.all, 1);
+        var off = new Plan(false, List.of(), Frequency.daily, "02:00", 1, "UTC", Retention.all, 1, false);
         assertThat(restart.configure(new Update(off, "internal"), late).nextRun()).isNull();
         verify(destination).selectDrive("internal");
         restart.dispatch(late.plusSeconds(3600));

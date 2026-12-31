@@ -96,6 +96,10 @@ public class ComposeProjects {
                     "Could not identify the running services.");
         }
 
+        boolean wasRunning() {
+            return !running.isEmpty();
+        }
+
         Registration stop() throws IOException {
             if (!running.isEmpty()) {
                 require(docker.stop(compose, owner.composeProject(id)).successful(), "Could not stop the app for copying.");
@@ -190,6 +194,14 @@ public class ComposeProjects {
                     "Docker ownership changed. No project action was taken.");
         }
         return owned;
+    }
+
+    Set<String> registeredIds() throws IOException {
+        if (Files.notExists(root)) return Set.of();
+        try (var dirs = Files.list(root)) {
+            return dirs.filter(dir -> Files.exists(dir.resolve("project.json"), NOFOLLOW_LINKS))
+                    .map(dir -> dir.getFileName().toString()).collect(java.util.stream.Collectors.toSet());
+        }
     }
 
     public List<View> views(DockerInventorySnapshot snapshot) {

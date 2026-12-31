@@ -28,7 +28,7 @@ public class ProjectBackups {
     private final BackupDestinationService destination;
     private final Path root;
 
-    public record Copy(String id, String projectId, String name, Instant created, long bytes, boolean scheduled) {}
+    public record Copy(String id, String projectId, String name, Instant created, long bytes, boolean scheduled, String setId) {}
     private record Index(Copy copy, String checksum) {}
 
     ProjectBackups(ComposeProjects projects, ProjectVolumes volumes, RuntimeLayout layout, BackupDestinationService destination) {
@@ -38,7 +38,7 @@ public class ProjectBackups {
         root = layout.runtimeRoot().resolve("projects");
     }
 
-    private Path folder(boolean writing) throws IOException {
+    Path folder(boolean writing) throws IOException {
         Path path = (writing ? destination.activeRoot() : destination.readableRoot()).resolve("projects");
         if (writing) Files.createDirectories(path, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
         if (Files.exists(path, NOFOLLOW_LINKS)) require(path.toRealPath().equals(path), "Check the backup directory.");
@@ -90,14 +90,14 @@ public class ProjectBackups {
     }
 
     void backup(String id) throws IOException {
-        backup(id, false);
+        backup(id, false, null);
     }
 
     void scheduledBackup(String id, BackupSchedule.Retention retention, int limit) throws IOException {
-        backup(id, true);
+        backup(id, true, null);
         if (retention == BackupSchedule.Retention.all) return;
         try {
-            var copies = list().stream().filter(c -> c.scheduled() && id.equals(c.projectId())).toList();
+            var copies = list().stream().filter(c -> c.scheduled() && c.setId() == null && id.equals(c.projectId())).toList();
             var cutoff = Instant.now().minus(java.time.Duration.ofDays(limit));
             for (int i = 1; i < copies.size(); i++) {
                 var copy = copies.get(i);
@@ -110,14 +110,15 @@ public class ProjectBackups {
         }
     }
 
-    private void backup(String id, boolean scheduled) throws IOException {
+    boolean backup(String id, boolean scheduled, String setId) throws IOException {
         Path base = folder(true);
         try (var pause = projects.new Pause(id)) {
-            save(base, pause.stop(), pause, scheduled);
+            save(base, pause.stop(), pause, scheduled, setId);
+            return pause.wasRunning();
         }
     }
 
-    private void save(Path base, ComposeProjects.Registration saved, ComposeProjects.Pause resumeAfterCopy, boolean scheduled) throws IOException {
+    private void save(Path base, ComposeProjects.Registration saved, ComposeProjects.Pause resumeAfterCopy, boolean scheduled, String setId) throws IOException {
         String id = saved.id();
         var plan = saved.plan();
         var contents = new ProjectArchive.Contents(id, plan.name(), plan.editableYaml(),
@@ -140,7 +141,7 @@ public class ProjectBackups {
                 }
             }
             require(contents.equals(ProjectArchive.read(file, checksum, null)), "Backup verification failed.");
-            var copy = new Copy(key, id, plan.name(), Instant.now(), Files.size(file), scheduled);
+            var copy = new Copy(key, id, plan.name(), Instant.now(), Files.size(file), scheduled, setId);
             JSON.writeValue(staged.resolve("index.json").toFile(), new Index(copy, checksum));
             Files.move(staged, base.resolve(key), ATOMIC_MOVE);
             if (restartFailure != null) {
@@ -152,7 +153,9 @@ public class ProjectBackups {
         }
     }
 
-    void restore(String key, String target, boolean replace, IntSupplier port) throws IOException {
+    record Verified(Path file, Index index, ProjectArchive.Contents contents) {}
+
+    Verified verify(String key) throws IOException {
         Path dir = path(key);
         var index = index(dir);
         Path file = dir.resolve("data.tar");
@@ -161,19 +164,29 @@ public class ProjectBackups {
         var contents = ProjectArchive.read(file, index.checksum(), null);
         require(contents.projectId().equals(index.copy().projectId()) && contents.name().equals(index.copy().name()),
                 "Backup details changed. Choose another copy.");
+        return new Verified(file, index, contents);
+    }
+
+    void restore(String key, String target, boolean replace, IntSupplier port) throws IOException {
+        var verified = verify(key);
+        var contents = verified.contents();
         if (replace) {
             require(target.equals(contents.projectId()), "Select the original app.");
-            replace(file, index, contents);
+            replace(verified.file(), verified.index(), contents);
             return;
         }
         String name = contents.name().substring(0, Math.min(contents.name().length(), 59)).stripTrailing() + " (restored)";
         var plan = ComposePlan.build(name, contents.yaml(), Map.of(), null, "127.0.0.1", ignored -> port.getAsInt()).ownerYaml();
+        restoreNew(verified, target, plan, null);
+    }
+
+    void restoreNew(Verified verified, String target, ComposePlan plan, String template) throws IOException {
         String token = UUID.randomUUID().toString();
         boolean registered = false;
         try {
             var targets = volumes.open(target, plan.volumes(), token);
-            extract(file, index, targets);
-            projects.register(target, plan, null, contents.env());
+            extract(verified.file(), verified.index(), targets);
+            projects.register(target, plan, template, verified.contents().env());
             registered = true;
         } finally {
             if (!registered) volumes.discardNew(target, plan.volumes(), token);
@@ -209,7 +222,7 @@ public class ProjectBackups {
             projects.writeRegistration(staged, id, plan, saved.template(), contents.env());
             Path link = project.resolve("private-link");
             if (Files.isRegularFile(link, NOFOLLOW_LINKS)) Files.copy(link, staged.resolve("private-link"));
-            save(base, saved, null, false);
+            save(base, saved, null, false, null);
             change.publish();
             try {
                 pause.resumeRestored();

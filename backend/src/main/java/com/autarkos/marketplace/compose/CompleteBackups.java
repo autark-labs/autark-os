@@ -1,0 +1,234 @@
+package com.autarkos.marketplace.compose;
+
+import java.io.IOException;
+import java.nio.file.*;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.*;
+import java.util.function.IntUnaryOperator;
+
+import com.autarkos.backups.RecoveryOperationCoordinator.Operation;
+import com.autarkos.jobs.AutarkOsJob;
+import com.autarkos.jobs.AutarkOsJobStep;
+import com.autarkos.network.HostAddress;
+import com.autarkos.system.ProjectSettings;
+import com.autarkos.system.ProjectSettingsService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.stereotype.Service;
+
+import static com.autarkos.jobs.AutarkOsJobService.ALL_PROJECTS;
+import static com.autarkos.marketplace.compose.ComposePlan.require;
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
+
+/** One small inventory alongside the ordinary app copies. No second archive or database. */
+@Service
+class CompleteBackups {
+    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
+    private final ProjectBackups backups;
+    private final ComposeProjects projects;
+    private final ProjectSettingsService settings;
+    private final ProjectBackupJobs jobs;
+
+    CompleteBackups(ProjectBackups backups, ComposeProjects projects, ProjectSettingsService settings, ProjectBackupJobs jobs) {
+        this.backups = backups;
+        this.projects = projects;
+        this.settings = settings;
+        this.jobs = jobs;
+    }
+
+    enum Access { server, lan, privateLink, none }
+    record App(String id, String name, String template, int port, Access access, boolean running) {
+        App(ComposeProjects.View app, boolean running) {
+            this(app.id(), app.name(), app.template(), app.port(), app.port() == 0 ? Access.none
+                    : app.privateAccess() ? Access.privateLink : "127.0.0.1".equals(app.address()) ? Access.server : Access.lan,
+                    running);
+        }
+    }
+    private record Manifest(String id, Instant created, boolean scheduled, ProjectSettings settings,
+                            BackupSchedule.Plan schedule, List<App> apps, Map<String, String> problems, boolean finished) {}
+    record Member(App app, String copyId, String problem) {}
+    record View(String id, Instant created, boolean scheduled, boolean complete, List<Member> members) {}
+
+    private Path file(String id, boolean writing) throws IOException {
+        require(id != null && id.matches("[a-f0-9]{32}"), "Choose a complete backup.");
+        return backups.folder(writing).resolve(id + ".set.json");
+    }
+
+    private void write(Manifest manifest) throws IOException {
+        var target = file(manifest.id(), true);
+        var staged = Files.createTempFile(target.getParent(), ".set-", ".tmp");
+        try {
+            JSON.writeValue(staged.toFile(), manifest);
+            Files.move(staged, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(staged);
+        }
+    }
+
+    private Manifest read(Path path) throws IOException {
+        var id = path.getFileName().toString().substring(0, 32);
+        require(Files.isRegularFile(path, NOFOLLOW_LINKS), "Complete backup missing. Refresh Backups.");
+        var saved = JSON.readValue(path.toFile(), Manifest.class);
+        require(id.equals(saved.id()) && saved.settings() != null && saved.apps().stream().map(App::id).distinct().count()
+                == saved.apps().size(), "Check the complete backup inventory.");
+        return saved;
+    }
+
+    private Map<String, String> availableCopies(Path folder) throws IOException {
+        var result = new HashMap<String, String>();
+        for (var copy : backups.list()) {
+            if (copy.setId() == null) continue;
+            var data = folder.resolve(copy.id()).resolve("data.tar");
+            if (Files.isRegularFile(data, NOFOLLOW_LINKS) && Files.size(data) == copy.bytes()) {
+                result.put(copy.setId() + ":" + copy.projectId(), copy.id());
+            }
+        }
+        return result;
+    }
+
+    private View view(Manifest saved, Map<String, String> copies) {
+        var members = new ArrayList<Member>();
+        for (var app : saved.apps()) {
+            String key = copies.get(saved.id() + ":" + app.id());
+            String problem = saved.problems().get(app.id());
+            if (key == null && problem == null) problem = saved.finished() ? "Copy missing" : "Copy not finished";
+            members.add(new Member(app, key, problem));
+        }
+        boolean complete = saved.finished() && members.stream().noneMatch(m -> m.problem() != null);
+        return new View(saved.id(), saved.created(), saved.scheduled(), complete, members);
+    }
+
+    List<View> list() throws IOException {
+        Path folder = backups.folder(false);
+        if (Files.notExists(folder)) return List.of();
+        var copies = availableCopies(folder);
+        var result = new ArrayList<View>();
+        try (var files = Files.newDirectoryStream(folder, "*.set.json")) {
+            for (var file : files) {
+                var name = file.getFileName().toString();
+                if (name.matches("[a-f0-9]{32}[.]set[.]json")) result.add(view(read(file), copies));
+            }
+        }
+        result.sort(Comparator.comparing(View::created).reversed());
+        return result;
+    }
+
+    AutarkOsJob submit(BackupSchedule.Plan plan, Instant due) {
+        return jobs.submit(ALL_PROJECTS, due == null ? "complete-backup" : "scheduled-backup",
+                due == null ? "Complete Autark-OS backup" : "Scheduled backup · Autark-OS", Operation.APP_BACKUP,
+                () -> create(plan, due != null), due == null ? null : "complete-backup:" + due);
+    }
+
+    private void progress(String step, String label, int index, int total, String name) {
+        String job = jobs.jobs().executingJobId();
+        if (job != null) jobs.jobs().recordProgress(job, List.of(AutarkOsJobStep.running(step, label,
+                "App " + index + " of " + total + " · " + name)));
+    }
+
+    String create(BackupSchedule.Plan plan, boolean scheduled) throws IOException {
+        var state = jobs.state().refreshNowExclusively();
+        require(!state.stale(), "Refresh My Apps before backing up.");
+        var apps = new ArrayList<>(state.projects().stream().map(app -> new App(app, false)).toList());
+        require(projects.registeredIds().equals(new HashSet<>(apps.stream().map(App::id).toList())),
+                "Some apps could not be identified. Check My Apps and retry.");
+        var id = UUID.randomUUID().toString().replace("-", "");
+        var problems = new LinkedHashMap<String, String>();
+        var now = Instant.now();
+        var config = settings.current();
+        write(new Manifest(id, now, scheduled, config, plan, apps, problems, false));
+        int index = 0;
+        for (var app : apps) {
+            progress(scheduled ? "scheduled-backup" : "complete-backup", "Complete Autark-OS backup", ++index, apps.size(), app.name());
+            jobs.recovery().expectCheckpointDowntime(app.id());
+            try {
+                boolean running = backups.backup(app.id(), scheduled, id);
+                apps.set(index - 1, new App(state.projects().get(index - 1), running));
+            } catch (IOException | RuntimeException failure) {
+                problems.put(app.id(), failure instanceof ComposePlan.Invalid ? failure.getMessage()
+                        : "Check app status and storage.");
+            }
+        }
+        write(new Manifest(id, now, scheduled, config, plan, apps, problems, true));
+        require(problems.isEmpty(), "Incomplete backup. " + problems.size()
+                + " app(s) need attention. Saved copies are available in Complete backups.");
+        if (scheduled && plan.retention() != BackupSchedule.Retention.all) {
+            try {
+                prune(plan, now);
+            } catch (IOException | RuntimeException failure) {
+                throw new ComposePlan.Invalid("Complete backup saved. Check the drive to clear older scheduled backups.");
+            }
+        }
+        return "Autark settings and " + apps.size() + " apps backed up.";
+    }
+
+    private void prune(BackupSchedule.Plan plan, Instant now) throws IOException {
+        int kept = 0;
+        for (var set : list()) {
+            if (!set.scheduled()) continue;
+            if (plan.retention() == BackupSchedule.Retention.count ? ++kept > plan.limit()
+                    : set.created().isBefore(now.minus(Duration.ofDays(plan.limit())))) delete(set.id());
+        }
+    }
+
+    void delete(String id) throws IOException {
+        var saved = read(file(id, false));
+        for (var copy : backups.list()) {
+            if (id.equals(copy.setId()) && saved.scheduled() == copy.scheduled()) backups.delete(copy.id());
+        }
+        Files.delete(file(id, false));
+    }
+
+    private record Prepared(App app, ProjectBackups.Verified verified, ComposePlan plan) {}
+
+    String restore(String id, BackupSchedule schedule, IntUnaryOperator allocate) throws IOException {
+        var saved = read(file(id, false));
+        var set = view(saved, availableCopies(backups.folder(false)));
+        require(set.complete(), "This backup is incomplete. Restore the available apps individually.");
+        var state = jobs.state().refreshNowExclusively();
+        require(!state.stale() && state.projects().isEmpty() && projects.registeredIds().isEmpty(),
+                "Restoring Autark-OS requires a clean installation with no apps.");
+        if (saved.schedule() != null) {
+            saved.schedule().validate();
+            require(saved.apps().stream().map(App::id).toList().containsAll(saved.schedule().projectIds()),
+                    "The saved schedule refers to an app outside this set.");
+        }
+        var prepared = new ArrayList<Prepared>();
+        var ports = new HashSet<Integer>();
+        // Verify all archives, port reservations and private links before writing any app data.
+        for (var member : set.members()) {
+            var app = member.app();
+            var verified = backups.verify(member.copyId());
+            var contents = verified.contents();
+            require(app.id().equals(contents.projectId()) && app.name().equals(contents.name()), "App inventory changed.");
+            String address = app.access() == Access.lan ? HostAddress.lanAddress() : "127.0.0.1";
+            require(!"localhost".equals(address), "Connect the server to the local network before restoring.");
+            var plan = ComposePlan.build(app.name(), contents.yaml(), Map.of(), null, address, port -> {
+                require(port > 0 && ports.add(port), "Check the saved app ports.");
+                return allocate.applyAsInt(port);
+            });
+            require(plan.port() == app.port() && (plan.port() == 0) == (app.access() == Access.none), "App port changed.");
+            if (app.access() == Access.privateLink) plan = projects.access.preview(plan, null);
+            if (contents.ownerManaged()) plan = plan.ownerYaml();
+            prepared.add(new Prepared(app, verified, plan));
+        }
+        int index = 0;
+        for (var item : prepared) {
+            var app = item.app();
+            progress("complete-restore", "Restore Autark-OS", ++index, prepared.size(), app.name());
+            backups.restoreNew(item.verified(), app.id(), item.plan(), app.template());
+        }
+        settings.update(saved.settings());
+        schedule.restore(saved.schedule(), Instant.now());
+        var failed = new ArrayList<String>();
+        for (var item : prepared) {
+            if (!item.app().running()) continue;
+            try {
+                projects.apply(item.app().id(), "install");
+            } catch (IOException | RuntimeException failure) {
+                failed.add(item.app().name());
+            }
+        }
+        require(failed.isEmpty(), "Data restored. Check startup and access in My Apps for " + String.join(", ", failed));
+        return "Autark settings, schedule and apps restored. Check links in My Apps.";
+    }
+}

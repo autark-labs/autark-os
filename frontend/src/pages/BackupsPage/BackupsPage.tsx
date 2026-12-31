@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  ArrowDown, ArrowUp, CalendarClock, ChevronRight, Folder, FolderOpen, HardDrive, History, Info, LayoutGrid, List,
+  ArrowDown, ArrowUp, CalendarClock, ChevronRight, Folder, FolderOpen, HardDrive, History, Info, Layers, LayoutGrid, List,
   Plus, RefreshCw, Search, Trash2, X,
 } from 'lucide-react';
 import { apiErrorMessage } from '@/api/httpClient';
@@ -30,6 +30,7 @@ import { applicationDeepLinkForManagedApp } from '../ApplicationsPage/extensions
 import { formatStorageBytes as size } from '../StoragePage/StoragePage.presentation';
 import { backupFolders, folderEntries, type AppFolder, type Entry, type SortKey } from './BackupsPage.logic';
 import { BackupScheduleDialog } from './BackupScheduleDialog';
+import { CompleteBackupsDialog } from './CompleteBackupsDialog';
 import './backups.css';
 
 type Panel =
@@ -48,6 +49,7 @@ function BackupDetails({ entry: { folder, copy }, onAction, show, disabled, driv
   const { app } = folder;
   return <>
     {copy ? <>
+      {copy.setId && <p className="text-sm">Part of a complete backup</p>}
       <dl className="divide-y divide-current/10 text-xs">
         <div><dt>Created</dt><dd>{fullDate(copy)}</dd></div>
         <div><dt>Size</dt><dd>{size(copy.bytes)}</dd></div>
@@ -71,6 +73,7 @@ export default function BackupsPage() {
   const state = useApplicationStateRepository();
   const backups = useAppBackups();
   const schedule = useBackupSchedule();
+  const [complete, setComplete] = useState(false);
   const [scheduling, setScheduling] = useState(false);
   const drive = schedule.data?.location ?? 'This server';
   const catalog = useProjectCatalog();
@@ -174,14 +177,15 @@ export default function BackupsPage() {
     <ExtensionActionTarget actionId="review-backups" routeId="backups" className="grid min-w-0 gap-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold tracking-tight sm:text-4xl">Backups</h1>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 max-sm:order-last max-sm:w-full sm:ml-auto">
+          <Button variant="outline" onClick={() => setComplete(true)}><Layers />Complete backups</Button>
           {scheduleControl}
-          <DisabledAction disabled={busy || !apps.length} reason={stale ? 'Refresh app status first.' : !apps.length ? 'Install an app to back it up.' : 'Waiting for the current operation to finish.'}>
-            <Primary size="lg" disabled={busy || !apps.length} onClick={() => show(current?.app ? { kind: 'create', app: current.app } : { kind: 'choose' })}>
-              <Plus />{current?.app ? 'Back up now' : 'New backup'}
-            </Primary>
-          </DisabledAction>
         </div>
+        <DisabledAction disabled={busy || !apps.length} reason={stale ? 'Refresh app status first.' : !apps.length ? 'Install an app to back it up.' : 'Waiting for the current operation to finish.'}>
+          <Primary size="lg" disabled={busy || !apps.length} onClick={() => show(current?.app ? { kind: 'create', app: current.app } : { kind: 'choose' })}>
+            <Plus />{current?.app ? 'Back up now' : 'New backup'}
+          </Primary>
+        </DisabledAction>
       </header>
       <div className="flex items-center gap-4 rounded-2xl border border-white/10 bg-linear-to-r from-sky-900 to-teal-900 p-4 sm:px-6">
         <FolderOpen className="hidden size-14 shrink-0 -rotate-6 fill-cyan-300/40 text-cyan-100 sm:block" />
@@ -288,6 +292,22 @@ export default function BackupsPage() {
         </div>
       </section>
     </ExtensionActionTarget>
+    {complete && <CompleteBackupsDialog appCount={apps.length} drive={drive}
+      busy={busy || active.some(job => JOB_FAMILIES.appLifecycle.includes(job.type))}
+      close={() => setComplete(false)} inspect={async id => {
+        const source = backups.data.some(c => c.id === id) ? folders : backupFolders(apps, (await backups.refetch()).data ?? []);
+        const folder = source.find(f => f.copies.some(copy => copy.id === id));
+        const copy = folder?.copies.find(c => c.id === id);
+        if (folder && copy) {
+          setComplete(false);
+          openFolder(folder.id);
+          select(id);
+          show({ kind: 'details', entry: { id, folder, copy } });
+        } else {
+          setComplete(false);
+          refresh();
+        }
+      }} />}
     <Dialog open={!!panel} onOpenChange={open => { if (!open) show(); }}>
       {panel && <ProjectDialogContent light compact onCloseAutoFocus={event => {
         event.preventDefault();
@@ -320,7 +340,7 @@ export default function BackupsPage() {
             {panelApp && <p>{projectStopped(panelApp) ? 'The app will stay stopped.' : 'Autark will restart the app automatically.'}</p>}
           </div>}
           {panel.kind === 'restore' && <p className="project-decision">The restored app will be stopped and accessible only on this server. Review it in My Apps before starting. Existing apps stay untouched.</p>}
-          {panel.kind === 'delete' && <p className="rounded-xl bg-red-50 p-4 text-red-900">This permanently deletes only this backup. Other copies and the app stay untouched.</p>}
+          {panel.kind === 'delete' && <p className="rounded-xl bg-red-50 p-4 text-red-900">This permanently deletes only this backup. {panel.copy.setId && 'Its complete backup set will become incomplete. '}Other copies and the app stay untouched.</p>}
           {failed}
         </ProjectDialogBody>
         <footer className="flex flex-wrap justify-end gap-2 border-t bg-white">

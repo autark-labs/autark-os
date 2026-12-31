@@ -18,7 +18,7 @@ async function setup(page: Page) {
   await page.route('**/api/backups/**', route => {
     const request = route.request();
     const url = request.url().split('/api/backups/')[1];
-    if (url === 'schedule') return route.fallback();
+    if (url === 'schedule' || url === 'sets') return route.fallback();
     requests.push({ url, method: request.method(), body: request.postDataJSON() });
     if (url.startsWith('projects/')) {
       const app = projects.find(project => project.id === url.slice(9))!;
@@ -146,6 +146,10 @@ for (const width of [320, 1366]) {
     await open.click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('button', { name: 'Save schedule' })).toBeDisabled();
+    await dialog.getByRole('button', { name: 'Select all' }).click();
+    await expect(dialog.getByText(/Choose apps · 4 selected/)).toBeVisible();
+    await expect(dialog.getByRole('checkbox', { name: 'Homebox' })).toBeChecked();
+    await dialog.getByRole('button', { name: 'Clear selection' }).click();
     await dialog.getByRole('checkbox', { name: 'Homebox' }).click();
     await dialog.getByLabel('Frequency').selectOption('weekly');
     await dialog.getByLabel('Day of week').selectOption('3');
@@ -193,4 +197,89 @@ test('an unavailable drive leaves the schedule and recent results accessible', a
   await expect(dialog).toContainText('Storage disconnected');
   await dialog.getByLabel('Drive for all backups').selectOption('internal');
   await expect(dialog).toContainText('Previous copies stay on the original drive');
+});
+
+test('complete schedule includes future apps and stores no fixed selection', async ({ page }) => {
+  await setup(page);
+  const saves: unknown[] = [];
+  await page.route('**/api/backups/schedule', route => {
+    if (route.request().method() === 'PUT') saves.push(route.request().postDataJSON());
+    return route.fulfill({ json: { plan: null, nextRun: null, drive: 'internal', location: 'This server', drives: [] } });
+  });
+  await page.goto('/backups');
+  await page.getByRole('button', { name: 'Schedule' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Select all' }).click();
+  await dialog.getByLabel('What to back up').selectOption('complete');
+  await expect(dialog).toContainText('every app installed at the time');
+  await expect(dialog.getByRole('checkbox', { name: 'Homebox' })).toHaveCount(0);
+  await dialog.getByLabel('Keep scheduled copies').selectOption('count');
+  await expect(dialog).toContainText('scheduled sets and their app copies');
+  await dialog.getByRole('button', { name: 'Save schedule' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(saves[0]).toMatchObject({ plan: { complete: true, projectIds: [], retention: 'count' } });
+});
+
+async function completeFixtures(page: Page, clean: boolean) {
+  await setup(page);
+  if (clean) await page.route('**/api/application-state*', route =>
+    route.fulfill({ json: { updatedAt: new Date().toISOString(), applications: [], projects: [] } }));
+  const writes: string[] = [];
+  const saved = { app: { id: 'project-0', name: 'Vaultwarden', access: 'lan', port: 18080, running: true }, copyId: 'copy-15', problem: null };
+  const missing = { app: { id: 'project-1', name: 'Homebox', access: 'server', port: 18081, running: false }, copyId: null, problem: 'Copy missing' };
+  await page.route('**/api/backups/sets**', route => {
+    const request = route.request();
+    if (request.method() === 'GET') return route.fulfill({ json: [
+      { id: 'set-2', created: new Date().toISOString(), scheduled: false, complete: false, members: [saved, missing] },
+      { id: 'set-1', created: new Date().toISOString(), scheduled: true, complete: true, members: [saved] },
+    ] });
+    writes.push(request.method() + ' ' + request.url().split('/api/backups/')[1]);
+    return route.fulfill({ json: {
+      jobId: 'job-set-' + writes.length, type: 'backup', subjectId: 'autark-all-projects', status: 'succeeded',
+      steps: [{ id: 'complete-backup' }], updatedAt: new Date().toISOString(), createdAt: new Date().toISOString(),
+    } });
+  });
+  await page.goto('/backups');
+  await page.getByRole('button', { name: 'Complete backups' }).click();
+  return writes;
+}
+
+test('complete backup reuses the app copy, explains missing members and requires confirmation to delete', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 810 });
+  const writes = await completeFixtures(page, false);
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: /Incomplete/ }).click();
+  await expect(dialog).toContainText('Copy missing');
+  await expect(dialog.getByRole('button', { name: 'Restore Autark-OS' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: /Vaultwarden/ }).click();
+  await expect(dialog).toContainText('Vaultwarden');
+  await dialog.getByRole('button', { name: 'Restore as new app' }).click();
+  await expect(dialog).toContainText('Copy copy-15');
+  await dialog.getByRole('button', { name: 'Restore as new app' }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole('button', { name: 'Complete backups' }).click();
+  await dialog.getByRole('button', { name: /Scheduled/ }).click();
+  await expect(dialog).toContainText('requires a clean installation');
+  await dialog.getByRole('button', { name: 'Delete set' }).click();
+  await expect(dialog).toContainText('permanently deletes');
+  expect(writes).toEqual([]);
+  await dialog.getByRole('button', { name: 'Delete set and copies' }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole('button', { name: 'Complete backups' }).click();
+  await dialog.getByRole('button', { name: 'Run complete backup' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(writes).toEqual(['DELETE sets/set-1?confirmed=true', 'POST sets']);
+});
+
+test('whole restore previews access and requires a clean installation and confirmation', async ({ page }) => {
+  const writes = await completeFixtures(page, true);
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: /Scheduled/ }).click();
+  await dialog.getByRole('button', { name: 'Restore Autark-OS' }).click();
+  await expect(dialog).toContainText('Running · Local network · 18080');
+  await expect(dialog).toContainText('current admin login');
+  expect(writes).toEqual([]);
+  await dialog.getByRole('button', { name: 'Restore settings and apps' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(writes).toEqual(['POST sets/set-1/restore']);
 });

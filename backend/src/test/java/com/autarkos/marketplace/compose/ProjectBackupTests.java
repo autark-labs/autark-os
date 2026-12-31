@@ -113,8 +113,9 @@ class ProjectBackupTests {
         var layout = new RuntimeLayout(settings);
         var jobs = new AutarkOsJobService(JpaTestRepositories.jobRepository(layout), Runnable::run, false);
         var runner = new ProjectBackupJobs(new RecoveryOperationCoordinator(), jobs, state);
-        var schedule = new BackupSchedule(JpaTestRepositories.projectSettingsRepository(layout), backups, destination, runner);
-        var controller = new ProjectBackupController(backups, schedule, runner, state, mock(ComposeController.class));
+        var complete = new CompleteBackups(backups, projects, JpaTestRepositories.defaultProjectSettings(), runner);
+        var schedule = new BackupSchedule(JpaTestRepositories.projectSettingsRepository(layout), backups, destination, runner, complete);
+        var controller = new ProjectBackupController(backups, schedule, runner, state, mock(ComposeController.class), complete);
         var mvc = MockMvcBuilders.standaloneSetup(controller).build();
         mvc.perform(post("/api/backups/projects/" + ID).contentType("application/json").content("{}")).andExpect(status().isOk());
         assertThat(backups.list()).isEmpty();
@@ -139,7 +140,7 @@ class ProjectBackupTests {
                 "internal", "ready", root.toString(), "/", "local", "ext4", true, true, 1L << 30,
                 false, "Ready", "", Instant.now()));
         var request = """
-                {"plan":{"enabled":true,"projectIds":["%s"],"frequency":"daily","time":"02:15",
+                {"plan":{"enabled":true,"complete":false,"projectIds":["%s"],"frequency":"daily","time":"02:15",
                   "weekday":1,"zone":"UTC","retention":"count","limit":1}}
                 """;
         mvc.perform(put("/api/backups/schedule").contentType("application/json").content(request.formatted(NEW)))
@@ -155,6 +156,129 @@ class ProjectBackupTests {
         assertThat(running).isTrue();
         assertThat(backups.list()).hasSize(2).filteredOn(ProjectBackups.Copy::scheduled).hasSize(1);
         assertThat(jobs.list()).hasSize(4).allMatch(job -> "succeeded".equals(job.status()));
+
+        when(state.refreshNowExclusively()).thenReturn(snapshot);
+        mvc.perform(post("/api/backups/sets").contentType("application/json").content("{}")).andExpect(status().isOk());
+        assertThatThrownBy(() -> jobs.start("stop_app", ID, List.of(), () -> null))
+                .isInstanceOf(com.autarkos.jobs.JobConflictException.class);
+        jobs.runQueuedJobsNow();
+        var set = complete.list().getFirst();
+        assertThat(set.complete()).isTrue();
+        String body = mvc.perform(get("/api/backups/sets")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(body).contains("Vaultwarden", set.members().getFirst().copyId()).doesNotContain("private-value", "timeZone", "env");
+        String setPath = "/api/backups/sets/" + set.id();
+        mvc.perform(post(setPath + "/restore").contentType("application/json").content("{\"confirmed\":false}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(delete(setPath).param("confirmed", "false")).andExpect(status().isBadRequest());
+        var all = new BackupSchedule.Plan(true, List.of(), BackupSchedule.Frequency.daily, "02:00", 1, "UTC",
+                BackupSchedule.Retention.all, 1, true);
+        var next = schedule.configure(new BackupSchedule.Update(all, null), due).nextRun();
+        schedule.dispatch(next);
+        schedule.dispatch(next);
+        jobs.runQueuedJobsNow();
+        assertThat(complete.list()).hasSize(2).filteredOn(CompleteBackups.View::scheduled).hasSize(1);
+    }
+
+    @Test
+    void completeBackupUsesExactAppCopiesAndRecoversOnFreshInstallation() throws Exception {
+        var state = mock(ApplicationStateService.class);
+        var runner = new ProjectBackupJobs(new RecoveryOperationCoordinator(), mock(AutarkOsJobService.class), state);
+        var settings = JpaTestRepositories.defaultProjectSettings();
+        var sets = new CompleteBackups(backups, projects, settings, runner);
+        var plan = new BackupSchedule.Plan(true, List.of(ID), BackupSchedule.Frequency.daily, "02:00", 1,
+                "UTC", BackupSchedule.Retention.all, 1, false);
+        projects.create(NEW, ComposePlan.build("Homebox", "services: {web: {image: example/web, ports: [80]}}",
+                Map.of(), null, "127.0.0.1", ignored -> 18081), "homebox");
+        running = true;
+        var snapshot = new ApplicationState(List.of(), Instant.now(), "idle", null, null, false, "", null,
+                projects.views(inventory.requireFresh()));
+        when(state.refreshNowExclusively()).thenReturn(snapshot);
+        String keys = Files.readString(env);
+        sets.create(plan, false);
+        assertThat(running).isTrue();
+        var saved = sets.list().getFirst();
+        assertThat(saved.complete()).isTrue();
+        assertThat(saved.members()).hasSize(2).extracting(CompleteBackups.Member::copyId)
+                .containsExactlyInAnyOrderElementsOf(backups.list().stream().map(ProjectBackups.Copy::id).toList());
+        assertThatThrownBy(() -> sets.restore(saved.id(), mock(BackupSchedule.class), p -> p))
+                .isInstanceOf(ComposePlan.Invalid.class).hasMessageContaining("clean installation");
+
+        var freshLayout = mock(RuntimeLayout.class);
+        var freshRoot = Files.createDirectory(root.resolve("fresh"));
+        when(freshLayout.runtimeRoot()).thenReturn(freshRoot);
+        var identity = new AutarkOsIdentity("new-server", "new", freshRoot.toString(), "hash", Instant.now(), 1);
+        var owner = new DockerOwnershipService(() -> identity, () -> "new", false);
+        var freshProjects = new ComposeProjects(freshLayout, owner, inventory, docker, commands, null, volumes);
+        var freshCopies = new ProjectBackups(freshProjects, volumes, freshLayout, destination);
+        var freshSettings = mock(com.autarkos.system.ProjectSettingsService.class);
+        var freshSets = new CompleteBackups(freshCopies, freshProjects, freshSettings, runner);
+        var schedule = mock(BackupSchedule.class);
+        when(state.refreshNowExclusively()).thenReturn(new ApplicationState(List.of(), Instant.now()));
+        var target = folders("fresh-volumes");
+        when(volumes.open(eq(ID), eq(target.keySet()), anyString())).thenReturn(target);
+        running = false;
+        when(commands.run(any(String[].class))).thenReturn(new CommandExecutionResult(0, ""));
+        when(docker.pull(any(), anyString())).thenReturn(new DockerComposeResult(0, List.of()));
+        when(docker.up(any(), anyString())).thenReturn(new DockerComposeResult(0, List.of()));
+        try (var host = mockStatic(com.autarkos.network.HostAddress.class)) {
+            host.when(com.autarkos.network.HostAddress::lanAddress).thenReturn("192.168.1.88");
+            assertThatThrownBy(() -> freshSets.restore(saved.id(), schedule, p -> {
+                if (p == 18081) throw new ComposePlan.Invalid("Port conflict");
+                return p;
+            })).hasMessage("Port conflict");
+            assertThat(freshProjects.registeredIds()).isEmpty();
+            freshSets.restore(saved.id(), schedule, p -> p);
+        }
+        var restored = freshProjects.current(ID, null);
+        assertThat(restored.instance()).isEqualTo("new-server");
+        assertThat(restored.template()).isEqualTo("example");
+        assertThat(restored.plan().yaml()).contains("192.168.1.88:18080:80", "private-value");
+        assertThat(freshProjects.current(NEW, null).plan().yaml()).contains("127.0.0.1:18081:80");
+        assertThat(Files.readString(freshRoot.resolve("projects/" + ID + "/.env"))).isEqualTo(keys);
+        assertThat(Files.readString(target.get("data").resolve("photos/item"))).isEqualTo("old data");
+        verify(docker).up(any(), eq(owner.composeProject(ID)));
+        verify(docker, never()).up(any(), eq(owner.composeProject(NEW)));
+        verify(freshSettings).update(settings.current());
+        verify(schedule).restore(eq(plan), any());
+        backups.delete(saved.members().getFirst().copyId());
+        assertThat(sets.list().getFirst().complete()).isFalse();
+        assertThat(backups.list()).hasSize(1);
+    }
+
+    @Test
+    void failedMemberKeepsTheOtherCopyAndScheduledRetentionPreservesManualSets() throws Exception {
+        var state = mock(ApplicationStateService.class);
+        var runner = new ProjectBackupJobs(new RecoveryOperationCoordinator(), mock(AutarkOsJobService.class), state);
+        var sets = new CompleteBackups(backups, projects, JpaTestRepositories.defaultProjectSettings(), runner);
+        projects.create(NEW, ComposePlan.build("Example", "services: {web: {image: example/web}}",
+                Map.of(), null, "127.0.0.1", ignored -> 0), null);
+        var snapshot = new ApplicationState(List.of(), Instant.now(), "idle",
+                null, null, false, "", null, projects.views(inventory.requireFresh()));
+        when(state.refreshNowExclusively()).thenReturn(snapshot);
+        var plan = new BackupSchedule.Plan(true, List.of(), BackupSchedule.Frequency.daily, "03:00", 1,
+                "UTC", BackupSchedule.Retention.count, 1, true);
+        sets.create(plan, false);
+        var manual = sets.list().getFirst();
+        sets.create(plan, true);
+        sets.create(plan, true);
+        assertThat(sets.list()).hasSize(2).contains(manual);
+        backups.scheduledBackup(ID, BackupSchedule.Retention.count, 1);
+        backups.scheduledBackup(ID, BackupSchedule.Retention.count, 1);
+        assertThat(sets.list()).allMatch(CompleteBackups.View::complete);
+        Files.delete(env);
+        assertThatThrownBy(() -> sets.create(plan, true)).hasMessageContaining("Incomplete backup");
+        var partial = sets.list().getFirst();
+        assertThat(partial.complete()).isFalse();
+        assertThat(sets.list()).hasSize(3);
+        assertThatThrownBy(() -> sets.restore(partial.id(), mock(BackupSchedule.class), p -> p))
+                .hasMessageContaining("incomplete");
+        var member = partial.members().stream().filter(m -> m.copyId() != null).findFirst().orElseThrow();
+        String target = "project-" + "d".repeat(32);
+        backups.restore(member.copyId(), target, false, () -> 0);
+        assertThat(projects.current(target, null).plan().name()).isEqualTo("Example (restored)");
+        sets.delete(partial.id());
+        assertThat(sets.list()).hasSize(2).contains(manual);
+        assertThat(backups.list()).hasSize(5);
     }
 
     @Test

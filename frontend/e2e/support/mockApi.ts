@@ -435,6 +435,7 @@ function defaultResponse(pathname: string, method: string, scenario: FixtureScen
   if (pathname === '/api/network/private-access/reconciliation') return reconciliation;
   if (pathname === '/api/network/tailscale/connect-guide') return { headline: 'Tailscale is connected', summary: 'Private links are ready to use.', steps: ['Open Tailscale from the app header.'], installUrl: 'https://tailscale.com/download', connectCommand: 'sudo tailscale up', advancedNote: 'Fixture guide' };
   if (pathname === '/api/network/devices/access') return { status: 'ready', headline: 'Trusted devices can reach private apps', summary: 'One device is online.', tailscale: networkStatus, privateAccess: reconciliation, devices: [], onboardingSteps: [], checkedAt: fixedAt };
+  if (pathname === '/api/backups/sets') return [];
   if (pathname === '/api/backups/schedule') return { plan: null, nextRun: null, drive: 'internal', location: 'This server', drives: [] };
   if (pathname === '/api/backups') return scenario === 'empty' ? [] : [
     { id: 'copy-101', projectId: 'project-example', name: managedApp.name, created: fixedAt, bytes: 28_800_000 },

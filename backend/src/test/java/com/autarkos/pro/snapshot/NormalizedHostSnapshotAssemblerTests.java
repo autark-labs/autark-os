@@ -45,9 +45,9 @@ class NormalizedHostSnapshotAssemblerTests {
         when(source.applications()).thenReturn(new ApplicationState(List.of(), NOW, "idle", null, null,
                 false, "", null, List.of(project)));
         when(source.backups()).thenReturn(List.of(
-                new ProjectBackups.Copy("private-one", project.id(), project.name(), NOW.minusSeconds(5), 10, false),
-                new ProjectBackups.Copy("private-two", project.id(), project.name(), NOW, 12, false),
-                new ProjectBackups.Copy("private-three", "project-old", project.name(), NOW, 12, false)));
+                new ProjectBackups.Copy("private-one", project.id(), project.name(), NOW.minusSeconds(5), 10, false, null),
+                new ProjectBackups.Copy("private-two", project.id(), project.name(), NOW, 12, false, null),
+                new ProjectBackups.Copy("private-three", "project-old", project.name(), NOW, 12, false, null)));
 
         var snapshot = assembler(source).assemble();
         assertThat(snapshot.backups().apps()).singleElement().satisfies(app -> {

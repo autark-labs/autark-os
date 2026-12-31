@@ -11,24 +11,55 @@ import com.autarkos.jobs.AutarkOsJob;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import static com.autarkos.jobs.AutarkOsJobService.ALL_PROJECTS;
 import static com.autarkos.marketplace.compose.ComposePlan.require;
 
 @RestController
 @RequestMapping("/api/backups")
 class ProjectBackupController {
     private final ProjectBackups backups;
+    private final CompleteBackups complete;
     private final BackupSchedule schedule;
     private final ProjectBackupJobs jobs;
     private final ApplicationStateService state;
     private final ComposeController compose;
 
     ProjectBackupController(ProjectBackups backups, BackupSchedule schedule, ProjectBackupJobs jobs,
-                            ApplicationStateService state, ComposeController compose) {
+                            ApplicationStateService state, ComposeController compose, CompleteBackups complete) {
         this.backups = backups;
+        this.complete = complete;
         this.schedule = schedule;
         this.jobs = jobs;
         this.state = state;
         this.compose = compose;
+    }
+
+    @GetMapping("/sets")
+    List<CompleteBackups.View> sets() throws IOException {
+        return complete.list();
+    }
+
+    @PostMapping(value = "/sets", consumes = "application/json")
+    AutarkOsJob completeBackup() throws IOException {
+        return complete.submit(schedule.current(), null);
+    }
+
+    record Confirmation(boolean confirmed) {}
+
+    @PostMapping(value = "/sets/{id}/restore", consumes = "application/json")
+    AutarkOsJob restoreSet(@PathVariable String id, @RequestBody Confirmation request) {
+        require(request.confirmed(), "Confirm restoring Autark-OS on this clean installation.");
+        return jobs.submit(ALL_PROJECTS, "complete-restore", "Restore Autark-OS", Operation.RESTORE,
+                () -> complete.restore(id, schedule, compose::allocate));
+    }
+
+    @DeleteMapping("/sets/{id}")
+    AutarkOsJob deleteSet(@PathVariable String id, @RequestParam boolean confirmed) {
+        require(confirmed, "Confirm deletion of this set and its app copies.");
+        return jobs.submit(ALL_PROJECTS, "delete-backup", "Delete backup for Autark-OS", Operation.BACKUP_RETENTION, () -> {
+            complete.delete(id);
+            return "Complete backup deleted.";
+        });
     }
 
     @GetMapping("/schedule")

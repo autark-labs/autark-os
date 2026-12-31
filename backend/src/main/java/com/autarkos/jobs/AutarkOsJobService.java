@@ -350,9 +350,15 @@ public class AutarkOsJobService {
         }
         return repository.activeJobs().stream()
                 .map(this::toDomain)
-                .filter(job -> requestedResource.equals(resourceKey(job.type(), job.subjectId())))
+                .filter(job -> {
+                    String active = resourceKey(job.type(), job.subjectId());
+                    return requestedResource.equals(active) || (requestedResource.startsWith("app:") && active.startsWith("app:")
+                            && (ALL_PROJECTS.equals(subjectId) || ALL_PROJECTS.equals(job.subjectId())));
+                })
                 .findFirst();
     }
+
+    public static final String ALL_PROJECTS = "autark-all-projects";
 
     private String resourceKey(String type, String subjectId) {
         String subject = AutarkOsJobs.blankToNull(subjectId);

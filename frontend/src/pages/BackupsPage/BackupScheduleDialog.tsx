@@ -23,12 +23,12 @@ export function BackupScheduleDialog({ schedule, folders, recent, close }: {
   const [plan, setPlan] = useState<SchedulePlan>(() => schedule.plan ? {
     ...schedule.plan, projectIds: schedule.plan.projectIds.filter(id => apps.some(app => app.id === id)),
   } : {
-    enabled: !!apps.length, frequency: 'daily', weekday: 1, time: '02:00',
+    enabled: !!apps.length, complete: false, frequency: 'daily', weekday: 1, time: '02:00',
     zone: Intl.DateTimeFormat().resolvedOptions().timeZone, projectIds: [], retention: 'all', limit: 7,
   });
   const patch = (changes: Partial<SchedulePlan>) => setPlan(current => ({ ...current, ...changes }));
   const invalidLimit = !Number.isInteger(plan.limit) || plan.limit < 1 || plan.limit > 9999;
-  const invalid = plan.enabled && (!plan.projectIds.length || !plan.time || (plan.retention !== 'all' && invalidLimit));
+  const invalid = plan.enabled && ((!plan.complete && !plan.projectIds.length) || !plan.time || (plan.retention !== 'all' && invalidLimit));
   const hourly = plan.frequency === 'hourly';
 
   return <Dialog open onOpenChange={open => { if (!open && !save.isPending) close(); }}>
@@ -43,8 +43,23 @@ export function BackupScheduleDialog({ schedule, folders, recent, close }: {
           Automatic backups
         </label>
         {plan.enabled ? <>
-          <fieldset>
-            <legend className="mb-2 text-sm font-semibold">Choose apps · {plan.projectIds.length} selected</legend>
+          <label className="grid gap-2 text-sm font-semibold">What to back up
+            <select className={field} value={plan.complete ? 'complete' : 'apps'}
+              onChange={e => patch({ complete: e.target.value === 'complete' })}>
+              <option value="apps">Selected apps</option>
+              <option value="complete">Complete Autark-OS</option>
+            </select>
+          </label>
+          {plan.complete ? <p className="text-sm">Includes Autark settings, this schedule and every app installed at the time of each run.</p> : <fieldset>
+            <legend className="mb-2 w-full text-sm font-semibold">
+              <span className="flex flex-wrap items-center justify-between gap-1">
+                Choose apps · {plan.projectIds.length} selected
+                {!!apps.length && <Button variant="outline" size="sm"
+                  onClick={() => patch({ projectIds: plan.projectIds.length === apps.length ? [] : apps.map(app => app.id) })}>
+                  {plan.projectIds.length === apps.length ? 'Clear selection' : 'Select all'}
+                </Button>}
+              </span>
+            </legend>
             <div className="grid gap-1 sm:grid-cols-2">
               {apps.map(app => <label key={app.id} className="flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border bg-white p-2 text-sm">
                 <Checkbox checked={plan.projectIds.includes(app.id)} onCheckedChange={checked => patch({
@@ -54,7 +69,7 @@ export function BackupScheduleDialog({ schedule, folders, recent, close }: {
               </label>)}
               {!apps.length && <p className="text-sm">Install an app to schedule backups.</p>}
             </div>
-          </fieldset>
+          </fieldset>}
           <fieldset className="flex flex-wrap gap-2">
             <legend className="mb-2 text-sm font-semibold">When · {plan.zone}</legend>
             <select className={field} aria-label="Frequency" value={plan.frequency}
@@ -72,7 +87,7 @@ export function BackupScheduleDialog({ schedule, folders, recent, close }: {
             </select> : <input type="time" aria-label="Backup time" className={field} value={plan.time} onChange={e => patch({ time: e.target.value })} />}
           </fieldset>
           <fieldset className="flex flex-wrap items-center gap-2">
-            <legend className="mb-2 text-sm font-semibold">Scheduled copies per app</legend>
+            <legend className="mb-2 text-sm font-semibold">{plan.complete ? 'Scheduled complete backups' : 'Scheduled copies per app'}</legend>
             <select className={field} aria-label="Keep scheduled copies" value={plan.retention}
               onChange={e => patch({ retention: e.target.value as SchedulePlan['retention'] })}>
               <option value="all">Keep all</option><option value="count">Keep the latest</option><option value="days">Keep for</option>
@@ -80,10 +95,12 @@ export function BackupScheduleDialog({ schedule, folders, recent, close }: {
             {plan.retention !== 'all' && <>
               <Input type="number" min={1} max={9999} className="w-24" aria-label="Retention limit" value={plan.limit || ''}
                 onChange={e => patch({ limit: Number(e.target.value) })} />
-              <span className="text-sm">{plan.retention === 'count' ? 'copies' : 'days'}</span>
+              <span className="text-sm">{plan.retention === 'count' ? plan.complete ? 'sets' : 'copies' : 'days'}</span>
             </>}
             {plan.retention !== 'all' && invalidLimit && <p role="alert" className="text-sm text-red-800">Enter a whole number from 1 to 9,999.</p>}
-            <p className="basis-full text-sm text-slate-600">{plan.retention !== 'all' && 'After a successful backup, Autark deletes older scheduled copies beyond this limit. '}Manual and safety copies are always kept.</p>
+            <p className="basis-full text-sm text-slate-600">{plan.retention !== 'all' && (plan.complete
+              ? 'After a successful run, Autark deletes older scheduled sets and their app copies beyond this limit. '
+              : 'After a successful backup, Autark deletes older scheduled copies beyond this limit. ')}Manual and safety copies are always kept.</p>
           </fieldset>
         </> : <p className="text-sm">Saving with automatic backups off keeps all existing copies and stops future runs.</p>}
         <label className="grid gap-2 text-sm font-semibold">Drive for all backups
@@ -109,7 +126,7 @@ export function BackupScheduleDialog({ schedule, folders, recent, close }: {
         <Button variant="outline" disabled={save.isPending} onClick={close}>Cancel</Button>
         <Button className="project-primary" disabled={save.isPending || invalid}
           onClick={() => save.mutate({
-            plan: plan.enabled ? plan : { ...plan, time: plan.time || '02:00', limit: invalidLimit ? 7 : plan.limit },
+            plan: { ...plan, projectIds: plan.complete ? [] : plan.projectIds, time: plan.time || '02:00', limit: invalidLimit ? 7 : plan.limit },
             changeDriveTo: drive || null,
           }, { onSuccess: close })}>
           {save.isPending ? 'Saving…' : plan.enabled ? 'Save schedule' : 'Save changes'}

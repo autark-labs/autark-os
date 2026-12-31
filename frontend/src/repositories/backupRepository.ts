@@ -17,6 +17,10 @@ export function useAppBackups(enabled = true) {
   return useQuery({ ...backupOptions, enabled });
 }
 
+export function useBackupSets() {
+  return useQuery({ queryKey: ['backups', 'sets'], queryFn: BackupAPIClient.sets, refetchInterval: 30_000 });
+}
+
 export function useBackupAction() {
   const queryClient = useQueryClient();
   return useMutation({
