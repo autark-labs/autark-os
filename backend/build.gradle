@@ -53,6 +53,7 @@ tasks.register('buildFrontend', Exec) {
 	workingDir frontendDir
 	commandLine 'yarn', 'build'
 	inputs.files('src/main/resources/beta-scope.json', 'src/main/resources/spa-route-manifest.json')
+	inputs.files(fileTree('../docs/branding') { include 'logos/*.svg', 'motion/frames.mjs' })
 	inputs.files(fileTree(frontendDir) {
 		exclude 'node_modules/**'
 		exclude 'dist/**'

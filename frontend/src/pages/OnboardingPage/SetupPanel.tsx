@@ -1,6 +1,7 @@
 import type { ReactNode, SyntheticEvent } from 'react';
 import { HomeScene } from '@/components/autark-os/HomeScene';
 import { centerInDialog } from '@/components/autark-os/ProjectDialogContent';
+import { AutarkLogo } from '@/layout/Brand';
 import { SetupProgress } from './SetupProgress';
 
 type SetupPanelProps = {
@@ -19,10 +20,7 @@ export function SetupPanel({ step, title, children, actions }: SetupPanelProps) 
     <main className="relative isolate flex min-h-dvh items-center justify-center overflow-hidden bg-indigo-950 px-3 py-4">
       <HomeScene className="pointer-events-none absolute right-0 bottom-0 -z-10 w-full min-w-[94rem] mask-t-from-75%" />
       <div className="w-full min-w-0 max-w-[30.625rem]">
-        <div className="mb-5 flex items-center justify-center gap-2.5 text-lg font-bold tracking-tight text-white">
-          <span aria-hidden="true" className="grid size-9 place-items-center rounded-xl bg-linear-to-br from-cyan-100 to-cyan-300 font-extrabold text-slate-950">A</span>
-          Autark-OS
-        </div>
+        <AutarkLogo className="mx-auto mb-5 h-9 w-48" />
         <section aria-labelledby="setup-heading" className="project-light flex max-h-[calc(100dvh-5.5rem)] flex-col overflow-hidden rounded-3xl text-sm shadow-2xl">
           <div key={step} className="project-scroll min-h-0 leading-5">
             {step && <SetupProgress current={step} />}

@@ -63,9 +63,14 @@ the bays, the case turns cyan and the Autark-OS name fades in.
 Both silent MP4s are 1600 × 900 at 60 fps. They hold the opening and closing
 frames for viewing. The durations above describe the animation itself.
 
-For first sign-in, play once, allow immediate skip and let the dashboard load
-independently. With reduced motion enabled, show the final logo immediately.
-The kit documents the intended experience. It does not change sign-in behavior.
+The console plays **Door to bays** on the first visit in each browser profile
+at each server address. The app loads in parallel. Select **Skip intro** or
+press Escape to close it. Select the Autark-OS logo on sign-in, during setup
+or in the sidebar to replay it without leaving the current page.
+
+Reduced motion disables automatic playback. If browser storage is unavailable,
+the intro stays off until you request a replay. The shorter **Into the bays**
+is available for product introductions.
 
 ### Reuse the vector motion
 

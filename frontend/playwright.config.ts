@@ -21,6 +21,11 @@ export default defineConfig({
     ...devices['Desktop Chrome'],
     baseURL: 'http://127.0.0.1:4173',
     colorScheme: 'dark',
+    // Most journeys start in a returning browser. The intro tests start with empty storage.
+    storageState: {
+      cookies: [],
+      origins: [{ origin: 'http://127.0.0.1:4173', localStorage: [{ name: 'autark-os.introSeen', value: 'true' }] }],
+    },
     locale: 'en-US',
     screenshot: 'only-on-failure',
     timezoneId: 'America/Chicago',

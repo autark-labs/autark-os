@@ -41,7 +41,8 @@ test('mobile drawer returns focus, closes on navigation and retains access to Se
   await menu.press('Enter');
   const drawer = page.getByRole('dialog', { name: 'Navigation' });
   await drawer.getByRole('button', { name: 'Advanced' }).click();
-  await expect(drawer.getByRole('link')).toHaveCount(8);
+  await expect(drawer.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link')).toHaveCount(8);
+  await expect(drawer.getByRole('navigation', { name: 'Project links' }).getByRole('link')).toHaveCount(2);
   await drawer.getByRole('button', { name: 'Open settings' }).click();
   await expect(page.getByRole('dialog', { name: 'Autark-OS settings' })).toBeVisible();
   await page.keyboard.press('Escape');
