@@ -30,11 +30,12 @@ Open a dated set to see the results. **Incomplete** means the set cannot restore
 
 ## Restore on a clean installation
 
-1. Set up Autark-OS and sign in on the new server. Leave My Apps empty. Mount the backup drive and choose it under **Backups → Schedule**. You can leave automatic backups off when selecting a drive.
-2. Make sure the original app ports are free. Connect the local network for LAN apps and set up Tailscale with HTTPS for private apps. The server needs access to the image registries to start apps.
-3. Open **Complete backups**, select a complete set, then choose **Restore Autark-OS**. Review which apps will start and where they will be reachable. Only confirm if you trust the backup drive and its contents.
-4. Autark checks archives and access before restoring files. It restores preferences, the schedule and apps, then starts the apps that were running. Server-only apps stay local. LAN apps use the current server address. Private links use the new server’s Tailscale name.
-5. Check **My Apps** and **Access**, sign in to a restored app and verify a known item. Check the next run in **Backups**. If startup fails, inspect the app in My Apps before retrying.
+1. Install Autark-OS on clean Debian, set a new administrator password and finish setup. Leave My Apps empty.
+2. Mount the original backup drive read-write under `/mnt`, `/media` or `/run/media`. Keep the `autark-os-backups` folder at the root of that drive. Make sure the drive will mount again after a reboot. In **Backups → Schedule**, select the drive and save. You can leave automatic backups off for this step.
+3. Make sure the original app ports are free. Connect the local network for LAN apps and set up Tailscale with HTTPS for private apps. The server needs access to the image registries to start apps.
+4. Open **Complete backups**, select a complete set, then choose **Restore Autark-OS**. Review which apps will start and where they will be reachable. Only confirm if you trust the backup drive and its contents.
+5. Autark checks archives and access before restoring files. It restores preferences, the schedule and apps, then starts the apps that were running. Server-only apps stay local. LAN apps use the current server address. Private links use the new server’s Tailscale name.
+6. Check **My Apps** and **Access**, sign in to a restored app and verify a known item. Check the destination, next run and retention in **Backups**. Repeat these checks after rebooting the new server. If startup fails, inspect the app in My Apps before retrying.
 
 Your new administrator login, server identity, drive selection and Tailscale account stay in place. A complete backup covers Autark-managed apps and preferences. It does not image Debian, copy Docker images or migrate host credentials. Keep the entire backup directory together.
 
@@ -55,4 +56,15 @@ Autark copies the project’s Compose settings, generated secrets, and files and
 
 The default destination is the server’s private runtime folder under `backups/projects/`. Local backups are unencrypted and contain secrets. Restrict access to the drive. A copy on the same drive cannot recover from failure of that drive. Leave space for the saved data, a working copy during restore and a safety copy before replacement.
 
-The next [recovery milestone](roadmap.md#ce-recovery-milestones) is a full recovery rehearsal on clean Debian. Older export formats cannot be imported.
+## Recovery rehearsal
+
+[CE-R4](roadmap.md#ce-recovery-milestones) passed on 2026-12-31 UTC with build `0.9.1-beta.39-local.6` (`bb04c4da`). Two separate Debian 12.15 AMD64 VMs used the same installer. Only the ext4 backup drive moved between them. The second VM had a fresh administrator account and an empty library. The complete set restored through the Backups page.
+
+After rebooting the second VM, we verified the following.
+
+- **Homebox** started on LAN port 18080. The original login and API key both retrieved the saved inventory item. The generated secret file matched the original and retained owner-only access.
+- **Workshop** served its saved file on server-only port 18081. **Archive** stayed stopped until started manually, then served its own file on server-only port 18082.
+- All three app IDs were preserved. The new server owned the restored projects and kept its new administrator login. The device name, time zone, units and clock format matched the source.
+- The backup drive mounted at boot. The daily complete schedule, 02:15 UTC next run and three-set retention limit matched the source. We then switched to an hourly schedule. The next automatic run saved all three apps and kept the original manual set.
+
+This test covered LAN and server-only access on the same Autark build. Private Tailscale links and upgrades between versions were outside the rehearsal. Older export formats cannot be imported.
