@@ -143,7 +143,7 @@ export function useCurrentActivity() {
   return state;
 }
 
-export function NotificationCenterPopover({ compact = false }: { compact?: boolean }) {
+export function NotificationCenterPopover() {
   const { jobs, recommendation, unsaved, saveReceipt, current, active, unavailable, checking, dismissRecommendation, dismissalSessionOnly } = useCurrentActivity();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState('now');
@@ -222,9 +222,14 @@ export function NotificationCenterPopover({ compact = false }: { compact?: boole
 
   return <Popover modal open={open} onOpenChange={(next) => { setOpen(next); if (next) dismissActionPopup(); }}>
     <PopoverTrigger asChild>
-      <Button aria-label={`Open activity: ${summary}`} variant="outline" className={cn('h-8 gap-2 text-xs', compact ? 'w-8 px-0' : 'w-36 justify-start', (unavailable || current) && 'text-amber-600 dark:text-amber-200')}>
-        <Icon className={cn('size-4 shrink-0', active.length > 0 && !unavailable && !current && 'animate-spin motion-reduce:animate-none')} />
-        <span className={compact ? 'sr-only' : 'truncate'}>{summary}</span>
+      <Button aria-label={`Open activity: ${summary}`} title={summary === 'Activity' ? summary : 'Activity · ' + summary}
+        variant="ghost" className="shell-action relative">
+        <Bell />
+        {(current || unavailable || active.length > 0) && (
+          <Icon className={cn('absolute top-0 right-0 size-3.5! rounded-full bg-slate-900',
+            current || unavailable ? 'text-amber-200' : 'animate-spin text-cyan-200 motion-reduce:animate-none')} />
+        )}
+        {activeLabel && <span className="hidden text-xs xl:inline">{activeLabel}</span>}
       </Button>
     </PopoverTrigger>
     <PopoverContent aria-label="Activity" align="end" collisionPadding={12} sideOffset={10} onCloseAutoFocus={(event) => {

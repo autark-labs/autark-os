@@ -1,150 +1,161 @@
-import { AppBrowserLink } from '@/components/autark-os/AppBrowserLink';
-import { useMemo } from 'react';
-import { Boxes, CheckCircle2, CircleAlert, ExternalLink } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { useRef, useState, type ReactNode } from 'react';
+import { Boxes, Check, CircleAlert, ExternalLink, Loader2, Server, Settings } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
 import { AdminSessionControl } from '@/components/autark-os/AdminSessionControl';
+import { AppBrowserLink } from '@/components/autark-os/AppBrowserLink';
+import { ApplicationStateNotice } from '@/components/autark-os/ApplicationStateNotice';
 import { NotificationCenterPopover } from '@/components/autark-os/NotificationCenter';
 import { TailscaleControlPopover } from '@/components/autark-os/TailscaleControlPopover';
 import { ThemeSelectorPopover } from '@/components/autark-os/ThemeSelectorPopover';
 import { Button } from '@/components/ui/button';
-import {
-  Popover,
-  PopoverContent,
-  PopoverDescription,
-  PopoverHeader,
-  PopoverTitle,
-  PopoverTrigger,
-} from '@/components/ui/popover';
-import { ApplicationStateNotice } from '@/components/autark-os/ApplicationStateNotice';
+import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
+import { useSettingsDialog } from '@/contexts/SettingsDialogContext';
 import { cn } from '@/lib/utils';
 import { useSystemDoctorQuery } from '@/repositories/systemRepository';
 import type { SystemSetupCheck } from '@/types/system';
+import { useServerIdentity } from './useServerIdentity';
 
-type HeaderService = {
-  id: 'docker';
-  label: string;
-  healthyLabel: string;
-  needsAttentionLabel: string;
-  healthySummary: string;
-  needsAttentionSummary: string;
-  check: SystemSetupCheck | null;
-  href: string;
-  externalHref: string;
-  externalLabel: string;
-  command: string;
-  optional: boolean;
-  icon: typeof Boxes;
-};
-
-function SystemStatusHeader({ advanced }: { advanced: boolean }) {
-  const doctorQuery = useSystemDoctorQuery();
-  const doctor = doctorQuery.data ?? null;
-  const loading = doctorQuery.isLoading;
-  const error = doctorQuery.error;
-
-  const checksById = useMemo(() => new Map((doctor?.checks ?? []).map((check) => [check.id, check])), [doctor?.checks]);
-  const dockerCheck = checksById.get('docker') ?? null;
-  const checkedAt = doctor?.checkedAt ? formatCheckedAt(doctor.checkedAt) : loading ? 'Checking now' : 'Status unavailable';
-
-  const dockerService: HeaderService = {
-      id: 'docker',
-      label: 'Docker',
-      healthyLabel: 'Ready',
-      needsAttentionLabel: 'Needs setup',
-      healthySummary: 'Docker is reachable and ready for Discover installs.',
-      needsAttentionSummary: 'Docker is required before Autark-OS can install and run apps.',
-      check: dockerCheck,
-      href: '/diagnostics',
-      externalHref: 'https://docs.docker.com/engine/',
-      externalLabel: 'Docker docs',
-      command: dockerCheck?.actionCommand || 'autark-os doctor',
-      optional: false,
-      icon: Boxes,
-    };
+function SystemStatusHeader({ children, desktop }: { children: ReactNode; desktop: boolean }) {
+  const doctor = useSystemDoctorQuery();
+  const { openSettings } = useSettingsDialog();
+  const { pathname } = useLocation();
+  const docker = doctor.data?.checks.find(check => check.id === 'docker');
 
   return (
-    <header className="border-b border-sky-400/25 bg-slate-950 px-4 py-2 text-slate-50 shadow-lg shadow-slate-950/20 md:px-6" aria-label="System status">
-      <div className="flex min-h-10 flex-wrap items-center justify-between gap-3">
-        <ApplicationStateNotice className="w-56" />
-
-        <div className="flex min-w-0 items-center gap-2">
-          <NotificationCenterPopover />
-          <ThemeSelectorPopover />
-          {(advanced || dockerService.check?.status !== 'ok') && <StatusPopover loading={loading} service={dockerService} />}
-          <TailscaleControlPopover />
-          <AdminSessionControl compact />
-          <span className="hidden min-w-0 rounded-lg px-2 py-1 text-sm font-medium text-slate-400 sm:inline-flex">
-            {error ? 'Status unavailable' : checkedAt}
-          </span>
-        </div>
+    <header aria-label="System status" className="shell-header flex h-[58px] items-center border-b border-white/10 sm:gap-1 xl:gap-2">
+      {children}
+      <ServerStatus key={pathname} desktop={desktop} doctor={doctor} />
+      <ApplicationStateNotice compact className="shell-action" />
+      <div className="ml-auto flex shrink-0 items-center sm:gap-1 xl:gap-2">
+        {desktop ? <>
+          <DockerStatus check={docker} loading={doctor.isLoading} failed={doctor.isError} />
+          <TailscaleControlPopover className="shell-action" />
+        </> : (
+          <button aria-label="Open settings" className="shell-action" onClick={() => openSettings()} type="button"><Settings /></button>
+        )}
+        <ThemeSelectorPopover className="shell-action" />
+        {desktop && <AdminSessionControl className="shell-action" compact />}
+        <span aria-hidden className="mx-1 hidden h-5 w-px bg-white/10 sm:block" />
+        <NotificationCenterPopover />
       </div>
     </header>
   );
 }
 
-function StatusPopover({ loading, service }: { loading: boolean; service: HeaderService }) {
-  const healthy = service.check?.status === 'ok';
-  const unavailable = !service.check;
-  const Icon = service.icon;
-  const statusTone = healthy ? 'info' : 'error';
-  const StatusIcon = statusTone === 'info' ? CheckCircle2 : CircleAlert;
-  const toneClass = statusTone === 'info'
-    ? 'border-cyan-300/35 bg-cyan-400/10 text-cyan-200 hover:bg-cyan-400/15'
-    : 'border-red-400/35 bg-red-500/10 text-red-200 hover:bg-red-500/15';
-  const statusLabel = healthy ? service.healthyLabel : service.needsAttentionLabel;
-  const summary = healthy ? service.healthySummary : service.needsAttentionSummary;
+function useStatusPopover() {
+  const { openSettings } = useSettingsDialog();
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+
+  function showSettings(group: 'general' | 'advanced') {
+    // The settings dialog restores focus to its opener. The popover button will unmount.
+    trigger.current?.focus();
+    setOpen(false);
+    openSettings(group);
+  }
+
+  return { open, setOpen, trigger, showSettings };
+}
+
+function ServerStatus({ desktop, doctor }: { desktop: boolean; doctor: ReturnType<typeof useSystemDoctorQuery> }) {
+  const { deviceName, versionLabel, mode, setupLabel } = useServerIdentity();
+  const { open, setOpen, trigger, showSettings } = useStatusPopover();
+  const checks = doctor.data?.checks ?? [];
+  const unavailable = doctor.isError || !checks.length;
+  const needsReview = doctor.data?.status === 'needs_attention' || checks.some(check => check.status !== 'ok');
+  const label = doctor.isLoading ? 'Checking' : unavailable ? 'Unavailable' : needsReview ? 'Needs review' : 'Online';
+  const warning = !doctor.isLoading && (unavailable || needsReview);
+  const checked = doctor.data?.checkedAt && formatCheckedAt(doctor.data.checkedAt);
 
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button
-          aria-label={`${service.label}: ${loading && unavailable ? 'checking' : statusLabel}`}
-          className={cn('h-8 gap-2 rounded-lg border px-2.5 text-xs shadow-sm shadow-slate-950/20', toneClass)}
-          size="sm"
-          type="button"
-          variant="outline"
-        >
-          <span className={cn('size-2 rounded-full', statusTone === 'info' && 'bg-cyan-300 shadow-lg shadow-cyan-400/30', statusTone === 'error' && 'bg-red-400 shadow-lg shadow-red-500/30')} />
-          <Icon data-icon="inline-start" />
-          <span className="hidden font-semibold sm:inline">{service.label}</span>
-          <span className="font-semibold">{loading && unavailable ? 'Checking' : statusLabel}</span>
-        </Button>
+        <button ref={trigger} className="shell-action shell-server" type="button" aria-label="Open system status"
+          aria-description={deviceName + ' · ' + label} title={[deviceName, label, checked].filter(Boolean).join(' · ')}>
+          <Server className="hidden shrink-0 min-[375px]:block" />
+          <span className="truncate font-semibold">{deviceName}</span>
+          <span className={cn('flex shrink-0 items-center gap-1.5 text-xs',
+            doctor.isLoading ? 'text-slate-400' : warning ? 'text-amber-200' : 'text-emerald-300')}>
+            {warning ? <CircleAlert className="size-4" /> : <span className="size-1.5 rounded-full bg-current" />}
+            <span className="hidden min-[480px]:inline">{label}</span>
+          </span>
+        </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[min(92vw,20rem)] gap-3 border-sky-400/25 bg-slate-950 p-3 text-slate-50 shadow-xl shadow-slate-950/30">
-        <PopoverHeader>
-          <PopoverTitle className="flex items-center gap-2 text-sm">
-            <StatusIcon className={cn('size-4', statusTone === 'info' && 'text-cyan-200', statusTone === 'error' && 'text-red-300')} />
-            {service.label} {statusLabel.toLowerCase()}
-          </PopoverTitle>
-          <PopoverDescription className="text-xs text-slate-400">
-            {summary}
-          </PopoverDescription>
-        </PopoverHeader>
-
-        <div className="rounded-lg border border-sky-400/25 bg-slate-900 p-2 text-xs">
-          <p className="m-0 font-semibold text-white">{service.check?.message || 'Autark-OS is checking this service.'}</p>
-          <p className="m-0 mt-1 text-slate-400">{service.check?.detail || 'Status details will appear after the next health check.'}</p>
-          {!healthy && (
-            <p className="m-0 mt-2 rounded-md border border-sky-400/25 bg-slate-950 px-2 py-1 font-mono text-[0.72rem] text-slate-200">
-              {service.command}
-            </p>
-          )}
-          {!healthy && service.optional && (
-            <p className="m-0 mt-2 text-slate-400">You can keep using Autark-OS locally and set this up later.</p>
-          )}
+      <PopoverContent aria-label="System status" align="start" collisionPadding={10}
+        className="max-h-[var(--radix-popover-content-available-height)] w-[min(94vw,24rem)] gap-4 overflow-y-auto overscroll-contain rounded-2xl bg-app-panel p-4 text-slate-50 [overflow-wrap:anywhere]">
+        <div>
+          <PopoverTitle className="font-semibold">System status</PopoverTitle>
+          <p className="mt-1 text-sm">{deviceName} · {label}</p>
+          <PopoverDescription className="mt-1 text-xs text-slate-300">{versionLabel} {mode && ' · ' + mode} · {setupLabel}</PopoverDescription>
         </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+          {checked && <span>{checked}</span>}
+          <Button size="sm" variant="outline" disabled={doctor.isFetching} onClick={() => void doctor.refetch()}>Refresh status</Button>
+        </div>
+        {unavailable && !doctor.isLoading && <p role="status" className="text-sm text-amber-200">
+          {checks.length ? 'Refresh failed. Showing the last confirmed checks.' : 'Server checks are unavailable. Try refreshing.'}
+        </p>}
+        {!desktop && <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>Private access</span><TailscaleControlPopover align="end" triggerLabel="compact" />
+        </div>}
+        {checks.length > 0 && <div className="divide-y divide-white/10 rounded-xl bg-white/5 px-3">
+          {checks.map(check => (
+            <div className="py-2.5" key={check.id}>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="font-medium">{check.label || check.id}</span>
+                <span className={cn('text-xs', check.status === 'ok' ? 'text-emerald-300' : 'text-amber-200')}>
+                  {check.status === 'ok' ? 'Ready' : check.status === 'neutral' ? 'Unknown' : 'Check'}
+                </span>
+              </div>
+              <p className="mt-1 text-xs leading-5 text-slate-300">{check.message}</p>
+            </div>
+          ))}
+        </div>}
+        <div className="flex flex-wrap gap-2">
+          <Button asChild size="sm"><Link to="/diagnostics" onClick={() => setOpen(false)}>Diagnostics</Link></Button>
+          <Button variant="outline" size="sm" onClick={() => showSettings('general')}>Settings</Button>
+          {!desktop && <AdminSessionControl />}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
+function DockerStatus({ check, loading, failed }: { check?: SystemSetupCheck; loading: boolean; failed: boolean }) {
+  const { open, setOpen, trigger, showSettings } = useStatusPopover();
+  const healthy = !failed && check?.status === 'ok';
+  const unavailable = failed || !check;
+  const label = loading ? 'Checking' : unavailable ? 'Unavailable' : healthy ? 'Ready' : 'Needs setup';
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button ref={trigger} className="shell-action" type="button" aria-label={'Docker: ' + label} title={'Docker · ' + label}>
+          <Boxes />Docker
+          {healthy ? <Check className="size-4 text-emerald-300" /> :
+            loading ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> :
+              <CircleAlert className="size-4 text-amber-200" />}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" collisionPadding={10} className="max-h-[var(--radix-popover-content-available-height)] w-[22rem] gap-3 overflow-auto rounded-2xl bg-app-panel p-4 text-slate-50">
+        <PopoverTitle>Docker {label.toLowerCase()}</PopoverTitle>
+        <PopoverDescription className="text-sm text-slate-300">
+          {loading ? 'Checking Docker…' : unavailable ? 'Open system status to retry the checks.' : healthy
+            ? 'Docker is reachable and ready for Discover installs.'
+            : 'Docker is required before Autark-OS can install and run apps.'}
+        </PopoverDescription>
+        {check && <div className="space-y-2 rounded-xl bg-white/5 p-3 text-xs leading-5 [overflow-wrap:anywhere]">
+          {failed && <p className="text-amber-200">Last confirmed check</p>}
+          <p>{check.message}</p>
+          {check.detail && <p className="text-slate-300">{check.detail}</p>}
+          {check.status !== 'ok' && <code className="block select-all rounded-lg bg-slate-950 p-2">{check.actionCommand || 'autark-os doctor'}</code>}
+        </div>}
         <div className="flex flex-wrap items-center gap-2">
-          <Button asChild size="sm" variant={healthy ? 'secondary' : 'default'}>
-            <Link to={service.href}>{healthy ? 'View details' : 'Set up'}</Link>
-          </Button>
+          <Button asChild size="sm"><Link to="/diagnostics" onClick={() => setOpen(false)}>{unavailable ? 'Diagnostics' : healthy ? 'View details' : 'Set up'}</Link></Button>
+          <Button size="sm" variant="outline" onClick={() => showSettings('advanced')}>Settings</Button>
           <Button asChild size="sm" variant="outline">
-            <Link to="/settings">Settings</Link>
-          </Button>
-          <Button asChild size="sm" variant="outline">
-            <AppBrowserLink href={service.externalHref} rel="noreferrer" target="_blank">
-              {service.externalLabel}
-              <ExternalLink data-icon="inline-end" />
+            <AppBrowserLink href="https://docs.docker.com/engine/" rel="noreferrer" target="_blank">
+              Docker docs <ExternalLink data-icon="inline-end" />
             </AppBrowserLink>
           </Button>
         </div>
@@ -155,10 +166,8 @@ function StatusPopover({ loading, service }: { loading: boolean; service: Header
 
 function formatCheckedAt(value: string) {
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return 'Checked recently';
-  }
-  return `Checked ${date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  if (Number.isNaN(date.getTime())) return null;
+  return 'Checked ' + date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
 export default SystemStatusHeader;

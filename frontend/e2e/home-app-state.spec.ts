@@ -355,6 +355,7 @@ test('Advanced persists across mobile, desktop and reload without changing owner
   await page.setViewportSize({ width: 375, height: 812 });
   await installMockApi(page, 'idle');
   await page.goto('/home');
+  await page.getByRole('button', { name: 'Open navigation' }).click();
   const nav = page.getByRole('navigation', { name: 'Primary navigation' });
   const advanced = nav.getByRole('button', { name: 'Advanced' });
   await expect(advanced).toHaveAttribute('aria-expanded', 'false');

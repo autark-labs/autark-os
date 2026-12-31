@@ -59,18 +59,20 @@ export function TailscaleControlPopover({ align = 'end', className, triggerLabel
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <ProjectDarkControlButton
+          title={'Tailscale · ' + label}
           aria-label={`Tailscale: ${label}`}
           className={cn('h-8 gap-2 rounded-lg px-2.5 text-xs', toneClass(viewTone), className)}
           size="sm"
           type="button"
         >
-          <span className={cn('size-2 rounded-full shadow-md', viewTone === 'green' && 'bg-emerald-400 shadow-emerald-400/30', viewTone === 'amber' && 'bg-orange-400 shadow-orange-400/30', viewTone === 'red' && 'bg-red-400 shadow-red-400/30', viewTone === 'neutral' && 'bg-muted-foreground')} />
           <Network data-icon="inline-start" />
-          {triggerLabel === 'full' && <span className="hidden font-semibold sm:inline">Tailscale</span>}
-          <span className="font-semibold">{label}</span>
+          {triggerLabel === 'full' && <span>Tailscale</span>}
+          {triggerLabel === 'full' && viewTone === 'green'
+            ? <CheckCircle2 className="size-4 text-emerald-300" />
+            : <span className={cn('text-xs', triggerLabel === 'full' && 'text-amber-200')}>{label}</span>}
         </ProjectDarkControlButton>
       </PopoverTrigger>
-      <PopoverContent align={align} className="w-[min(92vw,420px)] gap-3 border-sky-400/30 bg-slate-900 p-3 text-slate-50 shadow-xl shadow-slate-950/30">
+      <PopoverContent align={align} collisionPadding={10} className="max-h-[var(--radix-popover-content-available-height)] w-[min(92vw,420px)] overflow-y-auto overscroll-contain [overflow-wrap:anywhere] gap-3 border-sky-400/30 bg-slate-900 p-3 text-slate-50 shadow-xl shadow-slate-950/30">
         <PopoverHeader>
           <PopoverTitle className="flex items-center gap-2 text-sm">
             <StatusIcon className={cn('size-4', viewTone === 'green' && 'text-emerald-200', viewTone === 'amber' && 'text-orange-200', viewTone === 'red' && 'text-red-200')} />

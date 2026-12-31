@@ -1,0 +1,50 @@
+.shell-sidebar {
+  background: color-mix(in srgb, var(--app-surface) 60%, var(--app-panel));
+}
+.shell-header {
+  background: color-mix(in srgb, var(--app-surface) 23%, var(--app-panel));
+  padding-inline: clamp(.5rem, 3vw, 3rem);
+}
+.shell-header .shell-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  flex-shrink: 0;
+  min-width: 2.25rem;
+  height: 2.5rem;
+  padding: 0 .5rem;
+  color: var(--color-slate-300);
+  background: transparent;
+  border: 0;
+  border-radius: .625rem;
+  font-size: .8125rem;
+  font-weight: 500;
+  box-shadow: none;
+}
+.shell-header .shell-action:is(:hover, [aria-expanded='true']) {
+  color: white;
+  background: #ffffff0d;
+}
+.shell-header .shell-action:focus-visible {
+  outline: 2px solid var(--color-cyan-300);
+  outline-offset: -2px;
+}
+.shell-header .shell-action > svg:first-child {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+.shell-header .shell-server {
+  flex-shrink: 1;
+  justify-content: flex-start;
+  min-width: 0;
+  color: var(--color-slate-50);
+}
+.shell-pages:has(> .library-page) {
+  padding: 0;
+}
+.shell-pages > .library-page {
+  min-height: calc(100dvh - 3.625rem);
+  border-radius: 0;
+  padding: clamp(1rem, 3vw, 3rem);
+}

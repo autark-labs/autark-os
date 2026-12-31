@@ -457,6 +457,7 @@ test('narrow view keeps sheets and the backup dialog within the viewport', async
   await page.getByRole('button', { name: /Open system status/i }).click();
   await expect(page.getByRole('dialog')).toContainText(/System status/i);
   await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Open navigation' }).click();
   await page.getByRole('button', { name: 'Advanced', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Primary navigation' }).getByRole('link', { name: 'Storage' })).toBeVisible();
   await expectNoHorizontalOverflow(page);

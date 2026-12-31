@@ -1,4 +1,4 @@
-import { Check, Palette } from 'lucide-react';
+import { Check, Sun } from 'lucide-react';
 import { ProjectDarkControlButton } from '@/components/primitives/ProjectButtons';
 import {
   Popover,
@@ -24,14 +24,13 @@ export function ThemeSelectorPopover({ className }: { className?: string }) {
     <Popover>
       <PopoverTrigger asChild>
         <ProjectDarkControlButton
+          title={activeTheme.label + ' theme'}
           aria-label={`Theme: ${activeTheme.label}`}
           className={cn('h-8 gap-2 rounded-lg px-2.5 text-xs', className)}
           size="sm"
           type="button"
         >
-          <Palette className="size-3.5" />
-          <span className="hidden font-semibold sm:inline">Theme</span>
-          <span className="hidden font-semibold xl:inline">{activeTheme.label}</span>
+          <Sun />
         </ProjectDarkControlButton>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[min(92vw,12rem)] gap-3 border-sky-400/25 bg-slate-950 p-3 text-slate-50 shadow-xl shadow-slate-950/30">

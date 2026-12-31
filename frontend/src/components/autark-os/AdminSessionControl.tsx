@@ -41,6 +41,7 @@ export function AdminSessionControl({ className, compact = false }: AdminSession
 
   return (
     <Button
+      title="Log out of Autark-OS"
       aria-label={busy ? 'Logging out of Autark-OS' : 'Log out of Autark-OS'}
       className={cn('border-sky-400/30 bg-slate-900 text-sky-50 hover:bg-slate-800 hover:text-white', className)}
       disabled={busy}

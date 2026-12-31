@@ -107,7 +107,7 @@ test('one compact popup, dismissible without losing history across reload or a n
   await page.screenshot({ path: testInfo.outputPath('result-popup.png') });
   await popup.getByRole('button', { name: 'Close toast' }).click();
   await expect(popup).toHaveCount(0);
-  const activityLabel = page.getByRole('button', { name: /^Open activity:/ }).locator('span');
+  const activityLabel = page.getByRole('button', { name: /^Open activity:/ });
   expect(await activityLabel.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   await page.getByRole('button', { name: /^Open activity:/ }).click();
   await page.getByRole('tab', { name: 'History', exact: true }).click();
