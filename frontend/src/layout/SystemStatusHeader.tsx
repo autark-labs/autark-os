@@ -62,30 +62,38 @@ function ServerStatus({ desktop, doctor }: { desktop: boolean; doctor: ReturnTyp
   const { open, setOpen, trigger, showSettings } = useStatusPopover();
   const checks = doctor.data?.checks ?? [];
   const unavailable = doctor.isError || !checks.length;
-  const needsReview = doctor.data?.status === 'needs_attention' || checks.some(check => check.status !== 'ok');
-  const label = doctor.isLoading ? 'Checking' : unavailable ? 'Unavailable' : needsReview ? 'Needs review' : 'Online';
-  const warning = !doctor.isLoading && (unavailable || needsReview);
+  const label = doctor.isLoading ? 'Checking' : unavailable ? 'Checks unavailable' : 'Online';
+  const reviewCount = checks.filter(check => check.status !== 'ok').length;
+  const reviewLabel = reviewCount ? reviewCount + (reviewCount === 1 ? ' check to review' : ' checks to review')
+    : doctor.data?.status === 'needs_attention' ? 'Review checks' : null;
+  const description = [deviceName, label, !unavailable && reviewLabel].filter(Boolean).join(' · ');
   const checked = doctor.data?.checkedAt && formatCheckedAt(doctor.data.checkedAt);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button ref={trigger} className="shell-action shell-server" type="button" aria-label="Open system status"
-          aria-description={deviceName + ' · ' + label} title={[deviceName, label, checked].filter(Boolean).join(' · ')}>
+          aria-description={description} title={[description, checked].filter(Boolean).join(' · ')}>
           <Server className="hidden shrink-0 min-[375px]:block" />
           <span className="truncate font-semibold">{deviceName}</span>
           <span className={cn('flex shrink-0 items-center gap-1.5 text-xs',
-            doctor.isLoading ? 'text-slate-400' : warning ? 'text-amber-200' : 'text-emerald-300')}>
-            {warning ? <CircleAlert className="size-4" /> : <span className="size-1.5 rounded-full bg-current" />}
+            doctor.isLoading ? 'text-slate-400' : unavailable ? 'text-amber-200' : 'text-emerald-300')}>
+            {unavailable && !doctor.isLoading ? <CircleAlert className="size-4" /> : <span className="size-1.5 rounded-full bg-current" />}
             <span className="hidden min-[480px]:inline">{label}</span>
           </span>
+          {!unavailable && reviewLabel && (
+            <span className="flex shrink-0 items-center gap-1.5 text-xs text-amber-200">
+              <CircleAlert className="size-4" />
+              <span className="hidden xl:inline">{reviewLabel}</span>
+            </span>
+          )}
         </button>
       </PopoverTrigger>
       <PopoverContent aria-label="System status" align="start" collisionPadding={10}
         className="max-h-[var(--radix-popover-content-available-height)] w-[min(94vw,24rem)] gap-4 overflow-y-auto overscroll-contain rounded-2xl bg-app-panel p-4 text-slate-50 [overflow-wrap:anywhere]">
         <div>
           <PopoverTitle className="font-semibold">System status</PopoverTitle>
-          <p className="mt-1 text-sm">{deviceName} · {label}</p>
+          <p className="mt-1 text-sm">{description}</p>
           <PopoverDescription className="mt-1 text-xs text-slate-300">{versionLabel} {mode && ' · ' + mode} · {setupLabel}</PopoverDescription>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">

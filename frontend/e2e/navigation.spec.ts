@@ -87,6 +87,8 @@ test('Docker setup commands remain accessible and a failed health refresh marks 
     : route.fulfill({ json: { status: 'needs_attention', checkedAt: '2025-01-15T12:00:00Z',
       checks: [{ id: 'docker', label: 'Docker', status: 'warning', message: 'Runtime unreachable.', detail: 'Check service state.', actionCommand: 'systemctl status docker' }] } }));
   await page.goto('/home');
+  const server = page.getByRole('button', { name: 'Open system status' });
+  await expect(server).toHaveAccessibleDescription(/Online · 1 check to review/);
   await page.getByRole('button', { name: 'Docker: Needs setup' }).click();
   await expect(page.getByRole('dialog')).toContainText('systemctl status docker');
   await page.keyboard.press('Escape');
@@ -94,6 +96,7 @@ test('Docker setup commands remain accessible and a failed health refresh marks 
   failing = true;
   await page.getByRole('button', { name: 'Refresh status' }).click();
   await expect(page.getByRole('dialog')).toContainText('Showing the last confirmed checks.');
+  await expect(server).toHaveAccessibleDescription(/Checks unavailable/);
   await expect(page.getByRole('button', { name: 'Docker: Unavailable' })).toBeVisible();
   await expect(page.getByRole('dialog')).toContainText('Runtime unreachable.');
 });

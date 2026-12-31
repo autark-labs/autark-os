@@ -39,15 +39,15 @@ function Sidebar({ collapsed, ...navigation }: NavigationProps & { collapsed: bo
       <ApplianceNavigation {...navigation} collapsed={collapsed} />
       <button type="button" aria-label="Open settings" onClick={() => openSettings()}
         title={['Settings', deviceName, versionLabel, setupLabel].join(' · ')}
-        className={cn('mt-auto flex shrink-0 items-center gap-2.5 rounded-xl border border-white/10 bg-white/5 text-left hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-cyan-300',
-          collapsed ? 'justify-center py-2' : 'px-2.5 py-3')}>
+        className={cn('mt-auto flex shrink-0 items-center gap-2 rounded-xl border border-white/10 bg-white/5 text-left hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-cyan-300',
+          collapsed ? 'justify-center py-2' : 'px-2 py-3')}>
         <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-cyan-300/10 text-cyan-200"><Settings className="size-[18px]" /></span>
         {!collapsed && <>
           <span className="min-w-0">
-            <span className="block truncate text-sm font-semibold">{deviceName}</span>
-            <span className="block truncate text-[11px] text-slate-400">{versionLabel}</span>
+            <span className="block truncate text-[13px] font-semibold">{deviceName}</span>
+            <span className="block text-[11px] text-slate-400 [overflow-wrap:anywhere]">{versionLabel}</span>
           </span>
-          <ChevronRight className="ml-auto size-4 shrink-0 text-slate-400" />
+          <ChevronRight className="ml-auto size-3.5 shrink-0 text-slate-400" />
         </>}
       </button>
     </div>
