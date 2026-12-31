@@ -14,12 +14,13 @@ public record ApplicationState(
         Instant refreshCompletedAt,
         boolean stale,
         String lastError,
-        Instant nextRefreshAt,
-        List<ComposeProjects.View> projects) {
+        Instant nextRefreshAt) {
 
-    public ApplicationState(List<ApplicationView> applications, Instant updatedAt, String refreshStatus,
-            Instant refreshStartedAt, Instant refreshCompletedAt, boolean stale, String lastError, Instant nextRefreshAt) {
-        this(applications, updatedAt, refreshStatus, refreshStartedAt, refreshCompletedAt, stale, lastError, nextRefreshAt, List.of());
+    /** Convenience projection only. The API has exactly one inventory. */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public List<ComposeProjects.View> projects() {
+        return applications.stream().filter(ApplicationView::managed).map(ApplicationView::project)
+                .filter(java.util.Objects::nonNull).toList();
     }
 
     public ApplicationState(

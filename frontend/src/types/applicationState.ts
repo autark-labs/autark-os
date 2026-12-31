@@ -1,4 +1,5 @@
 import type { AppRuntimeView, AutarkOsIssue, BackendAppOperationState } from './app';
+import type { ProjectView } from './compose';
 
 export type ApplicationRelationship = 'managed' | 'recovery_required' | 'blocked' | 'available';
 export type CatalogAvailability = 'installable' | 'unavailable_in_beta' | string;
@@ -30,6 +31,7 @@ export type ApplicationAction = {
 };
 
 export type ApplicationView = {
+  project?: ProjectView | null;
   hiddenFromHome?: boolean;
   launchers?: { id: string; name: string }[];
   id: string;
@@ -54,7 +56,6 @@ export type ApplicationView = {
 };
 
 export type ApplicationState = {
-  projects?: import("./compose").ProjectView[];
   applications: ApplicationView[];
   updatedAt: string | null;
   stale?: boolean;

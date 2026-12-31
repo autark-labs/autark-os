@@ -19,7 +19,8 @@ test('frontend recovery flows do not use legacy ownership or host inventory clie
 
   const discoverTypes = source('src/types/compose.ts');
   const applicationStateLogic = source('src/repositories/applicationStateRepository.logic.ts');
-  const recoveryClient = source('src/api/AppRecoveryAPIClient.ts');
+  const backups = source('src/api/BackupAPIClient.ts');
+  const compose = source('src/api/DiscoverAPIClient.ts');
   const recoveryDialog = source('src/pages/ApplicationsPage/ApplicationsPage.tsx');
   const installedAppsClient = source('src/api/InstalledAppsAPIClient.ts');
   const appTypes = source('src/types/app.ts');
@@ -27,9 +28,13 @@ test('frontend recovery flows do not use legacy ownership or host inventory clie
   assert.equal(existsSync(resolve(root, 'src/types/appOwnership.ts')), false);
   assert.doesNotMatch(discoverTypes, /foundResource|HostInventoryResource/);
   assert.doesNotMatch(applicationStateLogic, /foundResource/);
-  assert.match(recoveryClient, /GET|httpClient\.get<AppRecoveryPlan>/);
-  assert.match(recoveryClient, /\/api\/app-recovery\/\$\{encodeURIComponent\(appId\)\}\/plan/);
-  assert.match(recoveryClient, /\/api\/app-recovery\/\$\{encodeURIComponent\(appId\)\}\/apply/);
+  assert.equal(existsSync(resolve(root, 'src/api/AppRecoveryAPIClient.ts')), false);
+  assert.equal(existsSync(resolve(root, 'src/types/appRecovery.ts')), false);
+  assert.match(backups, /restoreSet/);
+  assert.match(backups, /path \+ '\/restore'/);
+  assert.match(compose, /discover\/projects/);
+  assert.match(compose, /runProject/);
+  assert.doesNotMatch(installedAppsClient, /httpClient\.(post|put|delete)|uninstallPlan/);
   assert.doesNotMatch(recoveryDialog, /ownershipTransferRequired|transferAcknowledged|Transfer management/);
   assert.doesNotMatch(recoveryDialog, /adopt|adoption/i);
   assert.doesNotMatch(recoveryDialog, /evidence\?\.source\s*\|\|/);

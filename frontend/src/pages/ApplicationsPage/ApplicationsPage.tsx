@@ -16,11 +16,12 @@ import { ProjectDarkControlButton as Control, ProjectPrimaryButton as Primary } 
 import { ProjectPanel } from '@/components/primitives/Surface';
 import { Dialog, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { ExtensionActionTarget } from '@/extensions/ExtensionActionTarget';
+import type { ManagedProject } from '@/repositories/applicationStateRepository.logic';
 import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
 import { useProjectCatalog, useProjectUsage } from '@/repositories/discoverRepository';
 import { useHostMetrics } from '@/repositories/monitoringRepository';
 import { activeJobs, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
-import { projectAudience, projectStopped, projectUrl, type ProjectView, type ProjectUsage, type ProjectTemplate } from '@/types/compose';
+import { projectAudience, projectStopped, projectLinks, type ProjectUsage, type ProjectTemplate } from '@/types/compose';
 import type { AutarkOsJob } from '@/types/jobs';
 import { EditProjectDialog } from '../MarketplacePage/ComposeDialog';
 import { applicationDeepLinkForManagedApp } from './extensions/ApplicationsPage.deepLinks';
@@ -52,16 +53,16 @@ function ProjectCard({
   stale,
 }: {
   name: string;
-  app?: ProjectView;
+  app?: ManagedProject;
   template?: ProjectTemplate;
   samples?: ProjectUsage[];
   job?: AutarkOsJob;
   stale: boolean;
 }) {
   const { mutation, run } = useLifecycleAction();
-  const url = app && projectUrl(app);
+  const url = app && projectLinks(app).open;
   const manage = app && applicationDeepLinkForManagedApp(app.id);
-  const ready = app && !stale && !job && !mutation.isPending;
+  const ready = app && !app.activeOperation && !stale && !job && !mutation.isPending;
   const quick = 'relative flex items-center gap-1 rounded-full bg-slate-700/80 px-4 py-2 text-cyan-200 hover:bg-slate-600';
   return (
     <article
@@ -72,7 +73,7 @@ function ProjectCard({
         <ProjectIcon template={template} name={name} />
         <div className="min-w-0 flex-1">
           <h2 className="text-lg font-semibold tracking-tight [overflow-wrap:anywhere]">{name}</h2>
-          <CardStatus status={app?.status} job={job} />
+          <CardStatus status={app?.activeOperation ?? app?.status} job={job} />
         </div>
         <ChevronRight className="ml-auto size-4 shrink-0 text-slate-300" />
       </div>
@@ -122,7 +123,7 @@ export function ApplicationsPage() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('');
   const [params, setParams] = useSearchParams();
-  const projects = state.applicationState?.projects ?? [];
+  const projects = state.installedProjects;
   const focus = params.get('focus')?.replace(/^managed:/, '') ?? params.get('review');
   const selected = projects.find(app => app.id === focus);
   const templates = new Map(catalog.data?.map(t => [t.id, t]));
@@ -180,16 +181,18 @@ export function ApplicationsPage() {
       </ExtensionActionTarget>
       <ApplicationStateContent>
         {stale && <p role="alert">Showing the last known status. Refresh before managing apps.</p>}
-        {!!state.applications.length && (
+        {!!state.otherApplications.length && (
           <ProjectPanel tone="warning">
             <h2 className="font-semibold">Found on this server</h2>
             <p className="my-2 text-sm">
               These resources are outside the current Compose library. Their files and containers have been left in place.
             </p>
-            {state.applications.map(app => (
-              <p key={app.id}>
-                {app.name} · {app.relationshipLabel}
-              </p>
+            {state.otherApplications.map(app => (
+              <div key={app.id}>
+                <p>{app.name} · {app.relationshipLabel}</p>
+                {focus === app.id && <p className="text-sm">{app.relationshipDescription}</p>}
+                {app.primaryAction.href === '/diagnostics' && <Link className="underline" to="/diagnostics">Review in Diagnostics</Link>}
+              </div>
             ))}
           </ProjectPanel>
         )}

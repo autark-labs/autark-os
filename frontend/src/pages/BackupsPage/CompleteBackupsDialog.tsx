@@ -7,7 +7,7 @@ import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/componen
 import { useBackupAction, useBackupSets } from '@/repositories/backupRepository';
 import type { BackupAction } from '@/types/backup';
 
-const access = { server: 'Server only', lan: 'Local network', privateLink: 'Tailscale', none: 'No web port' };
+const access = { server: 'Server only', lan: 'Local network', privateLink: 'Tailscale', both: 'Home network and Tailscale', none: 'No web port' };
 
 export function CompleteBackupsDialog({ appCount, drive, busy, close, inspect }: {
   appCount: number; drive: string; busy: boolean; close: () => void; inspect: (id: string) => void;

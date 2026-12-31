@@ -50,9 +50,9 @@ export default function MarketplacePage() {
       (!category || item.category === category) &&
       [item.name, item.id, item.category, item.description].join(' ').toLowerCase().includes(query),
   );
-  const projects = inventory.applicationState?.projects ?? [];
+  const projects = inventory.installedProjects;
   const installed = new Map(projects.map(project => [project.template, project]));
-  const found = new Set(inventory.applications.map(app => app.id));
+  const found = new Set(inventory.otherApplications.map(app => app.id));
   const queue = activeJobs(jobs.data, ['install_app']).filter(job => job.subjectId?.startsWith('project-'));
   const pending = new Map(queue.map(job => [installationTemplate(job), job]));
   const loading = catalog.isLoading || inventory.freshness.phase === 'checking';
@@ -60,7 +60,7 @@ export default function MarketplacePage() {
 
   function listing(item: ProjectTemplate, banner = false) {
     const app = installed.get(item.id);
-    const conflict = found.has(item.id);
+    const conflict = !app && found.has(item.id);
     const job = pending.get(item.id);
     const film = item.id === 'jellyfin';
     const size = downloadSize(item.downloadBytes);
@@ -128,7 +128,7 @@ export default function MarketplacePage() {
           key={item.id}
           className={style}
           aria-label={label + ' ' + item.name}
-          to={applicationDeepLinkForManagedApp(app?.id ?? item.id)}
+          to={app ? applicationDeepLinkForManagedApp(app.id) : '/apps?review=' + encodeURIComponent(item.id)}
         >
           {content}
         </Link>

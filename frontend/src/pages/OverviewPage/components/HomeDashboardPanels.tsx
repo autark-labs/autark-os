@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { ProjectIcon } from '@/components/autark-os/ProjectIcon';
 import { useProjectCatalog } from '@/repositories/discoverRepository';
-import { projectUrl, type ProjectTemplate, type ProjectView } from '@/types/compose';
+import type { ManagedProject } from '@/repositories/applicationStateRepository.logic';
+import { projectLinks, type ProjectTemplate, type ProjectView } from '@/types/compose';
 import { AppCardName } from '@/components/autark-os/AppCardName';
 import { terminalJob } from '@/repositories/jobRepository';
 import { useProjectSettings } from '@/contexts/ProjectSettingsContext';
@@ -18,14 +20,25 @@ import { cn } from '@/lib/utils';
 import type { HomeSystemMetric } from '../extensions/OverviewPage.systemStatus';
 import { applicationDeepLinkForManagedApp } from '../../ApplicationsPage/extensions/ApplicationsPage.deepLinks';
 
-export function InstalledAppsLauncher({ apps, stale }: { apps: ProjectView[]; stale: boolean }) {
+export function InstalledAppsLauncher({ apps, stale }: { apps: ManagedProject[]; stale: boolean }) {
   const catalog = useProjectCatalog();
+  const [expanded, setExpanded] = useState(false);
+  const visible = apps.filter(app => !app.hiddenFromHome);
   return (
     <section className="relative z-10" aria-labelledby="home-apps-heading">
       <div className="mb-3 flex items-end justify-between gap-3 px-1">
         <h2 className="m-0 text-xl font-semibold tracking-tight text-white" id="home-apps-heading">
           Your Apps
         </h2>
+        {visible.length > 6 && (
+          <button
+            className="ml-auto mr-4 cursor-pointer text-xs font-medium text-cyan-200 hover:text-white"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded ? 'Show fewer' : 'Show all (' + visible.length + ')'}
+          </button>
+        )}
         <Link
           className="inline-flex items-center gap-1 text-xs font-medium text-cyan-200 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300/70"
           to="/discover"
@@ -34,22 +47,22 @@ export function InstalledAppsLauncher({ apps, stale }: { apps: ProjectView[]; st
           <ArrowUpRight className="size-3.5" />
         </Link>
       </div>
-      {apps.length > 0 ? (
+      {visible.length > 0 ? (
         <div className="grid grid-cols-2 gap-3 min-[380px]:grid-cols-3 lg:grid-cols-6" role="list">
-          {apps.slice(0, 6).map(app => (
+          {(expanded ? visible : visible.slice(0, 6)).map(app => (
             <InstalledAppCard app={app} stale={stale} key={app.id} template={catalog.data?.find(item => item.id === app.template)} />
           ))}
         </div>
       ) : (
-        <EmptyAppCard />
+        <EmptyAppCard hidden={apps.length > 0} />
       )}
     </section>
   );
 }
 
-function InstalledAppCard({ app, stale, template }: { app: ProjectView; stale: boolean; template?: ProjectTemplate }) {
+function InstalledAppCard({ app, stale, template }: { app: ManagedProject; stale: boolean; template?: ProjectTemplate }) {
   const name = app.name;
-  const openUrl = !stale && app.status === 'Running' ? projectUrl(app) : null;
+  const openUrl = !stale && !app.activeOperation ? projectLinks(app).open : null;
   const launchLabel = `${openUrl ? 'Open' : 'Manage'} ${name}`;
   const detailRoute = applicationDeepLinkForManagedApp(app.id, { panel: 'manage' });
   return (
@@ -68,17 +81,17 @@ function InstalledAppCard({ app, stale, template }: { app: ProjectView; stale: b
       <ProjectIcon template={template} name={name} />
       <div className="pointer-events-none grid w-full min-w-0 gap-1 text-center [&_button]:pointer-events-auto">
         <AppCardName className="text-sm font-semibold" name={name} />
-        <span className={cn('text-xs', !stale && app.status === 'Running' ? 'text-emerald-300' : 'text-slate-300')}>
+        <span className={cn('text-xs', !stale && !app.activeOperation && app.status === 'Running' ? 'text-emerald-300' : 'text-slate-300')}>
           <span aria-hidden>● </span>
           {stale ? 'Last known · ' : ''}
-          {app.status}
+          {app.activeOperation ?? app.status}
         </span>
       </div>
     </div>
   );
 }
 
-function EmptyAppCard() {
+function EmptyAppCard({ hidden }: { hidden: boolean }) {
   return (
     <div className="flex min-h-32 flex-wrap items-center justify-between gap-4 rounded-xl border border-dashed border-cyan-300/25 bg-slate-950/40 px-5 py-4">
       <div className="flex items-center gap-3">
@@ -86,15 +99,15 @@ function EmptyAppCard() {
           <Store className="size-5" />
         </div>
         <div>
-          <p className="m-0 text-sm font-semibold text-white">No apps installed yet</p>
-          <p className="m-0 mt-1 text-xs text-slate-400">Choose an app in Discover to get started.</p>
+          <p className="m-0 text-sm font-semibold text-white">{hidden ? 'No apps on Home' : 'No apps installed yet'}</p>
+          <p className="m-0 mt-1 text-xs text-slate-400">{hidden ? 'Use Manage in My Apps to show an app here.' : 'Choose an app in Discover to get started.'}</p>
         </div>
       </div>
       <Link
         className="shrink-0 rounded-lg bg-cyan-300 px-3 py-2 text-xs font-bold text-slate-950 transition hover:bg-cyan-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200/80"
-        to="/discover"
+        to={hidden ? '/apps' : '/discover'}
       >
-        Open Discover
+        {hidden ? 'My Apps' : 'Open Discover'}
       </Link>
     </div>
   );

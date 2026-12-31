@@ -139,13 +139,14 @@ class ComposePlanTests {
         var owner = new DockerOwnershipService(() -> new AutarkOsIdentity("instance", "test", root.toString(),
                 "hash", Instant.now(), 1), () -> "test", false);
         var docker = mock(DockerComposeExecutor.class);
-        var projects = new ComposeProjects(layout, owner, mock(DockerInventoryService.class), docker, mock(SystemCommandRunner.class), mock(com.autarkos.network.tailscale.TailscaleService.class), mock(ProjectVolumes.class));
+        var projects = new ComposeProjects(layout, owner, mock(DockerInventoryService.class), docker, mock(SystemCommandRunner.class), mock(com.autarkos.network.tailscale.TailscaleService.class), mock(ProjectVolumes.class), RegistryFixture.open(root));
         String id = "project-" + "a".repeat(32);
         projects.create(id, render("homebox", Map.of()), "homebox");
         Path dir = root.resolve("projects").resolve(id);
         String secret = Files.readString(dir.resolve(".env")).trim().split("=")[1];
         assertThat(secret).hasSize(64);
-        assertThat(Files.readString(dir.resolve("project.json"))).doesNotContain(secret);
+        assertThat(dir.resolve("project.json")).doesNotExist();
+        assertThat(projects.current(id, null).plan().yaml()).doesNotContain(secret);
         assertThat(Files.readString(dir.resolve("compose.yaml"))).doesNotContain(secret);
         var empty = DockerInventorySnapshot.available(Instant.now(), "instance", List.of());
         assertThat(projects.views(empty)).singleElement().satisfies(view -> assertThat(view.status()).isEqualTo("Not started"));

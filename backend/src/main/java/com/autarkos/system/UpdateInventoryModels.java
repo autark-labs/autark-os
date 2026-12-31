@@ -3,8 +3,6 @@ package com.autarkos.system;
 import java.time.Instant;
 import java.util.List;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
-
 public final class UpdateInventoryModels {
 
     private UpdateInventoryModels() {
@@ -20,19 +18,15 @@ public final class UpdateInventoryModels {
             List<ManagedApp> managedApps) {
     }
 
-    @JsonIgnoreProperties(ignoreUnknown = true)
     public record ManagedApp(
-            String catalogAppId,
+            String appId,
             String appInstanceId,
             String ownerInstanceId,
             String runtimePath,
             String composeProject,
             Instant registrationInstalledAt,
             Instant ownershipCreatedAt,
-            Instant runtimeMetadataCreatedAt,
-            String manifestVersion,
-            String savedManifestSha256,
-            String composeSha256,
+            String revision,
             List<ContainerIdentity> containers) {
     }
 
@@ -46,7 +40,7 @@ public final class UpdateInventoryModels {
     }
 
     public record Violation(
-            String catalogAppId,
+            String appId,
             String code,
             String expected,
             String actual,

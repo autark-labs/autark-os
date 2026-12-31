@@ -1,12 +1,10 @@
 package com.autarkos.marketplace.install;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -15,9 +13,16 @@ import org.springframework.stereotype.Service;
 import com.autarkos.activity.ActivityLogService;
 import com.autarkos.api.AutarkOsStates;
 import com.autarkos.apps.ApplicationStateService;
+import com.autarkos.apps.ApplicationView;
 import com.autarkos.apps.ApplicationViews;
 import com.autarkos.automation.AutomationService;
 import com.autarkos.backups.RecoveryOperationConflictException;
+import com.autarkos.backups.RecoveryOperationCoordinator;
+import com.autarkos.jobs.AutarkOsJobOutcome;
+import com.autarkos.jobs.AutarkOsJobService;
+import com.autarkos.jobs.AutarkOsJobStep;
+import com.autarkos.jobs.JobConflictException;
+import com.autarkos.marketplace.compose.ComposeProjects;
 import com.autarkos.marketplace.install.models.InstallModels;
 
 @Service
@@ -26,155 +31,118 @@ public class AppGuardianService {
     private static final Duration REPAIR_RATE_LIMIT = Duration.ofMinutes(5);
 
     private final InstalledAppRepository repository;
-    private final AppLifecycleService appLifecycleService;
+    private final ComposeProjects projects;
     private final boolean enabled;
-    private final ActivityLogService activityLogService;
-    private final AutomationService automationService;
-    private final ApplicationStateService applicationStateService;
-    private final Map<String, Instant> privateLinkRetries = new HashMap<>();
+    private final ActivityLogService activity;
+    private final AutomationService automation;
+    private final ApplicationStateService state;
+    private final AutarkOsJobService jobs;
+    private final RecoveryOperationCoordinator recovery;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
-    public AppGuardianService(InstalledAppRepository repository, AppLifecycleService appLifecycleService,
+    public AppGuardianService(InstalledAppRepository repository, ComposeProjects projects,
             @Value("${autark-os.guardian.enabled:true}") boolean enabled,
-            ActivityLogService activityLogService, AutomationService automationService,
-            ApplicationStateService applicationStateService) {
+            ActivityLogService activity, AutomationService automation, ApplicationStateService state,
+            AutarkOsJobService jobs, RecoveryOperationCoordinator recovery) {
         this.repository = repository;
-        this.appLifecycleService = appLifecycleService;
+        this.projects = projects;
         this.enabled = enabled;
-        this.activityLogService = activityLogService;
-        this.automationService = automationService;
-        this.applicationStateService = applicationStateService;
+        this.activity = activity;
+        this.automation = automation;
+        this.state = state;
+        this.jobs = jobs;
+        this.recovery = recovery;
     }
 
     @Scheduled(
             initialDelayString = "${autark-os.guardian.initial-delay-ms:10000}",
             fixedDelayString = "${autark-os.guardian.interval-ms:15000}")
     public void inspectAndRepair() {
-        if (!enabled || !running.compareAndSet(false, true)) {
-            return;
-        }
+        if (!enabled || !running.compareAndSet(false, true)) return;
         try {
-            Map<String, AppRuntimeView> runtimeByAppId = ApplicationViews.managedRuntimes(applicationStateService.snapshot()).stream()
-                    .collect(Collectors.toMap(AppRuntimeView::appId, view -> view, (left, right) -> left));
-            privateLinkRetries.keySet().retainAll(runtimeByAppId.keySet());
-            for (InstalledApp app : managedInstalledAppsFromSnapshot(runtimeByAppId.keySet())) {
-                inspectApp(app, runtimeByAppId.get(app.appId()));
-            }
+            var snapshot = state.snapshot();
+            if (snapshot.stale() || snapshot.updatedAt() == null || recovery.activeOperation().isPresent()) return;
+            for (var app : ApplicationViews.managed(snapshot)) inspectApp(app);
         } finally {
             running.set(false);
         }
     }
 
-    private void inspectApp(InstalledApp app, AppRuntimeView runtimeView) {
-        if (runtimeView == null || runtimeView.healthSnapshot() == null) {
-            return;
-        }
-        AppHealthSnapshot snapshot = runtimeView.healthSnapshot();
-        // A requested link can become actionable after browser sign-in even when
-        // the local app is healthy. This never opts the app into container restarts.
-        if (AutarkOsStates.AppStatus.READY.equals(snapshot.dockerStatus()) && !snapshot.startupGrace()
-                && "reachable".equals(snapshot.localAccessStatus())) {
-            if ("missing".equals(snapshot.privateAccessStatus())) {
-                reconcilePrivateLink(app);
-                return;
-            }
-            privateLinkRetries.remove(app.appId());
-            // Never send an otherwise healthy app through generic repair for a
-            // pending sign-in, an uninspectable route or an occupied endpoint.
-            if (!"verified".equals(snapshot.privateAccessStatus())
-                    && !"not_configured".equals(snapshot.privateAccessStatus())) return;
-        }
-        if (!automationService.recipeEnabled(AutomationService.RESTART_UNHEALTHY_APP)) {
-            return;
-        }
-        InstallModels.InstallSettings settings = repository.settingsFor(app.appId()).orElseGet(() -> InstallModels.InstallSettings.defaults(app.accessUrl()));
-        if (!settings.autoRepairEnabled()) {
-            return;
-        }
-        if (!shouldRepair(snapshot) || recentlyAttempted(settings)) {
-            return;
-        }
-        repository.recordEvent(app.appId(), "guardian_issue_detected", "Autark-OS noticed " + app.appName() + " needs attention: " + snapshot.message() + ".");
-        activityLogService.warning("stability", "guardian_issue_detected", app.appName() + " needs attention", snapshot.message(), app.appId());
-        Instant attemptAt = Instant.now();
-        saveGuardianState(app, settings, "guardian_repair_queued", attemptAt);
+    private void inspectApp(ApplicationView app) {
+        var project = app.project();
+        var runtime = app.runtime();
+        var operation = app.operation();
+        if (project == null || runtime == null || runtime.healthSnapshot() == null
+                || runtime.healthSnapshot().startupGrace() || operation == null) return;
+        boolean retry = AutarkOsStates.OperationKind.FAILED.equals(operation.kind())
+                && AutarkOsStates.JobType.REPAIR_APP.equals(operation.jobType());
+        if (!AutarkOsStates.OperationKind.IDLE.equals(operation.kind()) && !retry) return;
+
+        // A missing approved mapping after sign-in never opts the app into a restart.
+        boolean linkOnly = "Running".equals(project.status()) && project.privateAccess()
+                && "reachable".equals(runtime.healthSnapshot().localAccessStatus())
+                && runtime.accessRoute() != null && "missing".equals(runtime.accessRoute().privateLinkStatus());
+        // "Check services" can also mean file drift or a missing container. Only a running
+        // service that Docker positively identified as unhealthy is eligible for restart.
+        boolean unhealthy = "Check services".equals(project.status())
+                && "Unhealthy".equals(runtime.healthSnapshot().dockerStatus());
+        if (!linkOnly && !unhealthy) return;
+        if (!allowed(runtime.settings(), linkOnly)) return;
+
+        String step = linkOnly ? "restore_private_link" : "restart_unhealthy";
+        String label = linkOnly ? "Restore private link for " + app.name() : "Repair " + app.name();
         try {
-            appLifecycleService.repair(app.appId(), true);
-        } catch (RecoveryOperationConflictException exception) {
-            saveGuardianState(app, settings, "guardian_repair_deferred", attemptAt);
-            repository.recordEvent(app.appId(), "guardian_repair_deferred", "Autark-OS will retry repair after the active recovery operation finishes.");
-            activityLogService.info("stability", "guardian_repair_deferred", "Automatic repair deferred for " + app.appName(), exception.getMessage(), app.appId());
-        } catch (RuntimeException exception) {
-            saveGuardianState(app, settings, blockedByOwnership(exception) ? "guardian_repair_blocked" : "guardian_repair_failed", attemptAt);
-            if (!hasRecentGuardianFailure(app.appId())) {
-                repository.recordEvent(app.appId(), "guardian_repair_failed", "Autark-OS could not repair " + app.appName() + ". Reason: " + failureReason(exception));
-                activityLogService.error("stability", "guardian_repair_failed", "Automatic repair failed for " + app.appName(), failureReason(exception), app.appId(), exception);
-            }
+            jobs.start(AutarkOsStates.JobType.REPAIR_APP, app.id(), List.of(AutarkOsJobStep.pending(step, label)),
+                    () -> repair(app.id(), linkOnly, step, label));
+        } catch (JobConflictException busy) {
+            // A user action, schedule or complete backup has priority. Inspect the next fresh snapshot.
         }
     }
 
-    private void reconcilePrivateLink(InstalledApp app) {
-        String appId = app.appId();
-        if (privateLinkRetries.getOrDefault(appId, Instant.EPOCH).isAfter(Instant.now())) return;
+    private boolean allowed(InstallModels.InstallSettings settings, boolean linkOnly) {
+        if (settings == null || settings.lastRepairAttemptAt() != null
+                && settings.lastRepairAttemptAt().plus(REPAIR_RATE_LIMIT).isAfter(Instant.now())) return false;
+        return linkOnly ? settings.tailscaleEnabled()
+                : settings.autoRepairEnabled() && automation.recipeEnabled(AutomationService.RESTART_UNHEALTHY_APP);
+    }
+
+    private AutarkOsJobOutcome repair(String id, boolean linkOnly, String step, String label) {
         try {
-            if (appLifecycleService.reconcilePrivateLink(appId)) {
-                applicationStateService.refreshInBackground();
-            }
+            return recovery.runExclusive(RecoveryOperationCoordinator.Operation.APP_LIFECYCLE, () -> {
+                // The job may have waited while preferences or ownership changed. Compose checks
+                // the live containers and registration again before touching either resource.
+                if (!allowed(repository.settingsFor(id).orElse(null), linkOnly)) {
+                    return AutarkOsJobOutcome.succeeded("Automatic repair is no longer requested.");
+                }
+                String attempted = Instant.now().toString();
+                String started = linkOnly ? "private_link_check" : "guardian_repair_started";
+                repository.updateRepairStatus(id, attempted, started);
+                repository.recordEvent(id, started, label);
+                try {
+                    projects.repair(id, linkOnly);
+                } catch (IOException | RuntimeException failure) {
+                    String reason = linkOnly ? "Check Tailscale in Access. Autark will retry later."
+                            : "Check app health and logs in My Apps. Autark will retry later.";
+                    // A delayed link must never suggest that app data needs restoring.
+                    String failed = linkOnly ? "private_link_deferred" : "guardian_repair_failed";
+                    repository.updateRepairStatus(id, attempted, failed);
+                    repository.recordEvent(id, failed, reason);
+                    // Raw output can contain private URLs or environment values.
+                    activity.error("stability", failed, label, reason, id, null);
+                    return AutarkOsJobOutcome.failed(reason, List.of(AutarkOsJobStep.failed(step, label, reason)));
+                }
+                String result = linkOnly ? "Private link restored." : "Restart requested. Check the app in My Apps.";
+                String completed = linkOnly ? "private_link_restored" : "guardian_repair_completed";
+                repository.updateRepairStatus(id, attempted, completed);
+                repository.recordEvent(id, completed, result);
+                activity.success("stability", completed, label, result, id);
+                return AutarkOsJobOutcome.succeeded(result, List.of(AutarkOsJobStep.succeeded(step, label, result)));
+            });
         } catch (RecoveryOperationConflictException busy) {
-            // A backup or settings edit owns the lock. Try again on the next pass.
-        } catch (RuntimeException failure) {
-            privateLinkRetries.put(appId, Instant.now().plus(REPAIR_RATE_LIMIT));
-            activityLogService.warning("applications", "private_link_deferred", "Private link delayed for " + app.appName(),
-                    "Autark-OS will retry automatically. Check Access if the problem continues.", appId);
+            repository.recordEvent(id, "guardian_repair_deferred", "Another operation is active. Autark will retry later.");
+            return AutarkOsJobOutcome.succeeded("Repair deferred while another operation finishes.");
+        } finally {
+            state.refreshInBackground();
         }
-    }
-
-    private boolean shouldRepair(AppHealthSnapshot snapshot) {
-        return !snapshot.startupGrace() && (AutarkOsStates.AppStatus.NEEDS_ATTENTION.equals(snapshot.status()) || AutarkOsStates.AppStatus.UNAVAILABLE.equals(snapshot.status()));
-    }
-
-    private boolean recentlyAttempted(InstallModels.InstallSettings settings) {
-        return settings.lastRepairAttemptAt() != null && settings.lastRepairAttemptAt().plus(REPAIR_RATE_LIMIT).isAfter(Instant.now());
-    }
-
-    private void saveGuardianState(InstalledApp app, InstallModels.InstallSettings settings, String status, Instant attemptAt) {
-        repository.saveSettings(app.appId(), new InstallModels.InstallSettings(
-                settings.accessUrl(),
-                settings.privateAccessUrl(),
-                settings.tailscaleEnabled(),
-                settings.storageSubfolders(),
-                settings.backup(),
-                settings.desiredAccessMode(),
-                settings.privateAccessRequirement(),
-                settings.expectedLocalPort(),
-                settings.expectedProtocol(),
-                settings.lastAccessCheckAt(),
-                settings.lastSuccessfulAccessAt(),
-                attemptAt,
-                status,
-                settings.autoRepairEnabled()));
-    }
-
-    private boolean blockedByOwnership(RuntimeException exception) {
-        String message = exception.getMessage();
-        return message != null && (message.contains("not owned by this Autark-OS instance")
-                || message.contains("not fully managed"));
-    }
-
-    private String failureReason(RuntimeException exception) {
-        String message = exception.getMessage();
-        return message == null || message.isBlank() ? "No failure reason was returned." : message;
-    }
-
-    private boolean hasRecentGuardianFailure(String appId) {
-        Instant cutoff = Instant.now().minusSeconds(10);
-        return repository.eventsFor(appId, 5).stream()
-                .anyMatch(event -> "guardian_repair_failed".equals(event.type()) && event.createdAt().isAfter(cutoff));
-    }
-
-    private List<InstalledApp> managedInstalledAppsFromSnapshot(java.util.Set<String> managedIds) {
-        return repository.findAllApps().stream()
-                .filter(app -> managedIds.contains(app.appId()))
-                .toList();
     }
 }

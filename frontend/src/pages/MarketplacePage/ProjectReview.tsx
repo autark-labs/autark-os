@@ -1,4 +1,4 @@
-import { Code2, Database, FileCode2, KeyRound, LockKeyhole, Server, Wifi } from 'lucide-react';
+import { Code2, Database, FileCode2, KeyRound, LockKeyhole, Network, Server, Wifi } from 'lucide-react';
 import { ProjectDarkControlButton as Control } from '@/components/primitives/ProjectButtons';
 import { ProjectDisclosure } from '@/components/autark-os/ProjectDialogContent';
 import { useTailscaleStatusQuery } from '@/repositories/networkRepository';
@@ -8,6 +8,7 @@ const accessOptions = {
   server: { label: 'This server', icon: Server, hint: 'Only this server can open it. You won’t have access from your laptop or phone.' },
   lan: { label: 'Home network', icon: Wifi, hint: 'Anyone on your home network can reach the setup page. The connection is unencrypted.' },
   private: { label: 'Tailscale', icon: LockKeyhole, hint: 'Only devices allowed by your Tailscale rules can open it, including during setup.' },
+  both: { label: 'Both', icon: Network, hint: 'Everyone on your home network can use HTTP. Devices allowed by Tailscale can use HTTPS.' },
 };
 
 type Props = {
@@ -45,7 +46,7 @@ export function ProjectReview({ review, editing, audience, pending, updating, se
           <div className="access-options">
             {(Object.keys(accessOptions) as ProjectAudience[]).map(value => {
               const { label, icon: Icon } = accessOptions[value];
-              const disabled = value === 'private' && !ready;
+              const disabled = (value === 'private' || value === 'both') && !ready;
               return (
                 <label key={value}>
                   <input
@@ -66,7 +67,7 @@ export function ProjectReview({ review, editing, audience, pending, updating, se
             })}
           </div>
           <p id="access-hint" role="status" className="text-[13px] leading-5 text-slate-700">
-            {audience === 'private' && !ready
+            {(audience === 'private' || audience === 'both') && !ready
               ? 'Tailscale needs a connection, MagicDNS and HTTPS on this server.'
               : accessOptions[audience].hint}
             {updating && <span className="sr-only"> Checking access…</span>}
@@ -88,10 +89,9 @@ export function ProjectReview({ review, editing, audience, pending, updating, se
       </p>
       <ProjectDisclosure icon={Code2} title="Technical details">
         <div className="grid min-w-0 grid-cols-1 gap-3 text-xs">
-          {!!plan.port && (
-            <p>
-              Web address · <code>{plan.privateUrl || 'http://' + plan.address + ':' + plan.port}</code>
-            </p>
+          {plan.privateUrl && <p>Tailscale · <code>{plan.privateUrl}</code></p>}
+          {!!plan.port && audience !== 'private' && (
+            <p>{audience === 'server' ? 'This server' : 'Home network'} · <code>{plan.address}</code> · Port {plan.port}</p>
           )}
           {plan.secrets.length > 0 && (
             <p className="flex gap-2">

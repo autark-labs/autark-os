@@ -166,7 +166,7 @@ class RecoveryOperationCoordinatorTests {
         return new StorageService(mock(RuntimeLayout.class),
                 mock(ActivityLogService.class),
                 samples,
-                mock(com.autarkos.marketplace.install.ManagedAppAttestationService.class),
+                mock(com.autarkos.marketplace.install.InstalledAppRepository.class),
                 mock(RuntimeFileOperations.class),
                 mock(BackupDestinationService.class),
                 coordinator,

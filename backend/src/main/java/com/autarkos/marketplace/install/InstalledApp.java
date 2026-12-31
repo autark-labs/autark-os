@@ -8,6 +8,5 @@ public record InstalledApp(
         String status,
         String runtimePath,
         String composeProject,
-        String accessUrl,
         Instant installedAt) {
 }

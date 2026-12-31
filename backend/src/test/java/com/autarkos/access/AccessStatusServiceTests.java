@@ -37,6 +37,14 @@ class AccessStatusServiceTests {
     }
 
     @Test
+    void privateSetupDoesNotProveReachabilityOrGrantALaunchAction() {
+        var app = app("appinst_vaultwarden", "Vaultwarden", "private_waiting", "", "");
+        var status = service(TailscaleStatus.notConnected("Offline"), List.of(app)).status();
+        assertThat(status.apps()).singleElement().satisfies(entry -> assertThat(entry.serverCanReach()).isFalse());
+        assertThat(status.actions()).extracting(action -> action.id()).doesNotContain("open-appinst_vaultwarden");
+    }
+
+    @Test
     void requestedPrivateAccessReportsSignedOutTailscale() {
         AccessStatusService service = service(
                 TailscaleStatus.notConnected("Tailscale is waiting for sign in."),
@@ -145,10 +153,11 @@ class AccessStatusServiceTests {
                 new AccessModels.AccessDesiredState(privateRequested ? "private" : "local", "", localUrl,
                         privateUrl, null, "http", privateRequested ? "required" : "optional", privateRequested, false),
                 null, Instant.parse("2026-06-20T12:00:00Z"), "", "backup_disabled",
-                null, null, null, null, null, List.of(), null, List.of());
+                null, null, null, null, null, List.of(), null, List.of(), null);
+        var open = new ApplicationAction("open", "Open", "external", runtime.accessRoute().primaryOpenUrl(), null, false, "");
         return new ApplicationView(
                 appId, name, "Security", "", "", "", ApplicationRelationship.MANAGED, "installable",
                 appInstanceId, AppOperationView.idle(), List.of(), "Installed", "Managed", "success", "success",
-                new ApplicationAction("manage", "Manage", "route", "/apps", null, false, ""), List.of(), runtime, null, List.of(), false);
+                new ApplicationAction("manage", "Manage", "route", "/apps", null, false, ""), List.of(open), runtime, null, List.of(), false);
     }
 }

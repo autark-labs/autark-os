@@ -186,6 +186,8 @@ Required behavior:
 
 For application state specifically, Home, My Apps, Discover, Access, Backups, Storage, Monitoring, Settings, Support, and onboarding/setup must not independently decide what is installed, pinned, found, recoverable, or managed. Those states must come from the canonical application-state model.
 
+SQLite owns the installation ID, reviewed Compose source and access choices. Compose deploys that record. Docker and Tailscale provide observations. Keep one inventory in `/api/application-state` and use its verified links. When changing install, restore or ownership, run `ApplicationRegistrationTests` against real SQLite and exercise the affected screens. See [application state ownership](docs/architecture.md#who-owns-each-app-fact).
+
 ### No partial cross-surface product behavior
 
 When implementing a user-facing behavior pattern, update every active surface that exposes that behavior in the same pass. Examples include disabled-action explanations, install job progress, ownership labels, action notifications, app status badges, and recovery/cleanup safety copy.

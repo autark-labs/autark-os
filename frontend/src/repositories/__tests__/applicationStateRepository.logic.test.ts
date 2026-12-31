@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import {
-  visibleInventory, applications, applicationOpenUrl, applicationStateFreshness, applicationStateUpdatedAt,
+  visibleInventory, applications, managedProjects, otherApplications, applicationStateFreshness, applicationStateUpdatedAt,
   catalogAppIsManaged, managedApplications, telemetryByAppId,
 } from '../applicationStateRepository.logic';
 import type { AppRuntimeView } from '@/types/app';
@@ -9,15 +9,34 @@ import type { ApplicationState, ApplicationView } from '@/types/applicationState
 
 const updatedAt = '2026-06-21T12:00:00Z';
 
-test('Open requires an enabled external action, never an arbitrary action URL', () => {
-  assert.equal(applicationOpenUrl(null), undefined);
-  assert.equal(applicationOpenUrl({ availableActions: [] }), undefined);
-  for (const kind of ['external', 'route', 'action', 'disabled']) {
-    for (const disabled of [true, false]) {
-      const action = { id: 'open', label: 'Open', kind, href: 'https://app.example', method: null, disabled, reason: '' };
-      assert.equal(applicationOpenUrl({ availableActions: [action] }), kind === 'external' && !disabled ? action.href : undefined);
-    }
-  }
+test('only registered projects with matching managed IDs are exposed to actions and catalog lookup', () => {
+  const app = application('project-vault', 'managed', runtimeApp('project-vault'));
+  const foreign = application('foreign', 'recovery_required', null);
+  const mismatched = application('wrong', 'managed', runtimeApp('wrong'));
+  foreign.project = app.project;
+  mismatched.project = app.project;
+  app.hiddenFromHome = true;
+  const inventory = state({ applications: [app, foreign, mismatched] });
+  assert.deepEqual(managedProjects(inventory).map(p => [p.id, p.hiddenFromHome]), [['project-vault', true]]);
+  assert.deepEqual(otherApplications(inventory).map(a => a.id), ['foreign']);
+  assert.equal(catalogAppIsManaged(inventory, 'vault'), true);
+  assert.equal(catalogAppIsManaged(inventory, 'project-vault'), false);
+});
+
+test('managed actions honor the app operation, restart preference and current repair permission', () => {
+  const app = application('vault', 'managed', runtimeApp('vault'));
+  app.operation = { kind: 'backing_up', label: 'Creating backup' };
+  app.availableActions = [{ ...app.primaryAction, id: 'repair', disabled: true }];
+  const snapshot = state({ applications: [app] });
+  const [busy] = managedProjects(snapshot);
+  assert.equal(busy.activeOperation, 'Creating backup');
+  assert.equal(busy.repairAvailable, false);
+  assert.equal(busy.autoRepairEnabled, false);
+  app.operation = { kind: 'failed', label: 'Backup failed' };
+  app.availableActions[0].disabled = false;
+  const [available] = managedProjects(snapshot);
+  assert.equal(available.activeOperation, null);
+  assert.equal(available.repairAvailable, true);
 });
 
 test('freshness distinguishes initial, current, refreshing, and failed snapshots', () => {
@@ -65,6 +84,8 @@ function application(id: string, relationship: ApplicationView['relationship'], 
     statusTone: relationship === 'managed' ? 'success' : 'danger', cardTone: relationship === 'managed' ? 'success' : 'danger',
     primaryAction: { id: 'manage', label: 'Manage', kind: 'route', href: '/apps', method: null, disabled: false, reason: '' },
     availableActions: [], runtime, evidence: null,
+    project: runtime ? { id, template: id.replace('project-', ''), name: id, status: 'Running', audience: 'none',
+      accessRoute: null, address: '', port: 0, images: [], services: [], volumes: [] } : null,
   };
 }
 

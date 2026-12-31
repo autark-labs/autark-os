@@ -49,26 +49,10 @@ class AppRuntimeStatusResolverTests {
     }
 
     @Test
-    void derivesPublishedAccessUrlFromContainerPorts() {
-        InstalledApp app = new InstalledApp("vaultwarden", "Vaultwarden", "Ready", "/tmp/app", "autark-os-vaultwarden", "http://localhost:8090", java.time.Instant.now());
-
-        String accessUrl = resolver.accessUrl(app, null, List.of(new RuntimeModels.DockerContainerStatus(
-                "autark-os-vaultwarden",
-                "vaultwarden",
-                "running",
-                "healthy",
-                "Up 1 minute",
-                "0.0.0.0:18090->80/tcp")));
-
-        assertThat(accessUrl).isEqualTo("http://" + com.autarkos.network.HostAddress.lanAddress() + ":18090");
-    }
-
-    @Test
-    void loopbackBindingStaysServerOnlyDespiteAnOldLanAddress() {
-        var app = new InstalledApp("syncthing", "Syncthing", "Ready", "/tmp/app", "project", "http://192.168.1.2:18384", java.time.Instant.now());
-        assertThat(resolver.accessUrl(app, null, List.of(new RuntimeModels.DockerContainerStatus(
-                "app", "app", "running", "healthy", "Up", "127.0.0.1:18384->8384/tcp, 0.0.0.0:22000->22000/tcp"))))
-                .isEqualTo("http://localhost:18384");
+    void differentServiceWithSameContainerCountCannotBeReady() {
+        var running = new RuntimeModels.DockerContainerStatus("web", "web", "running", "", "Up", "");
+        assertThat(resolver.projectStatus(List.of(running), List.of("database"))).isEqualTo("Check services");
+        assertThat(resolver.projectStatus(List.of(running), List.of("web"))).isEqualTo("Running");
     }
 
     @Test

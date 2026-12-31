@@ -4,6 +4,8 @@ import { ApplicationStateAPIClient } from '@/api/ApplicationStateAPIClient';
 import type { ApplicationState, ApplicationStateFreshness, ApplicationView } from '@/types/applicationState';
 import {
   applications,
+  managedProjects,
+  otherApplications,
   visibleInventory,
   applicationStateFreshness,
   applicationStateQueryKey,
@@ -61,6 +63,8 @@ export function useApplicationStateQuery() {
 
 export function useApplicationStateRepository(): ApplicationStateRepositoryView & {
   applicationState: ApplicationState | undefined;
+  installedProjects: ReturnType<typeof managedProjects>;
+  otherApplications: ApplicationView[];
   isFetching: boolean;
   refresh: () => Promise<ApplicationState | undefined>;
 } {
@@ -71,6 +75,8 @@ export function useApplicationStateRepository(): ApplicationStateRepositoryView 
   return {
     applicationState: state,
     applications: applications(state),
+    installedProjects: useMemo(() => managedProjects(state), [state]),
+    otherApplications: useMemo(() => otherApplications(state), [state]),
     freshness,
     get isFetching() { return query.isFetching; },
     refresh: async () => {

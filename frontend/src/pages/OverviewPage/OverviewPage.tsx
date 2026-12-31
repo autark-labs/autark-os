@@ -38,10 +38,10 @@ function OverviewPage() {
         />
         <HomeActivity />
       </ExtensionActionTarget>
-      <ApplicationStateContent><InstalledAppsLauncher apps={appState.applicationState?.projects ?? []} stale={appState.freshness.phase === 'stale'} /></ApplicationStateContent>
+      <ApplicationStateContent><InstalledAppsLauncher apps={appState.installedProjects} stale={appState.freshness.phase === 'stale'} /></ApplicationStateContent>
       <div className="grid gap-6 xl:grid-cols-2">
         <SystemStatusSummary metrics={systemMetrics} disk={disk} />
-        <RecentActivity apps={appState.applicationState?.projects ?? []} />
+        <RecentActivity apps={appState.installedProjects} />
       </div>
     </PageShell>
   );

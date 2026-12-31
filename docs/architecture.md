@@ -1,6 +1,6 @@
 # Autark-OS Architecture
 
-This page describes the released beta. For CE development, see the [Compose project plan](roadmap.md) and [packaged templates](../backend/src/main/resources/projects).
+This page describes CE on the development branch. See the [Compose project plan](roadmap.md) and [packaged templates](../backend/src/main/resources/projects).
 
 The beta dashboard asks one local backend to manage self-hosted applications. The product uses Docker,
 SQLite, systemd, and Tailscale directly instead of recreating their jobs in
@@ -17,7 +17,7 @@ Spring Boot backend
   |- canonical application state and action results
   |- durable jobs, backup/restore, activity, diagnostics
   |- SQLite + Flyway migrations
-  |- catalog manifests and install plans
+  |- Compose templates, guided fields and reviewed deployment plans
   `- Docker Compose, filesystem, system, and Tailscale adapters
                   |
                   v
@@ -32,72 +32,58 @@ against an absent data mount. The development default is
 
 ## Application Lifecycle
 
-1. **Discover** renders catalog applications and host observations from the
-   backend's reconciled application view.
-2. **Install** validates the manifest, produces a user-facing plan, and runs a
-   durable job. The backend allocates resources, writes runtime configuration,
-   invokes Docker Compose, and observes the resulting containers.
-3. **Operate** actions such as pause, resume, restart, backup, restore, and
-   uninstall return canonical action results and refresh the reconciled view.
-4. **Recover** compares stored ownership and manifest intent with observed
-   Docker/runtime state. Foreign and legacy resources remain *found* or
-   *recoverable*; they are never silently adopted.
-
-Docker/runtime observation is the source for whether an app is actually ready.
-SQLite stores Autark-OS ownership, jobs, plans, activity, and recovery metadata;
-it must not be used to claim that an absent container is running.
+1. **Discover** prepares a Compose plan from a template, an image or the owner’s
+   YAML. Confirmation refers to a short-lived review. The queued job uses a
+   unique installation ID. A template ID identifies only the catalog entry.
+2. **Install** stages the labeled Compose document and generated values, then
+   registers the installation in SQLite. The job runs Docker Compose under
+   that identity. Failed image pulls leave a registered, stopped app that can
+   be retried or removed.
+3. **Operate** checks the saved revision, directory, file fingerprint and fresh
+   Docker ownership before changing a deployment. An edit keeps its ID, keys
+   and volumes. A failed file or database update restores the previous
+   configuration. Docker and the filesystem are outside SQLite transactions.
+4. **Recover** uses native app copies. A restore in place retains the existing
+   identity. A separate copy gets a new identity and server-only access.
+   Complete restore re-registers apps on a clean appliance and reapplies their
+   access choices, Home visibility, restart preferences and running state.
 
 ## Who owns each app fact
 
-`ApplicationStateService` builds one inventory from a usable Docker observation,
-runtime views and durable jobs. `ApplicationInventoryService` reconciles these
-with registrations, attestation, recovery plans and the catalog. The browser
-reads `ApplicationView` through the shared `/api/application-state` query. A
-refresh failure preserves the last successful snapshot with a warning. Without
-a successful snapshot, app information is unavailable.
-
-| What the user sees | Decision in Core | Consumer rule |
+| Fact | Authority | Rule for readers |
 | --- | --- | --- |
-| Installed | Current registration passes `ManagedAppAttestationService` and has a runtime | `managed` with runtime. A stopped app stays managed. Use `ApplicationViews.managedRuntimes` or the browser's `isManagedApplication` for controls and telemetry. |
-| Found on this server | `ObservedServiceService` admits Docker and installation observations. Evidence describes the resource and its owner. | Found is evidence, independent of install eligibility. A matching foreign app can block install. An inferred hint alone does not. |
-| Blocked | Conflict, failed registration or matched existing resource without applicable recovery | `blocked`. Explain the evidence and offer only actions supplied by Core, including any second-copy exception. |
-| Recoverable | An applicable preflight plan exists | `recovery_required`. Review the plan. A completed job triggers refresh. Previous evidence cannot supply current controls. |
-| Linked service | Legacy manual URL records remain dormant in this beta | No inventory row or controls from a shortcut. A catalog match still needs independent evidence to block installation. |
-| Available or installing | No current ownership. Catalog eligibility, operation and actions determine the next step. | `available` alone grants no install action. An in-flight install may already have containers. |
+| Installation and reviewed intent | SQLite `installed_apps` and `installed_app_settings`, written together by `ProjectRegistry` | The app ID joins settings, jobs, events, health, metrics, launchers and backups. Generated credentials stay in the restricted `.env` file. |
+| Deployment | `ComposeProjects` renders `compose.yaml` for Docker Compose. | Files and containers alone cannot register an app. Mismatched ownership or changed files block controls. There is no directory import. |
+| Readiness | Docker service and port observations plus the local HTTP check | A stopped app stays installed. A failed refresh marks the last usable snapshot stale. No successful snapshot means app information is unavailable. |
+| Links | A shared `AppAccessRoute` built from the reviewed binding, live Docker ports and owned Tailscale Serve mapping | Use the server’s primary URL. For combined access, offer LAN separately. Withhold the private link until verified. Browsers on other machines cannot use server loopback. |
+| Activity and repair | Durable jobs, observed health and app preferences | A running job takes priority over automatic changes. Missing private mappings and unhealthy services have distinct repair actions. |
+| Recovery | `ProjectBackups` and the complete backup inventory | Native copies outlive the registered app. A complete backup cannot silently skip a blocked registration. |
 
-### Shared services and Home shortcuts
+`ApplicationStateService` joins these observations through `AppLifecycleService`
+and `ApplicationInventoryService`. All screens consume `applications[]` from
+`/api/application-state`. Each managed row includes its runtime and Compose
+project. The Java `projects()` and browser `managedProjects()` helpers derive
+their lists from those rows. Other services can be shown for review without
+receiving management controls.
 
-A managed installation owns the runtime, data and permissions. Backup history outlives the installation.
-Trusted install flows can attach named Home shortcuts with stable IDs through
-`AppLifecycleService`. Each row in `app_launchers` binds to the catalog ID,
-installation ID and appliance ID. Inventory loads these bindings in one query
-and exposes them only on the matching managed `ApplicationView`. A replacement
-installation never inherits a shortcut by name. Shortcuts use the same open
-action and management page as their service.
-
-Detaching a shortcut removes only its binding. With no bindings Home shows
-the standard app card. Both uninstall planning and execution check remaining
-dependencies before stopping anything. The browser has no registration API.
+Home shortcuts in `app_launchers` belong to one installation and appliance.
+Hiding a shortcut leaves the app in My Apps and keeps its services running.
+Deleting an app removes its settings, health, metrics and launcher only after
+Docker cleanup succeeds. A later install gets a fresh ID.
 
 ### Reader map
 
-| Fact and authority | Backend readers and checks | Browser readers |
-| --- | --- | --- |
-| Ownership and availability from the inventory | Application state and installed-app controllers, Discover, system summary, Access status, guardian, private access reconciliation, network diagnostics and the normalized host snapshot. Setup status checks observed resources for review. Install, recovery, settings, lifecycle, repair, update and uninstall recheck ownership or conflicts at execution. | Home shortcuts, My Apps grid/list and management, Discover list/detail, Access matrix, Settings access and backup counts, Activity telemetry, Diagnostics ownership and repair. Discover joins metadata by ID and withholds actions for an incomplete join. Setup uses server readiness and progress. |
-| Launch from an enabled external `open` action | Inventory checks runtime readiness, operation and route. The installed-app and Discover views project the same decision. | Home, My Apps including Guide and Links, Discover and Access use `applicationOpenUrl`. `AppBrowserLink` also guards remote loopback. Other addresses are copyable diagnostics. |
-| Progress from `AutarkOsJobService` | Job controller, application state operation projection, lifecycle, recovery, install, native app backups and restores, system operations and extension jobs | Header Activity and job details, app operations and recovery, Discover install, Access changes, Backups, Storage cleanup and Pro module operations. Activity history records past outcomes. |
-| Capacity and usage from `StorageService` | System controller, support and normalized snapshot. Install and backup plans check target safety again. | Storage and cleanup review, Discover readiness, Home system summary, Settings and Backups destination information. Historical and orphaned data can outlive ownership. |
-| Native copies from `ProjectBackups` | Each copy has its own index and a verified archive of project settings, keys and volume data. Stored outside the project, the same copy supports both restore modes. | Backups and My Apps use the same job endpoints and copy list. Storage and support read the same history. |
+| Surface | Shared behavior |
+| --- | --- |
+| Home, My Apps, Discover and Access | Use the same IDs, operation state and verified links via `projectLinks`. Access changes use the normal Compose review and redeploy path. |
+| Diagnostics, Settings, Activity and Pro | Read managed runtimes, access, health and jobs from application state. Telemetry samples are collected on demand from owned containers. |
+| Storage, Backups and updates | Join by installation ID. Volume measurements and backup copies have their own observation times. |
+| Guardian | Recheck ownership and app settings before repair. Never restart a stopped app or treat planned backup downtime as failure. |
 
-Storage and Backups join inventory images by ID for presentation. Their reports
-have separate measurement times. Page aliases reuse the same readers. The Pro
-module page uses module status and jobs. Extensions receive a normalized snapshot.
-Neither the extension nor a companion client can grant ownership or actions.
-
-Regression coverage lives in `ApplicationInventoryServiceTests`,
-`ApplicationStateServiceTests` and the browser suites `application-state-freshness`,
-`home-app-state` and `discover-action-contract`. When adding a reader, exercise
-it with the same managed and foreign fixtures and with Open withheld.
+When changing registration or a consumer, run `ApplicationRegistrationTests`
+against real SQLite, the Compose edit and backup tests, and the affected browser
+flows. Check a managed, stopped and blocked app, including cases where Open is
+withheld. Keep the single-inventory serialization assertion.
 
 ## Action Feedback
 
@@ -152,43 +138,10 @@ Storage technical details, Activity metrics and restore diagnostics use local
 tabs or collapsed details. Required warnings and safety confirmations never
 depend on opening technical detail.
 
-Discover defaults to Starter apps, with local Ready apps / All apps and category
-filters. Ready describes catalog support, not the current host's readiness to
-install. Existing install previews, ownership checks and support warnings still
-apply. Changing these filters does not change navigation or another page.
-
-Install review uses the existing preview query keyed by app and setup answers.
-Only a successful, valid preview for those choices enables confirmation; loading,
-failed rechecks (including cached previews), and invalid choices cannot authorize
-an install. The wizard renders the backend's plain-language plan sections, offers
-retry on preview failures, and clears confirmation when the choices or plan change.
-Discover sends the preview’s `planId` with the confirmed answers. The revision
-covers the manifest, resolved plan, setup answers, storage location and saved
-ownership marker. The host checks it at submission and under the installation
-lock alongside fresh inventory. Managed apps use My Apps for changes.
-
-An identical submission returns its original durable job, even after restart.
-A new review creates a new attempt. The host never automatically replays a
-partially applied install. Check My Apps for recovery before retrying.
-A matching saved runtime can retain its installation ID. A foreign or
-unreadable marker blocks replacement. Generated files are published individually
-using same-directory staging. Registration, ownership, settings, setup answers
-and job completion share one SQLite transaction. Docker and the filesystem
-remain outside that transaction, so interrupted resources are preserved for
-inspection and recovery.
-
-## Guided installations
-
-`GuidedInstallV1` is a package-private Java contract for a trusted adapter
-compiled into a release. It adds no HTTP route, plugin loader or client-supplied
-Compose input. The public beta has no guided apps. A compatible host must
-explicitly allow the app on the guided list and exclude it from ordinary installs.
-
-The adapter checks authorization again under the operation lock. The installer
-requires a matching running job, local access and managed storage. It checks
-inventory before reservation and the running installation identity before
-adapter verification. Only then can the shared registration transaction commit.
-An ordinary install cannot replace a reserved guided directory.
+Discover and My Apps share guided form and Compose editing controls.
+The review shows the proposed deployment, changes and access before approval.
+A changed revision requires a new review. Jobs report progress through Activity
+and the app card.
 
 ## Boundaries
 

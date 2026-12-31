@@ -41,10 +41,10 @@ export function buildLevelData(events: ActivityLog[]): CountPoint[] {
   }));
 }
 
-export function buildResourceData(telemetryByAppId: Record<string, AppTelemetry>): ResourcePoint[] {
+export function buildResourceData(telemetryByAppId: Record<string, AppTelemetry>, names: Map<string, string>): ResourcePoint[] {
   return Object.entries(telemetryByAppId)
     .map(([appId, telemetry]) => ({
-      label: shortAppLabel(appId),
+      label: (names.get(appId) || 'App').slice(0, 14),
       cpu: clamp(parsePercent(telemetry.cpuPercent)),
       memory: clamp(parsePercent(telemetry.memoryPercent)),
     }))
@@ -94,14 +94,6 @@ function average(values: number[]) {
     return 0;
   }
   return Math.round((valid.reduce((total, value) => total + value, 0) / valid.length) * 10) / 10;
-}
-
-function shortAppLabel(appId: string) {
-  return appId
-    .split('-')
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ')
-    .slice(0, 14);
 }
 
 function formatTime(value?: string | null) {

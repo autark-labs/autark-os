@@ -27,9 +27,6 @@ public class InstalledAppEntity {
     @Column(name = "compose_project")
     private String composeProject;
 
-    @Column(name = "access_url")
-    private String accessUrl;
-
     @Column(name = "installed_at")
     private String installedAt;
 
@@ -79,7 +76,6 @@ public class InstalledAppEntity {
         this.status = app.status();
         this.runtimePath = app.runtimePath();
         this.composeProject = app.composeProject();
-        this.accessUrl = app.accessUrl();
         this.installedAt = app.installedAt().toString();
         this.updatedAt = now;
     }
@@ -113,10 +109,6 @@ public class InstalledAppEntity {
 
     String composeProject() {
         return composeProject;
-    }
-
-    String accessUrl() {
-        return accessUrl;
     }
 
     String installedAt() {

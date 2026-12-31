@@ -36,5 +36,6 @@ public record AppRuntimeView(
         GuideModels.AppSetupGuide setupGuide,
         List<ConfigurationItem> appConfiguration,
         ReliabilityModels.AppRemediationView remediation,
-        List<AppEvent> recentEvents) {
+        List<AppEvent> recentEvents,
+        @com.fasterxml.jackson.annotation.JsonIgnore com.autarkos.marketplace.compose.ComposeProjects.View project) {
 }

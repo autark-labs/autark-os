@@ -29,10 +29,8 @@ export default function NetworkPage() {
   const network = useAccessNetworkRepository();
   const [query, search] = useState('');
   const { tab, id } = parseAccessDeepLink(location.search);
-  const projects = state.applicationState?.projects ?? [];
-  const services = state.applications.filter(
-    app => app.evidence && !['managed', 'available'].includes(app.relationship),
-  );
+  const projects = state.installedProjects;
+  const services = state.otherApplications.filter(app => app.evidence);
   const other = projects.filter(app => !app.port);
   const matches = projects.filter(app => app.port && app.name.toLowerCase().includes(query.trim().toLowerCase()));
   const stale = state.freshness.phase === 'stale';
@@ -41,7 +39,7 @@ export default function NetworkPage() {
     (network.diagnosticsError && !network.diagnostics) || (network.reconciliationError && !network.reconciliation);
   const issues = buildNetworkIssues(network.diagnostics, network.reconciliation);
   for (const app of projects) {
-    if (app.accessIssue)
+    if (app.accessIssue && !issues.some(issue => issue.appId === app.id))
       issues.push({
         label: app.name,
         id: 'access-' + app.id,

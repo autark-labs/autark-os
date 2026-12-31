@@ -2418,70 +2418,6 @@ SUPPORT_USAGE
   log "Support bundle written: ${archive_output}"
 }
 
-uninstall_response() {
-  # These responses authorize deletion. Parse the top-level contract, never grep
-  # nested job steps or accept an unavailable inventory as an empty installation.
-  python3 -c '
-import json, re, sys
-try:
-    data = json.load(sys.stdin)
-    kind, app_id, job_id = sys.argv[1:]
-    def identifier(value):
-        return isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", value)
-    if kind == "apps":
-        assert isinstance(data, list)
-        ids = [app["appId"] for app in data]
-        assert all(identifier(value) for value in ids) and len(ids) == len(set(ids))
-        print("\n".join(ids), end="")
-    elif kind == "idle":
-        assert isinstance(data, list)
-        assert all(job["status"] in ("succeeded", "failed", "cancelled", "canceled") for job in data)
-    elif kind == "plan":
-        assert data["appId"] == app_id
-        assert isinstance(data["needsConfirmation"], list)
-        assert isinstance(data["willKeep"], list) and isinstance(data["willStop"], list)
-        print(data["headline"])
-    else:
-        assert identifier(data["jobId"])
-        assert not job_id or data["jobId"] == job_id
-        assert data["type"] == "uninstall_app" and data["subjectId"] == app_id
-        assert data["status"] in ("queued", "running", "succeeded", "failed", "cancelled", "canceled")
-        print(data["jobId"], data["status"])
-except (ValueError, KeyError, TypeError, AssertionError):
-    sys.exit("Could not verify the uninstall response. Data deletion is blocked; review Activity and retry.")
-' "$1" "${2:-}" "${3:-}"
-}
-
-remove_managed_apps_before_data_deletion() {
-  local inventory app_id response job_id status expected_job deadline
-  local timeout="${AUTARK_OS_UNINSTALL_JOB_TIMEOUT:-600}"
-  [[ "${timeout}" =~ ^[1-9][0-9]*$ ]] || die "Uninstall job timeout must be a positive number of seconds."
-  api_get /api/jobs 30 | uninstall_response idle || die "Wait for active operations to finish before uninstalling. Runtime data is retained."
-  inventory="$(api_get /api/apps 30 | uninstall_response apps)" || die "Could not verify managed apps. Data deletion is blocked."
-  local app_ids=()
-  [[ -z "${inventory}" ]] || mapfile -t app_ids <<<"${inventory}"
-  for app_id in "${app_ids[@]}"; do
-    response="$(api_get "/api/apps/${app_id}/uninstall-plan" 30 | uninstall_response plan "${app_id}")" || die "Could not review removal of ${app_id}. Data deletion is blocked."
-    log "${app_id}: ${response}"
-    log "Removing managed containers and private links; waiting for the verified safety checkpoint and removal job."
-    response="$(api_post "/api/apps/${app_id}/uninstall" '{}' 30 | uninstall_response job "${app_id}")" || die "Could not start removal of ${app_id}. Data deletion is blocked."
-    read -r job_id status <<<"${response}"
-    expected_job="${job_id}"
-    deadline=$((SECONDS + timeout))
-    while [[ "${status}" != "succeeded" ]]; do
-      [[ "${status}" == queued || "${status}" == running ]] || die "Removal of ${app_id} ${status}. Runtime data is retained; review Activity."
-      (( SECONDS < deadline )) || die "Removal of ${app_id} is still unfinished. Runtime data is retained; review Activity before retrying."
-      sleep 2
-      response="$(api_get "/api/jobs/${expected_job}" 30 | uninstall_response job "${app_id}" "${expected_job}")" || die "Could not verify removal of ${app_id}. Runtime data is retained."
-      read -r job_id status <<<"${response}"
-    done
-    log "Removed managed app: ${app_id}"
-  done
-  inventory="$(api_get /api/apps 30 | uninstall_response apps)" || die "Could not verify the final managed inventory. Runtime data is retained."
-  [[ -z "${inventory}" ]] || die "Managed apps remain or were added during removal. Runtime data is retained; review My Apps and retry."
-  api_get /api/jobs 30 | uninstall_response idle || die "Another operation is unfinished. Runtime data is retained; review Activity."
-}
-
 uninstall_command() {
   local original_args=("$@")
   local plan_only=0 json_output=0 dry_run=0 yes=0 remove_config=0 remove_logs=0 remove_data=0
@@ -2515,9 +2451,9 @@ in the guided terminal flow. External Docker volumes and backup drives remain.
   --yes                  Run the selected plan non-interactively.
   --remove-config        Also remove Autark-OS config.
   --remove-logs          Also remove Autark-OS logs.
-  --remove-data          Delete Compose apps permanently in My Apps first.
-                         Purge remaining managed apps and the runtime folder,
-                         including app data, local backups, database, and identity.
+  --remove-data          Delete apps permanently in My Apps first and wait
+                         for all jobs to finish. Purge the runtime folder,
+                         including local backups, database, and identity.
                          Also removes config and logs. This cannot be undone.
   --confirm-delete-data DELETE-AUTARK-OS-DATA
                          Required to apply --remove-data; not needed to review.
@@ -2582,7 +2518,7 @@ UNINSTALL_USAGE
     python3 "${SCRIPT_DIR}/validate-install-layout.py" "${layout_args[@]}" --report "${support_report}" "${report_args[@]}" || return 1
   fi
   local docker_warning="Managed app containers and Docker volumes are preserved with app data."
-  [[ "${remove_data}" -eq 0 ]] || docker_warning="Managed app removal jobs must succeed before deletion. External Docker volumes and backup drives are preserved; local safety checkpoints inside the runtime folder will be deleted."
+  [[ "${remove_data}" -eq 0 ]] || docker_warning="All apps must be removed in My Apps first. Docker volumes and external backup drives are preserved. Local backups in the runtime folder will be deleted."
   if [[ "${plan_only}" -eq 1 && "${json_output}" -eq 1 ]]; then
     printf '{"schemaVersion":1,"mode":'; json_string "${mode}"
     printf ',"serviceName":'; json_string "${SERVICE_NAME}.service"
@@ -2594,7 +2530,7 @@ UNINSTALL_USAGE
     printf ',"command":"autark-os support-bundle --output FILE"},"actions":['
     if [[ -n "${support_report}" ]]; then printf '{"id":"save-support-report","label":"Save redacted support report","mutatesHost":true},'; fi
     if [[ "${offer_report}" == true ]]; then printf '{"id":"offer-support-report","label":"Offer redacted support report","mutatesHost":false},'; fi
-    if [[ "${remove_data}" -eq 1 ]]; then printf '{"id":"remove-managed-apps","label":"Complete managed app removal jobs","mutatesHost":true},'; fi
+    if [[ "${remove_data}" -eq 1 ]]; then printf '{"id":"verify-empty-runtime","label":"Check for installed apps, project files and unfinished operations","mutatesHost":false},'; fi
     printf '{"id":"stop-service","label":"Stop Autark-OS service","mutatesHost":true},{"id":"remove-binaries","label":"Remove Autark-OS binaries","mutatesHost":true}'
     if [[ "${remove_config}" -eq 1 ]]; then printf ',{"id":"remove-config","label":"Remove config","mutatesHost":true}'; fi
     if [[ "${remove_logs}" -eq 1 ]]; then printf ',{"id":"remove-logs","label":"Remove logs","mutatesHost":true}'; fi
@@ -2636,8 +2572,7 @@ UNINSTALL_USAGE
     "${SCRIPT_PATH}" support-bundle --output "${support_report}" || die "Support export failed. Uninstall stopped before removing anything."
     [[ -s "${support_report}" ]] || die "Support report was not written. Uninstall stopped."
   fi
-  if [[ "${remove_data}" -eq 1 ]]; then remove_managed_apps_before_data_deletion; fi
-  # Recheck after potentially long jobs and before the first filesystem mutation.
+  # Recheck after confirmation and support export, before stopping the service.
   python3 "${SCRIPT_DIR}/validate-install-layout.py" "${layout_args[@]}" "${report_args[@]}" || return 1
   local existing_preserved=()
   for path in "${preserve_paths[@]}"; do [[ ! -e "${path}" ]] || existing_preserved+=("${path}"); done
@@ -2652,8 +2587,7 @@ UNINSTALL_USAGE
     inactive|failed) ;;
     *) die "Service stop could not be verified. Files and runtime data are retained." ;;
   esac
-  # Recheck both the database and Compose registrations after shutdown to
-  # catch installs submitted after the last API read.
+  # Catch any job, registration or project file created between review and shutdown.
   [[ "${remove_data}" -eq 0 ]] || layout_args+=(--require-idle-runtime)
   python3 "${SCRIPT_DIR}/validate-install-layout.py" "${layout_args[@]}" "${report_args[@]}" || return 1
   local method

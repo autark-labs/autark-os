@@ -27,7 +27,6 @@ final class InstalledApps {
                 entity.status(),
                 entity.runtimePath(),
                 entity.composeProject(),
-                entity.accessUrl(),
                 Instant.parse(entity.installedAt()));
     }
 

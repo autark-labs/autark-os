@@ -11,12 +11,13 @@ import com.autarkos.host.DockerInventoryService;
 import com.autarkos.host.HostInventoryException;
 import com.autarkos.host.DockerInventorySnapshot;
 import com.autarkos.marketplace.install.DockerComposeExecutor;
+import com.autarkos.marketplace.install.AppRuntimeStatusResolver;
 import com.autarkos.marketplace.install.DockerOwnershipService;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
 import com.autarkos.network.HostAddress;
 import com.autarkos.network.tailscale.TailscaleService;
 import com.autarkos.system.SystemCommandRunner;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.autarkos.marketplace.install.models.AccessModels.AppAccessRoute;
 import jakarta.annotation.PostConstruct;
 import org.springframework.stereotype.Service;
 
@@ -28,7 +29,8 @@ import static com.autarkos.marketplace.compose.ComposePlan.require;
 @Service
 public class ComposeProjects {
     private static final String PENDING_LINK = "Reconnect Tailscale and retry link removal. The app port stays reserved.";
-    private static final ObjectMapper JSON = new ObjectMapper();
+    private final ProjectRegistry registry;
+    private final AppRuntimeStatusResolver runtimeStatus = new AppRuntimeStatusResolver();
     private static final SecureRandom RANDOM = new SecureRandom();
     private final Path root;
     final ProjectAccess access;
@@ -39,16 +41,23 @@ public class ComposeProjects {
     private final ProjectVolumes volumes;
 
     record Registration(String id, String instance, ComposePlan plan, String checksum, String template, String revision) {
-        public String revision() {
-            return revision == null ? checksum : revision;
-        }
     }
     public record View(String id, String name, String status, String address, int port, List<String> services, String template,
                        List<String> images, Set<String> volumes, boolean privateAccess, String privateUrl,
-                       String accessIssue, List<String> internalPorts, boolean ownerManaged, List<String> logServices) {}
+                       String accessIssue, List<String> internalPorts, boolean ownerManaged, List<String> logServices,
+                       String audience, AppAccessRoute accessRoute) {
+        public View withHealth(String state, String message) {
+            var unavailable = new AppAccessRoute(null, null, null, accessRoute.backendTargetUrl(),
+                    accessRoute.backendProtocol(), accessRoute.localPort(), accessRoute.privatePort(),
+                    privateAccess ? "unavailable" : "not_enabled", accessRoute.dashboardScope());
+            return new View(id, name, state, address, port, services, template, images, volumes, privateAccess,
+                    null, message, internalPorts, ownerManaged, logServices, audience, unavailable);
+        }
+    }
 
     public ComposeProjects(RuntimeLayout layout, DockerOwnershipService owner, DockerInventoryService inventory,
-                           DockerComposeExecutor docker, SystemCommandRunner commands, TailscaleService tailscale, ProjectVolumes volumes) {
+                           DockerComposeExecutor docker, SystemCommandRunner commands, TailscaleService tailscale, ProjectVolumes volumes, ProjectRegistry registry) {
+        this.registry = registry;
         this.access = new ProjectAccess(tailscale);
         this.root = layout.runtimeRoot().resolve("projects");
         this.owner = owner;
@@ -65,7 +74,7 @@ public class ComposeProjects {
             RANDOM.nextBytes(value);
             env.append("AUTARK_GENERATED_").append(name).append('=').append(HexFormat.of().formatHex(value)).append('\n');
         }
-        register(id, plan, template, env.toString());
+        register(id, plan, template, env.toString(), null);
     }
 
     Registration stopped(String id) throws IOException {
@@ -136,24 +145,40 @@ public class ComposeProjects {
         }
     }
 
-    void register(String id, ComposePlan plan, String template, String env) throws IOException {
+    void register(String id, ComposePlan plan, String template, String env, ProjectRegistry.Preferences restored)
+            throws IOException {
         access.check(plan, false);
         Files.createDirectories(root, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
         require(root.toRealPath().equals(root), "Check the project storage directory.");
-        writeRegistration(root.resolve(id), id, plan, template, env);
+        Path dir = root.resolve(id);
+        require(id.matches("project-[a-f0-9]{32}"), "Invalid project ID.");
+        var registration = stage(dir, id, plan, template, env);
+        try {
+            registry.commit(registration, null, dir, owner.composeProject(id), restored);
+        } catch (RuntimeException failure) {
+            Files.delete(dir.resolve("compose.yaml"));
+            Files.delete(dir.resolve(".env"));
+            Files.delete(dir);
+            throw failure;
+        }
     }
 
-    void writeRegistration(Path dir, String id, ComposePlan plan, String template, String env) throws IOException {
+    void automaticRepair(Registration saved, boolean enabled) {
+        registry.automaticRepair(saved, enabled);
+    }
+
+    void commit(Registration registration, String previous) {
+        registry.commit(registration, previous, root.resolve(registration.id()), owner.composeProject(registration.id()), null);
+    }
+
+    Registration stage(Path dir, String id, ComposePlan plan, String template, String env) throws IOException {
         Files.createDirectory(dir, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
         var labels = owner.labels(id, id, owner.composeProject(id));
         String yaml = plan.runtimeYaml(labels);
         var file = Files.createFile(dir.resolve(".env"), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
         Files.writeString(file, env);
         Files.writeString(dir.resolve("compose.yaml"), yaml, CREATE_NEW);
-        var saved = new Registration(id, owner.currentIdentity().instanceId(), plan, checksum(dir), template, UUID.randomUUID().toString());
-        Path registration = dir.resolve("pending.json");
-        Files.write(registration, JSON.writeValueAsBytes(saved), CREATE_NEW);
-        Files.move(registration, dir.resolve("project.json"), ATOMIC_MOVE);
+        return new Registration(id, owner.currentIdentity().instanceId(), plan, checksum(dir), template, UUID.randomUUID().toString());
     }
 
     private String checksum(Path dir) throws IOException {
@@ -176,12 +201,7 @@ public class ComposeProjects {
 
     Registration read(String id) throws IOException {
         require(id.matches("project-[a-f0-9]{32}"), "Invalid project ID.");
-        Path file = root.resolve(id).resolve("project.json");
-        require(file.toRealPath().equals(file), "Check the project files.");
-        var saved = JSON.readValue(file.toFile(), Registration.class);
-        require(id.equals(saved.id()) && owner.currentIdentity().instanceId().equals(saved.instance()),
-                "This project belongs to a different installation.");
-        return saved;
+        return registry.read(id, owner.currentIdentity().instanceId(), root.resolve(id), owner.composeProject(id));
     }
 
     private List<DockerInventorySnapshot.Container> containers(String id, DockerInventorySnapshot snapshot) {
@@ -196,76 +216,79 @@ public class ComposeProjects {
         return owned;
     }
 
-    Set<String> registeredIds() throws IOException {
-        if (Files.notExists(root)) return Set.of();
-        try (var dirs = Files.list(root)) {
-            return dirs.filter(dir -> Files.exists(dir.resolve("project.json"), NOFOLLOW_LINKS))
-                    .map(dir -> dir.getFileName().toString()).collect(java.util.stream.Collectors.toSet());
-        }
+    Set<String> registeredIds() {
+        return registry.ids();
+    }
+
+    Set<Integer> reservedPorts() {
+        return registry.reservedPorts();
     }
 
     public List<View> views(DockerInventorySnapshot snapshot) {
-        if (!Files.isDirectory(root, NOFOLLOW_LINKS)) return List.of();
         List<View> result = new ArrayList<>();
         ProjectAccess.Routes routes = null;
         String lan = HostAddress.lanAddress();
-        try (var directories = Files.list(root)) {
-            for (Path dir : directories.sorted().toList()) {
-                if (!Files.isDirectory(dir, NOFOLLOW_LINKS) || !Files.isRegularFile(dir.resolve("project.json"), NOFOLLOW_LINKS)) continue;
-                try {
-                    var saved = read(dir.getFileName().toString());
-                    var plan = saved.plan();
-                    var owned = containers(saved.id(), snapshot);
-                    var services = owned.stream().map(DockerInventorySnapshot.Container::runtimeStatus).toList();
-                    String status = services.isEmpty() ? "Not started"
-                            : services.stream().allMatch(s -> s.state().equals("exited")) ? "Stopped"
-                            : services.stream().anyMatch(s -> "starting".equals(s.health())) ? "Starting"
-                            : services.size() == plan.images().size() && services.stream().allMatch(s -> s.state().equals("running")
-                                && !"unhealthy".equals(s.health()) && !"starting".equals(s.health())) ? "Running" : "Check services";
-                    String url = null;
-                    String issue = "Stopped".equals(status) && ownsLink(dir, plan) ? PENDING_LINK : null;
-                    if ("Running".equals(status) && plan.port() > 0) {
-                        if (!published(owned, plan)) {
-                            issue = "Docker isn’t publishing the reviewed port. Check the settings and redeploy.";
-                        } else if (plan.privateUrl() != null) {
-                            if (routes == null) routes = access.routes();
-                            if (ownsLink(dir, plan) && access.verified(routes, plan)) url = plan.privateUrl();
-                            else issue = "Check Tailscale in Access, then restart this app to restore its private link.";
-                        } else if (!"127.0.0.1".equals(plan.address()) && !lan.equals(plan.address())) {
-                            issue = "The server’s home network address changed. Review access and redeploy.";
-                        }
+        for (String id : registeredIds()) {
+            Path dir = root.resolve(id);
+            try {
+                var saved = current(id, null);
+                var plan = saved.plan();
+                var owned = containers(saved.id(), snapshot);
+                var services = owned.stream().map(DockerInventorySnapshot.Container::runtimeStatus).toList();
+                var declared = ComposePlan.mapping(ComposePlan.parse(plan.yaml()).get("services")).keySet();
+                String status = runtimeStatus.projectStatus(services, List.copyOf(declared));
+                String issue = null;
+                String privateStatus = plan.privateUrl() == null ? "not_enabled" : "stopped";
+                boolean running = "Running".equals(status);
+                boolean published = running && plan.port() > 0 && published(owned, plan);
+                boolean lanChanged = plan.port() > 0 && !"127.0.0.1".equals(plan.address()) && !lan.equals(plan.address());
+                if (("Stopped".equals(status) || "Not started".equals(status)) && ownsLink(dir, plan)) {
+                    issue = PENDING_LINK;
+                } else if (running && plan.port() > 0) {
+                    if (!published) {
+                        issue = "Docker isn’t publishing the reviewed port. Check the settings and redeploy.";
+                        if (plan.privateUrl() != null) privateStatus = "mismatched";
+                    } else if (plan.privateUrl() != null) {
+                        if (routes == null) routes = access.routes();
+                        privateStatus = access.status(routes, plan, ownsLink(dir, plan));
+                        if (!"verified".equals(privateStatus)) issue = "Check Tailscale in Access, then repair the private link.";
                     }
-                    var internal = plan.port() == 0 ? services.stream().flatMap(service ->
-                            Arrays.stream(Objects.toString(service.ports(), "").split(","))
-                                    .map(String::trim).filter(port -> port.matches("[0-9]{1,5}/(tcp|udp)"))
-                                    .map(port -> service.service() + ":" + port)).distinct().toList() : List.<String>of();
-                    result.add(new View(saved.id(), plan.name(), status, plan.address(), plan.port(),
-                            services.stream().map(s -> s.service() + " · " + s.state()).toList(), saved.template(), plan.images(), plan.volumes(),
-                            plan.privateUrl() != null, url, issue, internal, plan.ownerManaged(),
-                            services.stream().map(s -> s.service()).distinct().sorted().toList()));
-                } catch (IOException | IllegalArgumentException | HostInventoryException invalid) {
-                    // Never adopt a foreign or incomplete registration.
+                    if (lanChanged) issue = "The server’s home network address changed. Review access and redeploy.";
                 }
+                String url = "verified".equals(privateStatus) ? plan.privateUrl() : null;
+                String local = published && !lanChanged && !"private".equals(plan.audience()) ? plan.localUrl() : null;
+                var route = new AppAccessRoute(plan.privateUrl() == null ? local : url, local, url,
+                        plan.privateUrl() == null ? plan.localUrl() : "http://127.0.0.1:" + plan.port(),
+                        "http", plan.port() == 0 ? null : plan.port(), plan.privateUrl() == null ? null : plan.port(),
+                        privateStatus, "127.0.0.1".equals(plan.address()) ? "local" : "network");
+                var internal = plan.port() == 0 ? services.stream().flatMap(service ->
+                        Arrays.stream(Objects.toString(service.ports(), "").split(","))
+                                .map(String::trim).filter(port -> port.matches("[0-9]{1,5}/(tcp|udp)"))
+                                .map(port -> service.service() + ":" + port)).distinct().toList() : List.<String>of();
+                result.add(new View(saved.id(), plan.name(), status, plan.address(), plan.port(),
+                        services.stream().map(s -> s.service() + " · " + s.state()).toList(), saved.template(), plan.images(), plan.volumes(),
+                        plan.privateUrl() != null, url, issue, internal, plan.ownerManaged(),
+                        services.stream().map(s -> s.service()).distinct().sorted().toList(), plan.audience(), route));
+            } catch (IOException | IllegalArgumentException | HostInventoryException conflict) {
+                // Unverified ownership must not be exposed as a managed app.
+                // ApplicationInventoryService reports the unmatched SQL identity as blocked.
             }
-        } catch (IOException failure) {
-            throw new IllegalStateException("Cannot read project storage.");
         }
         return result;
     }
 
     private boolean published(List<DockerInventorySnapshot.Container> owned, ComposePlan plan) {
-        String expected = plan.dockerBinding();
+        var expected = plan.bindings();
         return owned.stream().map(DockerInventorySnapshot.Container::runtimeStatus)
                 .filter(service -> plan.web().equals(service.service()) && "running".equals(service.state()))
                 .flatMap(service -> Arrays.stream(Objects.toString(service.ports(), "").split(",")))
-                .anyMatch(binding -> expected.equals(binding.trim()));
+                .map(String::trim).map(value -> value.replace("-\\u003e", "->")).filter(value -> value.contains("->"))
+                .collect(java.util.stream.Collectors.toSet()).equals(expected);
     }
 
     // Record a link only after Serve confirms it. A matching pre-existing proxy is not ours to remove.
     private boolean ownsLink(Path dir, ComposePlan plan) throws IOException {
-        Path marker = dir.resolve("private-link");
-        return plan.privateUrl() != null && Files.isRegularFile(marker, NOFOLLOW_LINKS)
-                && plan.privateUrl().equals(Files.readString(marker));
+        return registry.ownsLink(dir.getFileName().toString(), plan.privateUrl());
     }
 
     private void connect(Path dir, String id, ComposePlan plan) throws IOException {
@@ -275,7 +298,7 @@ public class ComposeProjects {
         boolean owned = ownsLink(dir, plan);
         access.check(plan, owned);
         access.enable(plan);
-        if (!owned) Files.writeString(dir.resolve("private-link"), plan.privateUrl(), CREATE_NEW);
+        if (!owned) registry.link(id, plan.privateUrl(), true);
     }
 
     private void disconnect(Path dir, ComposePlan plan) throws IOException {
@@ -286,7 +309,7 @@ public class ComposeProjects {
             return;
         }
         access.disconnect(plan);
-        Files.delete(dir.resolve("private-link"));
+        registry.link(dir.getFileName().toString(), plan.privateUrl(), false);
     }
 
     ImagePlatform platform(String image) {
@@ -310,7 +333,7 @@ public class ComposeProjects {
     }
 
     // Only sample while My Apps is open. A stats failure must never block inventory refresh.
-    Map<String, ProjectUsage> usage(List<View> projects) {
+    public Map<String, ProjectUsage> usage(List<View> projects) {
         var snapshot = inventory.requireFresh();
         var running = new LinkedHashMap<String, List<String>>();
         for (View project : projects) {
@@ -329,15 +352,15 @@ public class ComposeProjects {
         return ProjectUsage.aggregate(running, docker.stats(names), Runtime.getRuntime().availableProcessors());
     }
 
-    // A process exit between the two atomic renames leaves the last committed
-    // document beside the replacement. Only recover a file matching the registration.
+    // A crash between the file swap and SQL commit leaves previous.yaml.
+    // Only recover the version matching the committed fingerprint.
     @PostConstruct
     void recoverInterruptedEdits() {
         if (!Files.isDirectory(root, NOFOLLOW_LINKS)) return;
         try (var dirs = Files.list(root)) {
             for (Path dir : dirs.toList()) {
                 Path previous = dir.resolve("previous.yaml");
-                if (!Files.isRegularFile(previous, NOFOLLOW_LINKS)) continue;
+                if (!Files.isDirectory(dir, NOFOLLOW_LINKS) || !Files.isRegularFile(previous, NOFOLLOW_LINKS)) continue;
                 try {
                     var saved = read(dir.getFileName().toString());
                     if (saved.checksum().equals(checksum(dir))) Files.delete(previous);
@@ -353,9 +376,13 @@ public class ComposeProjects {
         }
     }
 
+    public String verifiedRevision(String id) throws IOException {
+        return current(id, null).revision();
+    }
+
     Registration current(String id, String revision) throws IOException {
         var saved = read(id);
-        require(saved.checksum().equals(checksum(root.resolve(id))), "Project files changed. Restore the original files before retrying.");
+        require(root.resolve(id).toRealPath().equals(root.resolve(id)) && saved.checksum().equals(checksum(root.resolve(id))), "Project files changed. Restore the original files before retrying.");
         require(revision == null || saved.revision().equals(revision), "Settings changed. Reopen the app and review your changes again.");
         return saved;
     }
@@ -400,7 +427,6 @@ public class ComposeProjects {
         Path compose = dir.resolve("compose.yaml");
         Path staged = Files.createTempFile(dir, "proposed-", ".yaml");
         Path backup = dir.resolve("previous.yaml");
-        Path registration = Files.createTempFile(dir, "proposed-", ".json");
         try {
             Files.writeString(staged, plan.runtimeYaml(owner.labels(id, id, project)));
             if (keepStopped == null) prepare(staged, project);
@@ -414,7 +440,7 @@ public class ComposeProjects {
                         && original.stream().allMatch(c -> "running".equals(c.runtimeStatus().state()));
                 require(keepStopped ? stopped : running, "App status changed. Refresh Access and review the change again.");
             }
-            boolean recreate = keepStopped == null || (start && !published(original, plan));
+            boolean recreate = keepStopped == null || (start && (!saved.plan().bindings().equals(plan.bindings()) || !published(original, plan)));
             boolean changingLink = !Objects.equals(saved.plan().privateUrl(), plan.privateUrl());
             access.check(plan, !changingLink && ownsLink(dir, saved.plan()));
             if (changingLink) disconnect(dir, saved.plan());
@@ -424,7 +450,6 @@ public class ComposeProjects {
             try {
                 Files.move(staged, compose, ATOMIC_MOVE);
                 var next = new Registration(id, saved.instance(), plan, checksum(dir), saved.template(), UUID.randomUUID().toString());
-                Files.write(registration, JSON.writeValueAsBytes(next));
                 if (recreate) {
                     var result = docker.up(compose, project);
                     if (!result.successful()) {
@@ -432,7 +457,7 @@ public class ComposeProjects {
                                 + failureHint(result.output(), "Check service logs in My Apps before trying again."));
                     }
                 }
-                Files.move(registration, dir.resolve("project.json"), ATOMIC_MOVE);
+                commit(next, saved.revision());
                 committed = true;
                 if (start) connect(dir, id, plan);
             } finally {
@@ -445,7 +470,6 @@ public class ComposeProjects {
             }
         } finally {
             Files.deleteIfExists(staged);
-            Files.deleteIfExists(registration);
         }
     }
 
@@ -465,12 +489,13 @@ public class ComposeProjects {
         else apply(id, "remove");
         require(containers(id, inventory.requireFresh()).isEmpty(), "Containers remain. Refresh My Apps and retry deletion.");
         current(id, revision);
-        var files = List.of("compose.yaml", ".env", "project.json");
+        var files = List.of("compose.yaml", ".env");
         try (var contents = Files.list(dir)) {
             require(contents.allMatch(path -> files.contains(path.getFileName().toString()) && Files.isRegularFile(path, NOFOLLOW_LINKS)),
                     "Unexpected files in the project folder. Check the folder before deleting this app.");
         }
         volumes.delete(id, saved.plan().volumes());
+        registry.delete(saved);
         // Never recursively delete arbitrary paths. Keep registration until Docker cleanup succeeds.
         for (String file : files) {
             Files.deleteIfExists(dir.resolve(file));
@@ -478,7 +503,34 @@ public class ComposeProjects {
         Files.delete(dir);
     }
 
+    public void repair(String id, boolean linkOnly) throws IOException {
+        var plan = current(id, null).plan();
+        var services = containers(id, inventory.requireFresh());
+        require(services.size() == plan.images().size() && services.stream().allMatch(c ->
+                "running".equals(c.runtimeStatus().state())), "Wait for all services to be running before repair.");
+        if (!linkOnly) {
+            require(services.stream().anyMatch(c -> "unhealthy".equals(c.runtimeStatus().health())),
+                    "No unhealthy service to restart.");
+            require(docker.restart(root.resolve(id).resolve("compose.yaml"), owner.composeProject(id)).successful(),
+                    "Could not restart the unhealthy app.");
+        } else {
+            require(plan.privateUrl() != null, "This app has no private link.");
+            connect(root.resolve(id), id, plan);
+        }
+    }
+
     String apply(String id, String action) throws IOException {
+        if ("repair".equals(action)) {
+            var saved = current(id, null);
+            var live = containers(id, inventory.requireFresh());
+            if (saved.plan().privateUrl() != null && published(live, saved.plan())
+                    && live.stream().noneMatch(c -> "unhealthy".equals(c.runtimeStatus().health()))) {
+                repair(id, true);
+                return "Private link verified.";
+            }
+            repair(id, false);
+            return "Restarted the unhealthy app. Check its status in My Apps.";
+        }
         var plan = current(id, null).plan();
         Path dir = root.resolve(id);
         String project = owner.composeProject(id);

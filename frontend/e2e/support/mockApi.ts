@@ -293,10 +293,47 @@ const discoverApps = [
   },
 ];
 
+type FixtureProject = {
+  id: string;
+  name: string;
+  status: string;
+  address?: string;
+  port: number;
+  privateAccess?: boolean;
+  privateUrl?: string | null;
+  audience?: string;
+  accessIssue?: string;
+  hiddenFromHome?: boolean;
+  repairAvailable?: boolean;
+  autoRepairEnabled?: boolean;
+};
+
+export function applicationForProject<T extends FixtureProject>(input: T) {
+  const { id, name, status, address, port, privateAccess, privateUrl, hiddenFromHome } = input;
+  const audience = input.audience ?? (!port ? 'none' : privateAccess ? 'private' : address === '127.0.0.1' ? 'server' : 'lan');
+  const live = status === 'Running' && !!port;
+  const localUrl = live && audience !== 'private' ? 'http://' + address + ':' + port : null;
+  const accessRoute = {
+    localUrl,
+    primaryOpenUrl: live ? (privateAccess ? privateUrl : localUrl) : null,
+    privateUrl: live ? privateUrl : null,
+    privateLinkStatus: privateAccess ? (privateUrl ? 'verified' : 'missing') : 'not_enabled',
+  };
+  return {
+    ...managedApplication, id, appInstanceId: id, name, hiddenFromHome,
+    availableActions: input.repairAvailable ? [{ id: 'repair', disabled: false }] : [],
+    project: { ...input, accessRoute, audience },
+    runtime: {
+      ...runtimeApp, appId: id, appName: name, appInstanceId: id, accessRoute,
+      settings: { ...runtimeApp.settings, autoRepairEnabled: input.autoRepairEnabled ?? false },
+    },
+  };
+}
+
 const appState = {
-  projects: [{ id: 'project-example', name: managedApp.name, status: 'Running', services: ['web'], images: ['example'],
-    volumes: ['data'], privateAccess: true, privateUrl: managedApp.privateUrl, address: '127.0.0.1', port: 18080 }],
-  applications: [managedApplication, immichApplication],
+  applications: [applicationForProject({ id: 'project-example', name: managedApp.name, status: 'Running',
+    services: ['web'], images: ['example'], volumes: ['data'], privateAccess: true,
+    privateUrl: managedApp.privateUrl, address: '127.0.0.1', port: 18080 }), immichApplication],
   updatedAt: fixedAt,
   stale: false,
   refreshStatus: 'idle',
@@ -308,7 +345,6 @@ const appState = {
 
 const emptyAppState = {
   ...appState,
-  projects: [],
   applications: [],
 };
 
@@ -446,19 +482,6 @@ function defaultResponse(pathname: string, method: string, scenario: FixtureScen
   if (pathname === '/api/discover/starters') return { revision: 'initial', phase: 'empty', pending: [], installed: [], jobId: null };
   if (pathname === '/api/discover/apps/catalog/status') return { state: 'disabled' };
   if (pathname === '/api/discover/apps') return discoverApps;
-  if (pathname === '/api/app-recovery/immich/plan') return {
-    appId: 'immich', appName: 'Immich', reason: 'previous_instance', applicable: true,
-    summary: 'Autark-OS can transfer this app while preserving its existing data.', planId: 'fixture-recovery-plan', ownershipTransferRequired: true,
-    runtimePath: '/var/lib/autark-os/apps/immich', sourceComposeProject: 'legacy-immich', targetComposeProject: 'autark-os-immich', appInstanceId: 'appinst_immich',
-    containers: ['immich-server'], mounts: ['/var/lib/immich'], ports: ['2283'],
-    checks: [
-      { id: 'catalog_identity', label: 'App identity', status: 'ok', message: 'Immich identity verified.', detail: 'Catalog and runtime metadata agree.' },
-      { id: 'mounts', label: 'App data', status: 'ok', message: 'Existing data will stay in place.', detail: '/var/lib/immich' },
-      { id: 'ports', label: 'Network ports', status: 'ok', message: 'The existing port is available.', detail: '2283' },
-      { id: 'docker_ownership', label: 'Ownership', status: 'ok', message: 'Previous Autark-OS ownership is consistent.', detail: 'other-instance' },
-    ],
-    steps: ['Create safety checkpoint', 'Transfer ownership', 'Verify app'], blockedReasons: [],
-  };
   if (pathname.includes('/install-preview')) {
     const previewApp = discoverApps.find((app) => pathname.includes(app.application.id)) ?? discoverApps[0];
     const appName = previewApp.application.name;
@@ -471,7 +494,6 @@ function defaultResponse(pathname: string, method: string, scenario: FixtureScen
     ], technicalDetails: { friendly: { headline: 'Ready to install', willCreate: [appName], willExpose: ['Local link'], willConfigure: [], willBackUp: ['Daily backup'] }, technical: { runtimeRoot: '/var/lib/autark-os', composeProject: `autark-${previewApp.application.id}`, network: 'autark', containers: [{ name: previewApp.application.id, image: previewApp.app.image || `${previewApp.application.id}:latest` }], ports: ['8080'], volumes: [`${previewApp.application.id}-data`], labels: [], backupPaths: ['data'] } }, installOptions: { ports: { hostPort: 8080 }, access: { tailscaleEnabled: true }, storage: { subfolders: { data: 'data' } }, backup: { enabled: true, frequency: 'daily', retention: 14 } } };
   }
   if (pathname.startsWith('/api/discover/apps/')) return discoverApps.find((app) => pathname.includes(app.application.id)) ?? discoverApps[0];
-  if (pathname.startsWith('/api/apps/')) return method === 'GET' ? runtimeApp : activeJob;
   return {};
 }
 

@@ -8,7 +8,6 @@ import org.springframework.stereotype.Service;
 
 import com.autarkos.apps.ApplicationStateService;
 import com.autarkos.apps.ApplicationViews;
-import com.autarkos.marketplace.compose.ComposeProjects;
 import com.autarkos.marketplace.install.AppRuntimeView;
 import com.autarkos.marketplace.install.PrivateAccessReconciliationService;
 import com.autarkos.marketplace.install.models.AccessModels;
@@ -34,12 +33,8 @@ public class NetworkDiagnosticsService {
         List<TailscaleDevice> devices = tailscaleService.devices();
         var snapshot = applicationStateService.snapshot();
         List<AppRuntimeView> apps = ApplicationViews.managedRuntimes(snapshot);
-        List<ComposeProjects.View> projects = snapshot == null ? List.of() : snapshot.projects();
-        var privateProjects = projects.stream().filter(p -> p.privateAccess()
-                && !"Stopped".equals(p.status()) && !"Not started".equals(p.status())).toList();
-        long verifiedProjects = privateProjects.stream().filter(p -> p.privateUrl() != null).count();
         AccessModels.PrivateAccessReconciliationReport reconciliation = reconciliationService.report();
-        int privateAppCount = reconciliation.apps().size() + privateProjects.size();
+        int privateAppCount = reconciliation.apps().size();
 
         List<NetworkDiagnosticItem> checks = new ArrayList<>();
         checks.add(installedCheck(tailscale, privateAppCount > 0));
@@ -47,7 +42,7 @@ public class NetworkDiagnosticsService {
         checks.add(dnsCheck(tailscale, privateAppCount > 0));
         checks.add(devicesCheck(tailscale, devices));
         checks.add(connectionPathCheck(devices));
-        checks.add(privateAppsCheck(tailscale, apps, privateAppCount, reconciliation, verifiedProjects));
+        checks.add(privateAppsCheck(tailscale, apps, privateAppCount, reconciliation));
 
         List<NetworkDiagnosticItem> appChecks = reconciliation.apps().stream()
                 .map(this::reconciliationCheck)
@@ -119,14 +114,14 @@ public class NetworkDiagnosticsService {
         return ok("connection-paths", "Direct connections", directCount + " device(s) have direct paths.", "Private access should feel responsive on this network.", null);
     }
 
-    private NetworkDiagnosticItem privateAppsCheck(TailscaleStatus tailscale, List<AppRuntimeView> apps, int privateAppCount, AccessModels.PrivateAccessReconciliationReport reconciliation, long verifiedProjects) {
+    private NetworkDiagnosticItem privateAppsCheck(TailscaleStatus tailscale, List<AppRuntimeView> apps, int privateAppCount, AccessModels.PrivateAccessReconciliationReport reconciliation) {
         if (privateAppCount == 0) {
             return neutral("private-apps", "Private access optional", "No apps request private links.", apps.size() + " managed app(s) can be reviewed when you need private access.", null);
         }
         if (!tailscale.connected()) {
             return warn("private-apps", "Private apps waiting", privateAppCount + " app(s) are selected for private access.", "Connect Tailscale to activate their private links.", "Connect this device");
         }
-        long verified = verifiedProjects + reconciliation.apps().stream().filter(item -> "healthy".equals(item.status())).count();
+        long verified = reconciliation.apps().stream().filter(item -> "healthy".equals(item.status())).count();
         if (verified == privateAppCount) {
             return ok("private-apps", "Private apps verified", verified + " app(s) have live Tailscale Serve mappings.", "Autark-OS verified every selected private app link.", null);
         }

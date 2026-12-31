@@ -9,7 +9,7 @@ import com.autarkos.network.tailscale.TailscaleStatus;
 
 import static com.autarkos.marketplace.compose.ComposePlan.require;
 
-/** Private projects publish HTTP on loopback only. The approved URL pins the Tailscale node and HTTPS port. */
+/** Private HTTPS always targets a dedicated loopback binding. The approved URL pins the Tailscale node and HTTPS port. */
 final class ProjectAccess {
     private final TailscaleService tailscale;
 
@@ -39,8 +39,17 @@ final class ProjectAccess {
         return routes.matches(plan) && plan.privateUrl().equals(tailscale.privateUrlForPort(routes.status(), plan.port()));
     }
 
+    String status(Routes routes, ComposePlan plan, boolean owned) {
+        if (!ready(routes.status()) || !routes.config().available()) return "waiting";
+        if (!plan.privateUrl().equals(tailscale.privateUrlForPort(routes.status(), plan.port()))) return "mismatched";
+        if (owned && routes.matches(plan)) return "verified";
+        boolean occupied = routes.config().mappings().stream().anyMatch(m ->
+                Objects.equals(m.servePort(), plan.port()) || Objects.equals(m.targetPort(), plan.port()));
+        return occupied ? "mismatched" : "missing";
+    }
+
     ComposePlan preview(ComposePlan plan, ComposePlan previous) {
-        require(plan.port() > 0 && "127.0.0.1".equals(plan.address()), "Choose private access only for a server-local web app.");
+        require(plan.port() > 0, "Choose private access only for a web app.");
         // An existing project must still reach review to switch off private access when DNS or Serve is unavailable.
         if (previous != null && previous.privateUrl() != null && plan.port() == previous.port()) {
             return plan.withPrivateUrl(previous.privateUrl());

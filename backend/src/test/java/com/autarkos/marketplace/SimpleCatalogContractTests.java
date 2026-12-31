@@ -19,7 +19,6 @@ import org.springframework.core.io.ClassPathResource;
 import org.yaml.snakeyaml.Yaml;
 
 import com.autarkos.marketplace.api.InstallOptionsRequest;
-import com.autarkos.marketplace.install.PortAllocator;
 import com.autarkos.marketplace.catalog.CatalogReview;
 import com.autarkos.marketplace.catalog.ManifestValidationException;
 import com.autarkos.marketplace.catalog.ManifestValidator;
@@ -124,7 +123,7 @@ class SimpleCatalogContractTests {
             var metadata = mock(RuntimeModels.AppRuntimeMetadata.class);
             when(metadata.mountContract()).thenReturn(ManagedStorageContractService.readComposeMounts(compose));
             var installed = new InstalledApp(app.id(), manifest.name(), "Ready", appRoot.toString(),
-                    runtime.composeProject(), manifest.accessUrl(), Instant.EPOCH);
+                    runtime.composeProject(), Instant.EPOCH);
             var storage = new ManagedStorageContractService(new ManifestYamlReader(), new ManifestValidator(), null, null)
                     .require(installed, metadata, false);
             assertThat(storage.protectedPaths().keySet()).as(app.id()).containsExactlyInAnyOrderElementsOf(runtime.backupPaths());

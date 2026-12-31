@@ -26,7 +26,7 @@ class InstalledAppRepositoryTests {
     @Test
     void accessObservationCannotOverwritePreferencesOrResurrectRemovedSettings() {
         InstalledAppRepository repository = JpaTestRepositories.installedAppRepository(runtimeLayout());
-        repository.save(new InstalledApp("syncthing", "Syncthing", "Ready", "/apps/syncthing", "syncthing", "http://localhost:8384", Instant.now()));
+        repository.save(new InstalledApp("syncthing", "Syncthing", "Ready", "/apps/syncthing", "syncthing", Instant.now()));
         var preferences = InstallModels.InstallSettings.defaults("http://localhost:18384");
         repository.saveSettings("syncthing", preferences);
         repository.updateAccessCheckTimestamps("syncthing", "2026-09-07T12:00:10Z", 1);
@@ -48,7 +48,7 @@ class InstalledAppRepositoryTests {
         var repository = JpaTestRepositories.installedAppRepository(layout);
         var observed = JpaTestRepositories.observedServiceRepository(layout);
         var now = Instant.now();
-        repository.save(new InstalledApp("syncthing", "Syncthing", "Ready", "/apps/syncthing", "syncthing", "http://localhost:8384", now));
+        repository.save(new InstalledApp("syncthing", "Syncthing", "Ready", "/apps/syncthing", "syncthing", now));
         repository.saveSettings("syncthing", InstallModels.InstallSettings.defaults("http://localhost:8384"));
         var start = new java.util.concurrent.CountDownLatch(1);
         try (var workers = java.util.concurrent.Executors.newFixedThreadPool(4)) {
@@ -87,7 +87,7 @@ class InstalledAppRepositoryTests {
         Instant installedAt = Instant.parse("2026-06-19T00:00:00Z");
         Instant checkedAt = Instant.parse("2026-06-19T01:00:00Z");
 
-        repository.save(new InstalledApp("vaultwarden", "Vaultwarden", "Installed", "/apps/vaultwarden", "autark-os-vaultwarden", "http://localhost:8090", installedAt));
+        repository.save(new InstalledApp("vaultwarden", "Vaultwarden", "Installed", "/apps/vaultwarden", "autark-os-vaultwarden", installedAt));
         repository.saveSettings("vaultwarden", new InstallModels.InstallSettings(
                 "http://localhost:8090",
                 "https://vaultwarden.tail.ts.net",
@@ -106,7 +106,7 @@ class InstalledAppRepositoryTests {
         repository.recordEvent("vaultwarden", "installed", "Vaultwarden installed.");
         repository.saveHealthSnapshot(new AppHealthSnapshot("vaultwarden", "Ready", "Ready", "Healthy", "Running", "reachable", "reachable", false, checkedAt));
 
-        assertThat(repository.findAppById("vaultwarden")).contains(new InstalledApp("vaultwarden", "Vaultwarden", "Installed", "/apps/vaultwarden", "autark-os-vaultwarden", "http://localhost:8090", installedAt));
+        assertThat(repository.findAppById("vaultwarden")).contains(new InstalledApp("vaultwarden", "Vaultwarden", "Installed", "/apps/vaultwarden", "autark-os-vaultwarden", installedAt));
         assertThat(repository.findAllApps()).extracting(InstalledApp::appId).containsExactly("vaultwarden");
         assertThat(repository.settingsFor("vaultwarden"))
                 .hasValueSatisfying(settings -> {
@@ -125,7 +125,7 @@ class InstalledAppRepositoryTests {
         InstalledAppRepository repository = JpaTestRepositories.installedAppRepository(runtimeLayout());
         Instant installedAt = Instant.parse("2026-06-19T00:00:00Z");
         Instant updatedAt = Instant.parse("2026-06-19T01:00:00Z");
-        repository.save(new InstalledApp("vaultwarden", "Vaultwarden", "Installed", "/apps/vaultwarden", "autarkos_homelab-box_vaultwarden", "http://localhost:8090", installedAt));
+        repository.save(new InstalledApp("vaultwarden", "Vaultwarden", "Installed", "/apps/vaultwarden", "autarkos_homelab-box_vaultwarden", installedAt));
 
         repository.saveOwnershipMetadata(new RuntimeModels.InstalledAppOwnershipMetadata(
                 "vaultwarden",

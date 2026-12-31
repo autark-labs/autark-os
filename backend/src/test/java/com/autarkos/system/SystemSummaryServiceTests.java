@@ -7,7 +7,7 @@ import static org.mockito.Mockito.when;
 import com.autarkos.apps.ApplicationState;
 import com.autarkos.apps.ApplicationStateService;
 import com.autarkos.backups.BackupDestinationService;
-import com.autarkos.marketplace.compose.ComposeProjects;
+import com.autarkos.testsupport.ProjectFixtures;
 import com.autarkos.marketplace.compose.BackupSchedule;
 
 import java.time.Instant;
@@ -35,10 +35,9 @@ class SystemSummaryServiceTests {
         var settings = mock(ProjectSettingsService.class);
         var identity = mock(InstanceIdentityService.class);
         var setup = mock(SystemSetupService.class);
-        var project = new ComposeProjects.View("project-example", "Example", "Running", "192.168.1.5", 18080,
+        var project = ProjectFixtures.project("project-example", "Example", "Running", "192.168.1.5", 18080,
                 List.of(), null, List.of(), java.util.Set.of("data"), false, null, null, List.of(), false, List.of());
-        when(inventory.snapshot()).thenReturn(new ApplicationState(List.of(), Instant.now(), "idle", null, null,
-                false, "", null, List.of(project)));
+        when(inventory.snapshot()).thenReturn(new ApplicationState(List.of(ProjectFixtures.managedProject(project)), Instant.now()));
         when(settings.current()).thenReturn(ProjectSettings.defaults("test"));
         when(identity.current()).thenReturn(new AutarkOsIdentity("test", "test", "/runtime", "hash", Instant.now(), 1));
         when(setup.status()).thenReturn(setupStatus("ready", "Docker"));
@@ -182,7 +181,7 @@ class SystemSummaryServiceTests {
                 "/runtime/apps/" + catalogAppId, "autark-os-" + catalogAppId, url,
                 new AccessModels.AppAccessRoute(url, url, null, null, "http", null, null, "not_enabled", "local"),
                 null, null, Instant.parse("2026-06-20T12:30:00Z"), "", backupState,
-                null, null, null, null, null, List.of(), null, List.of());
+                null, null, null, null, null, List.of(), null, List.of(), null);
         return new ApplicationView(
                 catalogAppId, name, "General", "", "", "", ApplicationRelationship.MANAGED, "installable",
                 appInstanceId, AppOperationView.idle(), issues, "Installed", "Managed", "success", "success",

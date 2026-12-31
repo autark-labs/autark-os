@@ -18,7 +18,9 @@ import org.springframework.stereotype.Service;
 import com.autarkos.host.DockerInventoryService;
 import com.autarkos.host.DockerInventorySnapshot;
 import com.autarkos.marketplace.install.DockerOwnershipService;
-import com.autarkos.marketplace.install.ManagedAppAttestationService;
+import com.autarkos.marketplace.install.InstalledApp;
+import com.autarkos.marketplace.install.InstalledAppRepository;
+import com.autarkos.marketplace.compose.ComposeProjects;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
 import com.autarkos.system.UpdateInventoryModels.ContainerIdentity;
 import com.autarkos.system.UpdateInventoryModels.ManagedApp;
@@ -29,20 +31,22 @@ import com.autarkos.system.UpdateInventoryModels.Violation;
 @Service
 public class UpdateInventoryService {
 
-    static final int LEGACY_SCHEMA_VERSION = 1;
     static final int SCHEMA_VERSION = 2;
 
-    private final ManagedAppAttestationService managedApps;
+    private final InstalledAppRepository registry;
+    private final ComposeProjects projects;
     private final InstanceIdentityService identityService;
     private final DockerInventoryService dockerInventory;
     private final RuntimeLayout runtimeLayout;
 
     public UpdateInventoryService(
-            ManagedAppAttestationService managedApps,
+            InstalledAppRepository registry,
+            ComposeProjects projects,
             InstanceIdentityService identityService,
             DockerInventoryService dockerInventory,
             RuntimeLayout runtimeLayout) {
-        this.managedApps = managedApps;
+        this.registry = registry;
+        this.projects = projects;
         this.identityService = identityService;
         this.dockerInventory = dockerInventory;
         this.runtimeLayout = runtimeLayout;
@@ -57,19 +61,18 @@ public class UpdateInventoryService {
 
     public Verification verify(Snapshot before) {
         requireUsableSnapshot(before);
-        boolean legacyBaseline = before.schemaVersion() == LEGACY_SCHEMA_VERSION;
         AutarkOsIdentity identity = identityService.current();
         DockerInventorySnapshot inventory = dockerInventory.requireFresh();
         Snapshot after = snapshot(identity, inventory);
         Map<String, ManagedApp> currentById = new LinkedHashMap<>();
         for (ManagedApp app : after.managedApps()) {
-            currentById.put(app.catalogAppId(), app);
+            currentById.put(app.appId(), app);
         }
 
         List<Violation> violations = new ArrayList<>();
-        verifyInstallationIdentity(before, after, legacyBaseline, violations);
+        verifyInstallationIdentity(before, after, violations);
         for (ManagedApp previous : before.managedApps()) {
-            verifyApp(previous, currentById.get(previous.catalogAppId()), legacyBaseline, violations);
+            verifyApp(previous, currentById.get(previous.appId()), violations);
         }
 
         boolean safe = violations.isEmpty();
@@ -87,9 +90,9 @@ public class UpdateInventoryService {
     }
 
     private Snapshot snapshot(AutarkOsIdentity identity, DockerInventorySnapshot inventory) {
-        List<ManagedApp> attestations = managedApps.managedAttestations().stream()
-                .map(attestation -> managedApp(attestation, inventory))
-                .sorted(Comparator.comparing(ManagedApp::catalogAppId))
+        List<ManagedApp> attestations = registry.findAllApps().stream()
+                .map(app -> managedApp(app, inventory))
+                .sorted(Comparator.comparing(ManagedApp::appId))
                 .toList();
         return new Snapshot(
                 SCHEMA_VERSION,
@@ -101,26 +104,29 @@ public class UpdateInventoryService {
                 attestations);
     }
 
-    private ManagedApp managedApp(
-            ManagedAppAttestationService.Result attestation,
-            DockerInventorySnapshot inventory) {
-        var app = attestation.app();
-        var ownership = attestation.ownership();
-        var metadata = attestation.runtimeMetadata();
-        Path runtimePath = Path.of(app.runtimePath()).toAbsolutePath().normalize();
+    private ManagedApp managedApp(InstalledApp app, DockerInventorySnapshot inventory) {
+        var ownership = registry.ownershipFor(app.appId()).orElse(null);
+        String instance = ownership == null ? "" : value(ownership.appInstanceId());
         return new ManagedApp(
-                value(app.appId()),
-                value(ownership.appInstanceId()),
-                value(ownership.autarkOsInstanceId()),
-                runtimePath.toString(),
+                app.appId(),
+                instance,
+                ownership == null ? "" : value(ownership.autarkOsInstanceId()),
+                value(app.runtimePath()),
                 value(app.composeProject()),
                 app.installedAt(),
-                ownership.createdAt(),
-                metadata.createdAt(),
-                value(metadata.manifestVersion()),
-                sha256(runtimePath.resolve("manifest.yaml")),
-                sha256(runtimePath.resolve("compose.yaml")),
-                containerIdentities(app.appId(), ownership.appInstanceId(), app.composeProject(), inventory));
+                ownership == null ? null : ownership.createdAt(),
+                verifiedRevision(app.appId()),
+                containerIdentities(app.appId(), instance, app.composeProject(), inventory));
+    }
+
+    private String verifiedRevision(String id) {
+        // Reuse the exact identity, Compose and environment checks that guard an app edit.
+        try {
+            return projects.verifiedRevision(id);
+        } catch (IOException | IllegalArgumentException invalid) {
+            // Capture must reject an unverifiable baseline. Verify reports the affected app.
+            return "";
+        }
     }
 
     private List<ContainerIdentity> containerIdentities(
@@ -146,7 +152,6 @@ public class UpdateInventoryService {
     private void verifyInstallationIdentity(
             Snapshot before,
             Snapshot after,
-            boolean legacyBaseline,
             List<Violation> violations) {
         compare("", "owner_instance_changed", before.ownerInstanceId(), after.ownerInstanceId(),
                 "The Autark-OS owner instance changed during the update.", violations);
@@ -154,30 +159,22 @@ public class UpdateInventoryService {
                 "The managed runtime root changed during the update.", violations);
         compare("", "runtime_root_hash_changed", before.runtimeRootHash(), after.runtimeRootHash(),
                 "The managed runtime-root identity changed during the update.", violations);
-        if (!legacyBaseline) {
-            compare("", "identity_file_changed", before.identityFileSha256(), after.identityFileSha256(),
-                    "The installation identity file changed during the update.", violations);
-        }
+        compare("", "identity_file_changed", before.identityFileSha256(), after.identityFileSha256(),
+                "The installation identity file changed during the update.", violations);
     }
 
     private void verifyApp(
             ManagedApp previous,
             ManagedApp current,
-            boolean legacyBaseline,
             List<Violation> violations) {
         if (current == null) {
-            ManagedAppAttestationService.Result attestation = managedApps.attest(previous.catalogAppId());
-            String code = blank(attestation.reasonCode()) ? "managed_attestation_lost" : attestation.reasonCode();
-            violations.add(new Violation(
-                    previous.catalogAppId(),
-                    code,
-                    "managed",
-                    value(attestation.reasonCode()),
-                    attestation.message()));
+            violations.add(new Violation(previous.appId(), "registration_missing", "managed", "registration_missing",
+                    "The managed app registration is missing."));
+        } else if (current.ownershipCreatedAt() == null) {
+            violations.add(new Violation(previous.appId(), "ownership_missing", "owned", "ownership_missing",
+                    "The app ownership record is missing."));
         } else {
-            String appId = previous.catalogAppId();
-            compare(appId, "catalog_identity_changed", previous.catalogAppId(), current.catalogAppId(),
-                    "The saved catalog identity changed.", violations);
+            String appId = previous.appId();
             compare(appId, "app_instance_changed", previous.appInstanceId(), current.appInstanceId(),
                     "The app-instance identity changed.", violations);
             compare(appId, "owner_instance_changed", previous.ownerInstanceId(), current.ownerInstanceId(),
@@ -186,21 +183,12 @@ public class UpdateInventoryService {
                     "The managed runtime path changed.", violations);
             compare(appId, "compose_project_changed", previous.composeProject(), current.composeProject(),
                     "The managed Compose project changed.", violations);
-            if (legacyBaseline) {
-                return;
-            }
             compare(appId, "registration_replaced", instant(previous.registrationInstalledAt()), instant(current.registrationInstalledAt()),
                     "The installed-app registration was replaced.", violations);
             compare(appId, "ownership_record_replaced", instant(previous.ownershipCreatedAt()), instant(current.ownershipCreatedAt()),
                     "The ownership record was replaced.", violations);
-            compare(appId, "runtime_metadata_replaced", instant(previous.runtimeMetadataCreatedAt()), instant(current.runtimeMetadataCreatedAt()),
-                    "The runtime metadata identity was replaced.", violations);
-            compare(appId, "manifest_version_changed", previous.manifestVersion(), current.manifestVersion(),
-                    "The saved app release version changed during the core update.", violations);
-            compare(appId, "saved_manifest_changed", previous.savedManifestSha256(), current.savedManifestSha256(),
-                    "The saved app release manifest changed during the core update.", violations);
-            compare(appId, "compose_configuration_changed", previous.composeSha256(), current.composeSha256(),
-                    "The app Compose configuration changed during the core update.", violations);
+            compare(appId, "compose_configuration_changed", previous.revision(), current.revision(),
+                    "The approved Compose configuration or environment changed during the core update.", violations);
             if (!previous.containers().equals(current.containers())) {
                 violations.add(new Violation(
                         appId,
@@ -230,46 +218,28 @@ public class UpdateInventoryService {
                 || blank(snapshot.ownerInstanceId())
                 || blank(snapshot.runtimeRoot())
                 || blank(snapshot.runtimeRootHash())
-                || (snapshot.schemaVersion() != LEGACY_SCHEMA_VERSION && snapshot.schemaVersion() != SCHEMA_VERSION)) {
-            throw new IllegalArgumentException("The pre-update managed-app inventory is missing or unsupported.");
-        }
-        boolean legacyBaseline = snapshot.schemaVersion() == LEGACY_SCHEMA_VERSION;
-        if (!legacyBaseline && blank(snapshot.identityFileSha256())) {
+                || snapshot.schemaVersion() != SCHEMA_VERSION
+                || blank(snapshot.identityFileSha256())) {
             throw new IllegalArgumentException("The pre-update managed-app inventory is missing or unsupported.");
         }
         java.util.Set<String> appIds = new java.util.HashSet<>();
         for (ManagedApp app : snapshot.managedApps()) {
-            boolean usable = legacyBaseline
-                    ? usableLegacyManagedApp(snapshot, app)
-                    : usableManagedApp(snapshot, app);
-            if (!usable || !appIds.add(app.catalogAppId())) {
+            if (!usableManagedApp(snapshot, app) || !appIds.add(app.appId())) {
                 throw new IllegalArgumentException("The pre-update managed-app inventory contains an invalid attestation.");
             }
         }
     }
 
-    private boolean usableLegacyManagedApp(Snapshot snapshot, ManagedApp app) {
-        return app != null
-                && !blank(app.catalogAppId())
-                && !blank(app.appInstanceId())
-                && snapshot.ownerInstanceId().equals(app.ownerInstanceId())
-                && !blank(app.runtimePath())
-                && !blank(app.composeProject());
-    }
-
     private boolean usableManagedApp(Snapshot snapshot, ManagedApp app) {
         if (app == null
-                || blank(app.catalogAppId())
-                || blank(app.appInstanceId())
+                || blank(app.appId())
+                || !app.appId().equals(app.appInstanceId())
                 || !snapshot.ownerInstanceId().equals(app.ownerInstanceId())
                 || blank(app.runtimePath())
                 || blank(app.composeProject())
                 || app.registrationInstalledAt() == null
                 || app.ownershipCreatedAt() == null
-                || app.runtimeMetadataCreatedAt() == null
-                || blank(app.manifestVersion())
-                || blank(app.savedManifestSha256())
-                || blank(app.composeSha256())
+                || blank(app.revision())
                 || app.containers() == null) {
             return false;
         }

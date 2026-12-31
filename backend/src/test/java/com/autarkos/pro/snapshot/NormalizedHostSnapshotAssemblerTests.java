@@ -10,7 +10,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import com.autarkos.apps.ApplicationState;
-import com.autarkos.marketplace.compose.ComposeProjects;
+import com.autarkos.testsupport.ProjectFixtures;
 import com.autarkos.marketplace.compose.ProjectBackups;
 import com.autarkos.pro.model.NormalizedHostSnapshot;
 import com.autarkos.system.ProjectSettings;
@@ -40,16 +40,23 @@ class NormalizedHostSnapshotAssemblerTests {
     @Test
     void countsOnlyTheProjectsOwnCopiesWithoutSharingNamesOrFileLocations() throws Exception {
         var source = source();
-        var project = new ComposeProjects.View("project-sample", "Private title", "Running", "127.0.0.1", 18080,
+        var project = ProjectFixtures.project("project-sample", "Private title", "Running", "127.0.0.1", 18080,
                 List.of(), null, List.of(), java.util.Set.of("data"), false, null, null, List.of(), false, List.of());
-        when(source.applications()).thenReturn(new ApplicationState(List.of(), NOW, "idle", null, null,
-                false, "", null, List.of(project)));
+        when(source.applications()).thenReturn(new ApplicationState(List.of(ProjectFixtures.managedProject(project)), NOW));
         when(source.backups()).thenReturn(List.of(
                 new ProjectBackups.Copy("private-one", project.id(), project.name(), NOW.minusSeconds(5), 10, false, null),
                 new ProjectBackups.Copy("private-two", project.id(), project.name(), NOW, 12, false, null),
                 new ProjectBackups.Copy("private-three", "project-old", project.name(), NOW, 12, false, null)));
 
         var snapshot = assembler(source).assemble();
+        assertThat(snapshot.apps()).singleElement().satisfies(app -> {
+            assertThat(app.lifecycleState()).isEqualTo("running");
+            assertThat(app.readiness()).isEqualTo("available");
+        });
+        assertThat(snapshot.access()).singleElement().satisfies(access -> {
+            assertThat(access.intent()).isEqualTo("server-only");
+            assertThat(access.mappingState()).isEqualTo("not-applicable");
+        });
         assertThat(snapshot.backups().apps()).singleElement().satisfies(app -> {
             assertThat(app.retainedRestorePointCount()).isEqualTo(2);
             assertThat(app.lastRestorePointAt()).isEqualTo(NOW);

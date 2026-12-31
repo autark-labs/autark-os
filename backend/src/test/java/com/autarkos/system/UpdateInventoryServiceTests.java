@@ -21,7 +21,9 @@ import com.autarkos.host.HostModels;
 import com.autarkos.marketplace.install.DockerOwnershipService;
 import com.autarkos.marketplace.install.DockerResourceOwnership;
 import com.autarkos.marketplace.install.InstalledApp;
-import com.autarkos.marketplace.install.ManagedAppAttestationService;
+import com.autarkos.marketplace.install.InstalledAppRepository;
+import com.autarkos.marketplace.compose.ComposeProjects;
+import java.util.Optional;
 import com.autarkos.marketplace.install.models.RuntimeModels;
 import com.autarkos.marketplace.runtime.AutarkOsRuntimeProperties;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
@@ -34,7 +36,8 @@ class UpdateInventoryServiceTests {
     Path runtimeRoot;
 
     private RuntimeLayout runtimeLayout;
-    private ManagedAppAttestationService attestations;
+    private InstalledAppRepository registry;
+    private ComposeProjects projects;
     private InstanceIdentityService identities;
     private DockerInventoryService docker;
     private AutarkOsIdentity identity;
@@ -44,7 +47,8 @@ class UpdateInventoryServiceTests {
         AutarkOsRuntimeProperties properties = new AutarkOsRuntimeProperties();
         properties.setRuntimeRoot(runtimeRoot.toString());
         runtimeLayout = new RuntimeLayout(properties);
-        attestations = mock(ManagedAppAttestationService.class);
+        registry = mock(InstalledAppRepository.class);
+        projects = mock(ComposeProjects.class);
         identities = mock(InstanceIdentityService.class);
         docker = mock(DockerInventoryService.class);
         identity = new AutarkOsIdentity(
@@ -56,14 +60,14 @@ class UpdateInventoryServiceTests {
 
     @Test
     void normalUpdateRetainsCompleteAttestationsAndContainerOwnership() throws Exception {
-        var vaultwarden = attestation("vaultwarden", "appinst_vault", "autarkos_current_vaultwarden");
-        var homepage = attestation("homepage", "appinst_home", "autarkos_current_homepage");
-        when(attestations.managedAttestations())
+        var vaultwarden = attestation("vaultwarden", "vaultwarden", "autarkos_current_vaultwarden");
+        var homepage = attestation("homepage", "homepage", "autarkos_current_homepage");
+        when(registry.findAllApps())
                 .thenReturn(List.of(vaultwarden, homepage))
                 .thenReturn(List.of(homepage, vaultwarden));
         DockerInventorySnapshot inventory = inventory(
-                ownedContainer("vaultwarden", "appinst_vault", "autarkos_current_vaultwarden"),
-                ownedContainer("homepage", "appinst_home", "autarkos_current_homepage"));
+                ownedContainer("vaultwarden", "vaultwarden", "autarkos_current_vaultwarden"),
+                ownedContainer("homepage", "homepage", "autarkos_current_homepage"));
         when(docker.requireFresh()).thenReturn(inventory, inventory);
         UpdateInventoryService service = service();
 
@@ -71,11 +75,10 @@ class UpdateInventoryServiceTests {
         var verification = service.verify(snapshot);
 
         assertThat(snapshot.schemaVersion()).isEqualTo(2);
-        assertThat(snapshot.managedApps()).extracting(app -> app.catalogAppId())
+        assertThat(snapshot.managedApps()).extracting(app -> app.appId())
                 .containsExactly("homepage", "vaultwarden");
         assertThat(snapshot.managedApps()).allSatisfy(app -> {
-            assertThat(app.savedManifestSha256()).startsWith("sha256:");
-            assertThat(app.composeSha256()).startsWith("sha256:");
+            assertThat(app.revision()).isEqualTo("approved-" + app.appId());
             assertThat(app.containers()).hasSize(1);
         });
         assertThat(verification.safe()).isTrue();
@@ -84,52 +87,21 @@ class UpdateInventoryServiceTests {
     }
 
     @Test
-    void firstUpgradeFromLegacyInventoryEstablishesTheCompleteBaseline() throws Exception {
-        var current = attestation("vaultwarden", "appinst_vault", "autarkos_current_vaultwarden");
-        when(attestations.managedAttestations()).thenReturn(List.of(current));
-        when(docker.requireFresh()).thenReturn(
-                inventory(ownedContainer("vaultwarden", "appinst_vault", "autarkos_current_vaultwarden")));
-        var legacy = legacySnapshot("appinst_vault");
-
-        var verification = service().verify(legacy);
-
-        assertThat(verification.safe()).isTrue();
-        assertThat(verification.schemaVersion()).isEqualTo(2);
-        assertThat(verification.after().identityFileSha256()).startsWith("sha256:");
-        assertThat(verification.after().managedApps()).singleElement().satisfies(app -> {
-            assertThat(app.registrationInstalledAt()).isEqualTo(NOW);
-            assertThat(app.savedManifestSha256()).startsWith("sha256:");
-            assertThat(app.containers()).hasSize(1);
-        });
-    }
-
-    @Test
-    void legacyInventoryStillRejectsAChangedDurableIdentity() throws Exception {
-        var current = attestation("vaultwarden", "appinst_replaced", "autarkos_current_vaultwarden");
-        when(attestations.managedAttestations()).thenReturn(List.of(current));
-        when(docker.requireFresh()).thenReturn(
-                inventory(ownedContainer("vaultwarden", "appinst_replaced", "autarkos_current_vaultwarden")));
-
-        var verification = service().verify(legacySnapshot("appinst_vault"));
-
-        assertThat(verification.safe()).isFalse();
-        assertThat(verification.violations()).extracting(UpdateInventoryModels.Violation::code)
-                .containsExactly("app_instance_changed");
+    void unverifiableConfigurationCannotBecomeTheBaseline() throws Exception {
+        var app = attestation("example", "example", "autarkos_current_example");
+        when(registry.findAllApps()).thenReturn(List.of(app));
+        when(docker.requireFresh()).thenReturn(inventory());
+        when(projects.verifiedRevision("example")).thenThrow(new java.io.IOException("unavailable"));
+        assertThatThrownBy(() -> service().capture())
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("invalid attestation");
     }
 
     @Test
     void managedToRecoveryRequiredIsAnUpdateFailure() throws Exception {
-        var before = attestation("vaultwarden", "appinst_vault", "autarkos_current_vaultwarden");
-        when(attestations.managedAttestations()).thenReturn(List.of(before)).thenReturn(List.of());
-        when(attestations.attest("vaultwarden")).thenReturn(new ManagedAppAttestationService.Result(
-                false,
-                "registration_missing",
-                "The managed app registration is missing.",
-                null,
-                null,
-                null));
+        var before = attestation("vaultwarden", "vaultwarden", "autarkos_current_vaultwarden");
+        when(registry.findAllApps()).thenReturn(List.of(before)).thenReturn(List.of());
         DockerInventorySnapshot inventory = inventory(
-                ownedContainer("vaultwarden", "appinst_vault", "autarkos_current_vaultwarden"));
+                ownedContainer("vaultwarden", "vaultwarden", "autarkos_current_vaultwarden"));
         when(docker.requireFresh()).thenReturn(inventory, inventory);
         UpdateInventoryService service = service();
 
@@ -145,17 +117,12 @@ class UpdateInventoryServiceTests {
 
     @Test
     void missingOwnershipRecordIsReportedExactly() throws Exception {
-        var before = attestation("homepage", "appinst_home", "autarkos_current_homepage");
-        when(attestations.managedAttestations()).thenReturn(List.of(before)).thenReturn(List.of());
-        when(attestations.attest("homepage")).thenReturn(new ManagedAppAttestationService.Result(
-                false,
-                "ownership_missing",
-                "The app ownership record is missing.",
-                before.app(),
-                null,
-                null));
+        var before = attestation("homepage", "homepage", "autarkos_current_homepage");
+        when(registry.findAllApps()).thenReturn(List.of(before));
+        var ownership = registry.ownershipFor("homepage");
+        when(registry.ownershipFor("homepage")).thenReturn(ownership).thenReturn(Optional.empty());
         DockerInventorySnapshot inventory = inventory(
-                ownedContainer("homepage", "appinst_home", "autarkos_current_homepage"));
+                ownedContainer("homepage", "homepage", "autarkos_current_homepage"));
         when(docker.requireFresh()).thenReturn(inventory, inventory);
 
         var verification = service().verify(service().capture());
@@ -166,40 +133,32 @@ class UpdateInventoryServiceTests {
     }
 
     @Test
-    void savedManifestOrComposeChangesFailContinuity() throws Exception {
-        var app = attestation("vaultwarden", "appinst_vault", "autarkos_current_vaultwarden");
-        when(attestations.managedAttestations()).thenReturn(List.of(app));
+    void changedRevisionOrInvalidComposeFilesFailContinuity() throws Exception {
+        var app = attestation("vaultwarden", "vaultwarden", "autarkos_current_vaultwarden");
+        when(registry.findAllApps()).thenReturn(List.of(app));
         DockerInventorySnapshot inventory = inventory(
-                ownedContainer("vaultwarden", "appinst_vault", "autarkos_current_vaultwarden"));
+                ownedContainer("vaultwarden", "vaultwarden", "autarkos_current_vaultwarden"));
         when(docker.requireFresh()).thenReturn(inventory);
         UpdateInventoryService service = service();
         var before = service.capture();
 
-        var root = runtimeLayout.appRoot("vaultwarden");
-        var payload = Files.writeString(root.resolve("payload"), "unchanged");
-        var manifest = Files.readAllBytes(root.resolve("manifest.yaml"));
-        var compose = Files.readAllBytes(root.resolve("compose.yaml"));
-        Files.writeString(runtimeLayout.appRoot("vaultwarden").resolve("manifest.yaml"), "id: vaultwarden\n# changed\n");
-        Files.writeString(runtimeLayout.appRoot("vaultwarden").resolve("compose.yaml"), "services:\n  changed: {}\n");
-        var verification = service.verify(before);
-
-        assertThat(verification.safe()).isFalse();
-        assertThat(verification.violations()).extracting(UpdateInventoryModels.Violation::code)
-                .containsExactly("saved_manifest_changed", "compose_configuration_changed");
-        Files.write(root.resolve("manifest.yaml"), manifest);
-        assertThat(service.verify(before).safe()).isFalse();
-        Files.write(root.resolve("compose.yaml"), compose);
-        assertThat(service.verify(before).safe()).isTrue();
-        assertThat(payload).hasContent("unchanged");
+        when(projects.verifiedRevision("vaultwarden")).thenReturn("changed")
+                .thenThrow(new IllegalArgumentException("Project files changed."));
+        for (int i = 0; i < 2; i++) {
+            var verification = service.verify(before);
+            assertThat(verification.safe()).isFalse();
+            assertThat(verification.violations()).extracting(UpdateInventoryModels.Violation::code)
+                    .containsExactly("compose_configuration_changed");
+        }
     }
 
     @Test
     void changedContainerOwnershipFailsContinuity() throws Exception {
-        var app = attestation("vaultwarden", "appinst_vault", "autarkos_current_vaultwarden");
-        when(attestations.managedAttestations()).thenReturn(List.of(app));
+        var app = attestation("vaultwarden", "vaultwarden", "autarkos_current_vaultwarden");
+        when(registry.findAllApps()).thenReturn(List.of(app));
         when(docker.requireFresh()).thenReturn(
-                inventory(ownedContainer("vaultwarden", "appinst_vault", "autarkos_current_vaultwarden")),
-                inventory(foreignContainer("vaultwarden", "appinst_vault", "autarkos_current_vaultwarden")));
+                inventory(ownedContainer("vaultwarden", "vaultwarden", "autarkos_current_vaultwarden")),
+                inventory(foreignContainer("vaultwarden", "vaultwarden", "autarkos_current_vaultwarden")));
         UpdateInventoryService service = service();
 
         var verification = service.verify(service.capture());
@@ -212,10 +171,10 @@ class UpdateInventoryServiceTests {
 
     @Test
     void changedInstallationIdentityFileFailsContinuity() throws Exception {
-        var app = attestation("vaultwarden", "appinst_vault", "autarkos_current_vaultwarden");
-        when(attestations.managedAttestations()).thenReturn(List.of(app));
+        var app = attestation("vaultwarden", "vaultwarden", "autarkos_current_vaultwarden");
+        when(registry.findAllApps()).thenReturn(List.of(app));
         DockerInventorySnapshot inventory = inventory(
-                ownedContainer("vaultwarden", "appinst_vault", "autarkos_current_vaultwarden"));
+                ownedContainer("vaultwarden", "vaultwarden", "autarkos_current_vaultwarden"));
         when(docker.requireFresh()).thenReturn(inventory);
         UpdateInventoryService service = service();
         var before = service.capture();
@@ -230,10 +189,10 @@ class UpdateInventoryServiceTests {
 
     @Test
     void captureRejectsAmbiguousOrForeignManagedContainers() throws Exception {
-        var app = attestation("vaultwarden", "appinst_vault", "autarkos_current_vaultwarden");
-        when(attestations.managedAttestations()).thenReturn(List.of(app));
+        var app = attestation("vaultwarden", "vaultwarden", "autarkos_current_vaultwarden");
+        when(registry.findAllApps()).thenReturn(List.of(app));
         when(docker.requireFresh()).thenReturn(
-                inventory(foreignContainer("vaultwarden", "appinst_vault", "autarkos_current_vaultwarden")));
+                inventory(foreignContainer("vaultwarden", "vaultwarden", "autarkos_current_vaultwarden")));
 
         assertThatThrownBy(() -> service().capture())
                 .isInstanceOf(IllegalArgumentException.class)
@@ -241,47 +200,20 @@ class UpdateInventoryServiceTests {
     }
 
     private UpdateInventoryService service() {
-        return new UpdateInventoryService(attestations, identities, docker, runtimeLayout);
+        return new UpdateInventoryService(registry, projects, identities, docker, runtimeLayout);
     }
 
-    private UpdateInventoryModels.Snapshot legacySnapshot(String appInstanceId) {
-        return new UpdateInventoryModels.Snapshot(
-                1,
-                NOW,
-                identity.instanceId(),
-                identity.runtimeRoot(),
-                identity.runtimeRootHash(),
-                null,
-                List.of(new UpdateInventoryModels.ManagedApp(
-                        "vaultwarden",
-                        appInstanceId,
-                        identity.instanceId(),
-                        runtimeLayout.appRoot("vaultwarden").toString(),
-                        "autarkos_current_vaultwarden",
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null,
-                        null)));
-    }
-
-    private ManagedAppAttestationService.Result attestation(
+    private InstalledApp attestation(
             String appId,
             String appInstanceId,
             String composeProject) throws Exception {
-        Path appRoot = runtimeLayout.appRoot(appId);
-        Files.createDirectories(appRoot);
-        Files.writeString(appRoot.resolve("manifest.yaml"), "id: " + appId + "\nmetadata:\n  version: 1.0.0\n");
-        Files.writeString(appRoot.resolve("compose.yaml"), "services: {}\n");
+        Path appRoot = runtimeRoot.resolve("projects").resolve(appId);
         InstalledApp app = new InstalledApp(
                 appId,
                 appId,
                 "Stopped",
                 appRoot.toString(),
                 composeProject,
-                "http://localhost",
                 NOW);
         RuntimeModels.InstalledAppOwnershipMetadata ownership = new RuntimeModels.InstalledAppOwnershipMetadata(
                 appId,
@@ -293,21 +225,9 @@ class UpdateInventoryServiceTests {
                 "owned",
                 NOW,
                 NOW);
-        RuntimeModels.AppRuntimeMetadata metadata = new RuntimeModels.AppRuntimeMetadata(
-                appInstanceId,
-                appId,
-                identity.instanceId(),
-                composeProject,
-                "1.0.0",
-                NOW,
-                List.of());
-        return new ManagedAppAttestationService.Result(
-                true,
-                "managed",
-                "Autark-OS has the complete managed app contract.",
-                app,
-                ownership,
-                metadata);
+        when(registry.ownershipFor(appId)).thenReturn(Optional.of(ownership));
+        when(projects.verifiedRevision(appId)).thenReturn("approved-" + appId);
+        return app;
     }
 
     private DockerInventorySnapshot inventory(DockerInventorySnapshot.Container... containers) {

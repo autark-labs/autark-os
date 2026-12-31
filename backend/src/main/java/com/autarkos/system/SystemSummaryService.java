@@ -8,11 +8,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import com.autarkos.apps.ApplicationStateService;
-import com.autarkos.apps.ApplicationState;
 import com.autarkos.apps.ApplicationRuntimeState;
 import com.autarkos.apps.ApplicationView;
 import com.autarkos.apps.ApplicationViews;
-import com.autarkos.marketplace.compose.ComposeProjects.View;
 import com.autarkos.marketplace.compose.BackupSchedule;
 import com.autarkos.backups.BackupDestinationService;
 import com.autarkos.backups.BackupModels;
@@ -24,7 +22,6 @@ import com.autarkos.api.AutarkOsIssueFactory;
 public class SystemSummaryService implements SystemSummaryProvider {
 
     private final Supplier<List<ApplicationView>> appViews;
-    private ApplicationStateService applicationState;
     private BackupSchedule schedule;
     private final Supplier<ProjectSettings> settings;
     private final Supplier<AutarkOsIdentity> identity;
@@ -44,7 +41,6 @@ public class SystemSummaryService implements SystemSummaryProvider {
             BackupDestinationService backupDestinationService, BackupSchedule schedule,
             @org.springframework.beans.factory.annotation.Value("${server.port:8082}") String port) {
         this(() -> ApplicationViews.managed(applicationStateService.snapshot()), settingsService::current, identityService::current, setupService::status, setupProgressService::status, () -> "http://" + com.autarkos.network.HostAddress.lanAddress() + ":" + port, Instant::now, backupDestinationService::current);
-        applicationState = applicationStateService;
         this.schedule = schedule;
     }
 
@@ -89,9 +85,7 @@ public class SystemSummaryService implements SystemSummaryProvider {
     }
 
     public SystemSummaryModels.SystemSummary summary() {
-        ApplicationState snapshot = applicationState == null ? null : applicationState.snapshot();
-        List<ApplicationView> apps = snapshot == null ? appViews.get() : ApplicationViews.managed(snapshot);
-        List<View> installed = snapshot == null ? List.of() : snapshot.projects();
+        List<ApplicationView> apps = appViews.get();
         SystemSetupModels.SystemSetupStatus setup = setupStatus.get();
         ProjectSettings currentSettings = settings.get();
         AutarkOsIdentity currentIdentity = identity.get();
@@ -102,8 +96,8 @@ public class SystemSummaryService implements SystemSummaryProvider {
                 lanUrl.get(),
                 setup(setup, setupProgress.get()),
                 docker(setup),
-                access(apps, installed),
-                apps(apps, installed),
+                access(apps),
+                apps(apps),
                 backups(),
                 storage(),
                 issues,
@@ -130,33 +124,35 @@ public class SystemSummaryService implements SystemSummaryProvider {
         return new SystemSummaryModels.DockerSummary(ready, ready ? "Docker is ready." : "Docker is not ready for app installs.");
     }
 
-    private SystemSummaryModels.AccessSummary access(List<ApplicationView> apps, List<View> projects) {
-        boolean privateReady = apps.stream().anyMatch(app -> app.runtime() != null && app.runtime().accessRoute() != null
-                && "verified".equals(app.runtime().accessRoute().privateLinkStatus()));
-        boolean localReady = apps.stream().anyMatch(app -> app.runtime() != null && app.runtime().accessRoute() != null
+    private SystemSummaryModels.AccessSummary access(List<ApplicationView> apps) {
+        boolean privateReady = apps.stream().anyMatch(app -> app.runtime() != null && app.runtime().state() == ApplicationRuntimeState.READY
+                && app.runtime().accessRoute() != null
+                && "verified".equals(app.runtime().accessRoute().privateLinkStatus())
+                && app.runtime().accessRoute().privateUrl() != null);
+        boolean localReady = apps.stream().anyMatch(app -> app.runtime() != null && app.runtime().state() == ApplicationRuntimeState.READY
+                && app.runtime().accessRoute() != null
+                && "network".equals(app.runtime().accessRoute().dashboardScope())
                 && app.runtime().accessRoute().localUrl() != null && !app.runtime().accessRoute().localUrl().isBlank());
-        if (privateReady || projects.stream().anyMatch(p -> p.privateUrl() != null)) {
+        if (privateReady) {
             return new SystemSummaryModels.AccessSummary("private_ready", "Private access is ready for at least one app.");
         }
-        if (localReady || projects.stream().anyMatch(p -> "Running".equals(p.status()) && p.port() > 0
-                && !p.privateAccess() && p.accessIssue() == null && !"127.0.0.1".equals(p.address()))) {
+        if (localReady) {
             return new SystemSummaryModels.AccessSummary("local_only", "Local access is ready.");
         }
         return new SystemSummaryModels.AccessSummary("not_ready", "No app access is ready yet.");
     }
 
-    private SystemSummaryModels.AppsSummary apps(List<ApplicationView> apps, List<View> projects) {
+    private SystemSummaryModels.AppsSummary apps(List<ApplicationView> apps) {
         List<SystemSummaryModels.ReadyAppSummary> readyToOpen = apps.stream()
                 .filter(app -> app.runtime() != null && app.runtime().state() == ApplicationRuntimeState.READY)
-                .filter(app -> app.runtime().accessUrl() != null && !app.runtime().accessUrl().isBlank())
-                .map(app -> new SystemSummaryModels.ReadyAppSummary(app.appInstanceId(), app.name(), app.runtime().accessUrl()))
+                .filter(app -> app.runtime().accessRoute() != null && app.runtime().accessRoute().primaryOpenUrl() != null
+                        && !app.runtime().accessRoute().primaryOpenUrl().isBlank())
+                .map(app -> new SystemSummaryModels.ReadyAppSummary(app.appInstanceId(), app.name(), app.runtime().accessRoute().primaryOpenUrl()))
                 .toList();
         return new SystemSummaryModels.AppsSummary(
-                apps.size() + projects.size(),
-                (int) apps.stream().filter(app -> app.runtime() != null && app.runtime().state() == ApplicationRuntimeState.READY).count()
-                        + (int) projects.stream().filter(p -> "Running".equals(p.status())).count(),
-                (int) apps.stream().filter(app -> app.runtime() != null && List.of(ApplicationRuntimeState.MISSING, ApplicationRuntimeState.DEGRADED).contains(app.runtime().state())).count()
-                        + (int) projects.stream().filter(p -> "Check services".equals(p.status()) || p.accessIssue() != null).count(),
+                apps.size(),
+                (int) apps.stream().filter(app -> app.runtime() != null && app.runtime().state() == ApplicationRuntimeState.READY).count(),
+                (int) apps.stream().filter(app -> app.runtime() != null && List.of(ApplicationRuntimeState.MISSING, ApplicationRuntimeState.DEGRADED).contains(app.runtime().state())).count(),
                 readyToOpen);
     }
 

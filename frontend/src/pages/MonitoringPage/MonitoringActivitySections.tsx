@@ -33,6 +33,7 @@ import { cn } from '@/lib/utils';
 import type { ActivityLog } from '@/types/activity';
 import type { AppReliabilityIssue } from '@/types/app';
 import type { useMonitoringRepository } from '@/repositories/monitoringRepository';
+import { applicationDeepLinkForManagedApp } from '../ApplicationsPage/extensions/ApplicationsPage.deepLinks';
 import { humanize } from './extensions/MonitoringPage.viewModels';
 
 type MonitoringRepository = ReturnType<typeof useMonitoringRepository>;
@@ -435,8 +436,7 @@ function CurrentIssues({ query }: { query: MonitoringRepository['reliabilityQuer
 
 function AttentionIssueCard({ issue, remainingCount }: { issue: AppReliabilityIssue; remainingCount: number }) {
   const remediation = buildAppRemediationFromIssue(issue);
-  const action = remediation?.safeAction;
-  const destination = action?.kind === 'link' ? action.to : '/apps';
+  const destination = issue.appId ? applicationDeepLinkForManagedApp(issue.appId) : '/apps';
   return (
     <section className="w-full rounded-xl border border-amber-300/25 bg-amber-400/5 p-3">
       <div className="flex gap-2">
@@ -451,7 +451,7 @@ function AttentionIssueCard({ issue, remainingCount }: { issue: AppReliabilityIs
       <p className="mt-3 text-xs leading-5 text-amber-100/75">{remediation?.summary || issue.message}</p>
       <ProjectDarkControlButton asChild className="mt-3 h-8 w-full border-amber-300/30 px-2.5 text-xs text-amber-100" size="sm">
         <Link to={destination}>
-          {action?.kind === 'link' ? action.label : 'Open My Apps'} <ChevronRight aria-hidden="true" className="size-3.5" />
+          {issue.repairAvailable ? 'Review repair' : 'Open My Apps'} <ChevronRight aria-hidden="true" className="size-3.5" />
         </Link>
       </ProjectDarkControlButton>
       {remainingCount > 0 && (

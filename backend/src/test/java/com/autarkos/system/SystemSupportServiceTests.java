@@ -10,6 +10,12 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import com.autarkos.activity.ActivityLogService;
+import com.autarkos.apps.ApplicationState;
+import com.autarkos.apps.ApplicationStateService;
+import com.autarkos.marketplace.install.AppReliabilityService;
+import com.autarkos.marketplace.install.models.AccessModels.AppAccessRoute;
+import com.autarkos.marketplace.install.models.ReliabilityModels.AppReliabilitySummary;
+import com.autarkos.testsupport.ProjectFixtures;
 import com.autarkos.api.AutarkOsAction;
 import com.autarkos.api.AutarkOsIssue;
 import com.autarkos.api.AutarkOsIssueFactory;
@@ -98,7 +104,9 @@ class SystemSupportServiceTests {
         when(app.runtime()).thenReturn(runtime);
         when(runtime.state()).thenReturn(com.autarkos.apps.ApplicationRuntimeState.READY);
         when(runtime.runtimePath()).thenReturn("/home/fixture-owner/apps/vaultwarden");
-        when(runtime.accessUrl()).thenReturn("https://fixture.tail123.ts.net:443");
+        String url = "https://fixture.tail123.ts.net:443";
+        when(runtime.accessRoute()).thenReturn(new AppAccessRoute(url, null, url, null,
+                "http", 18080, 443, "verified"));
         when(runtime.recentEvents()).thenReturn(List.of(new com.autarkos.marketplace.install.AppEvent(
                 1, "vaultwarden", "error", "Could not start: password=\"private multi word\"", Instant.now())));
         var service = new SystemSupportService(null, null, null, command -> new SystemSupportService.CommandResult(0, ""));
@@ -108,7 +116,7 @@ class SystemSupportServiceTests {
         assertThat(report.redacted()).isTrue();
         assertThat(report.bundleText()).contains("Vaultwarden", "Managed app", "READY", "Could not start")
                 .doesNotContain("fixture-owner", "fixture.tail123.ts.net", "private multi word");
-        assertThat(runtime.accessUrl()).isEqualTo("https://fixture.tail123.ts.net:443");
+        assertThat(runtime.accessRoute().primaryOpenUrl()).isEqualTo(url);
     }
 
     @Test
@@ -132,13 +140,25 @@ class SystemSupportServiceTests {
                 "test-server", "owner", "Linux", "6.8", "amd64", "21", 4,
                 5, 1, 0.2, 1024, 512, 50, "/home/storage-owner/autark-os/data",
                 2048, 1024, 50, checkedAt));
+        var applications = mock(ApplicationStateService.class);
+        var project = ProjectFixtures.project("project-app", "Sample", "Running", "127.0.0.1", 18080,
+                List.of(), null, List.of(), java.util.Set.of(), true, "https://node.test:18080", null,
+                List.of(), false, List.of());
+        var snapshot = new ApplicationState(List.of(ProjectFixtures.managedProject(project)), checkedAt);
+        when(applications.snapshot()).thenReturn(snapshot);
+        var reliability = mock(AppReliabilityService.class);
+        when(reliability.summarizeState(snapshot)).thenReturn(
+                new AppReliabilitySummary(
+                        "healthy", "Apps ready", "", 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, List.of(), List.of(), checkedAt));
         SystemSupportService service = new SystemSupportService(
-                activityLogService, metricsService, setupService, null, null, null, null,
+                activityLogService, metricsService, setupService, applications, reliability, null, null, null,
                 versionService, null, command -> new SystemSupportService.CommandResult(0, "INFO service ready"));
 
         SupportModels.SupportBundle bundle = service.bundle();
         String report = bundle.bundleText();
 
+        assertThat(bundle.domainSummaries()).filteredOn(domain -> domain.id().equals("applications"))
+                .singleElement().satisfies(domain -> assertThat(domain.summary()).contains("1 installed, 1 ready", "1 private"));
         assertThat(bundle.redacted()).isTrue();
         assertThat(bundle.setup().runAsUser()).doesNotContain("owner");
         assertThat(bundle.metrics().deviceName()).doesNotContain("test-server");

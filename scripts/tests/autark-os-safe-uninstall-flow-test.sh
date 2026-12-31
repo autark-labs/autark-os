@@ -24,7 +24,7 @@ printf '%s\\n' "$*" >> "$TEST_SERVICE_CALLS"
 [ "$1" != show ] || { [ "$TEST_SCENARIO" != still-active ] && echo inactive || echo active; exit 0; }
 if [ "$1" = disable ] && [ "$TEST_SCENARIO" = late-compose ]; then
   mkdir -p "$TEST_STATE/runtime/projects/project-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-  echo '{}' > "$TEST_STATE/runtime/projects/project-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/project.json"
+  echo 'services: {}' > "$TEST_STATE/runtime/projects/project-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/compose.yaml"
 fi
 if [ "$1" = disable ] && { [ "$TEST_SCENARIO" = late-install ] || [ "$TEST_SCENARIO" = late-job ]; }; then
   python3 - <<'DB'
@@ -35,53 +35,11 @@ DB
 fi
 [ "$TEST_SCENARIO" != stop-failure ]
 ''')
-    (fake / 'sleep').write_text('#!/bin/sh\nexit 0\n')
-    (fake / 'curl').write_text('''#!/usr/bin/python3
-import json, os, sys
-from pathlib import Path
-args = sys.argv[1:]
-url = args[-1]
-method = args[args.index('-X') + 1] if '-X' in args else 'GET'
-state = Path(os.environ['TEST_STATE'])
-scenario = os.environ['TEST_SCENARIO']
-with open(state / 'api', 'a') as file: file.write(method + ' ' + url + '\\n')
-def emit(value): print(json.dumps(value))
-def job(status):
-    return dict(jobId='job-1', type='uninstall_app', subjectId='vaultwarden', status=status,
-                steps=[dict(status='succeeded')])
-if url.endswith('/api/admin/security/status'):
-    if scenario == 'auth-failure': sys.exit(22)
-    emit(dict(authRequired=False))
-elif method == 'GET' and url.endswith('/api/apps'):
-    if scenario == 'malformed-inventory': print('{}'); sys.exit()
-    if scenario == 'unsafe-id': emit([dict(appId='../bad')]); sys.exit()
-    emit([] if (state / 'done').exists() and scenario != 'stale-inventory' else [dict(appId='vaultwarden')])
-elif method == 'GET' and url.endswith('/api/jobs'):
-    emit([job('running')] if scenario == 'busy' else [])
-elif method == 'GET' and url.endswith('/uninstall-plan'):
-    if scenario == 'plan-failure': sys.exit(22)
-    emit(dict(appId='vaultwarden', headline='Remove Vaultwarden', needsConfirmation=['Stops app'], willStop=['App'], willKeep=['Data']))
-elif method == 'POST' and url.endswith('/uninstall'):
-    if scenario == 'conflict': sys.exit(22)
-    emit(job('queued'))
-elif method == 'GET' and url.endswith('/api/jobs/job-1'):
-    if scenario == 'vanished-job': sys.exit(22)
-    if scenario == 'malformed-job': print('not-json'); sys.exit()
-    count_file = state / 'polls'
-    count = int(count_file.read_text()) + 1 if count_file.exists() else 1
-    count_file.write_text(str(count))
-    status = 'running' if count == 1 or scenario == 'timeout' else 'succeeded'
-    if scenario in ('failed', 'cancelled', 'unknown'): status = scenario
-    result = job(status)
-    if scenario == 'wrong-subject': result['subjectId'] = 'other'
-    if scenario == 'wrong-job': result['jobId'] = 'job-2'
-    if scenario == 'wrong-type': result['type'] = 'install_app'
-    if status == 'succeeded': (state / 'done').touch()
-    emit(result)
-else:
-    print('Unexpected API request', method, url, file=sys.stderr)
-    sys.exit(22)
+    (fake / 'curl').write_text('''#!/bin/sh
+echo "$*" >> "$TEST_STATE/api"
+exit 22
 ''')
+    (fake / 'apt-get').write_text('#!/bin/sh\nexit 1\n')
     for file in fake.iterdir(): file.chmod(0o755)
 
     def fixture(name):
@@ -108,8 +66,7 @@ else:
                    AUTARK_OS_PUBLIC_INSTALL_METADATA=str(base / 'no-metadata'),
                    AUTARK_OS_SERVICE_FILE=str(service), AUTARK_OS_CLI_LINK=str(link),
                    AUTARK_OS_BASE_URL='http://127.0.0.1:18082',
-                   AUTARK_OS_ADMIN_TOKEN_FILE=str(base / 'token'), AUTARK_OS_ADMIN_TOKEN='',
-                   AUTARK_OS_UNINSTALL_JOB_TIMEOUT='1')
+                   AUTARK_OS_ADMIN_TOKEN_FILE=str(base / 'token'), AUTARK_OS_ADMIN_TOKEN='')
         def config():
             Path(env['AUTARK_OS_CONFIG_FILE']).write_text(''.join(f'{key}={dirs[name]}\n' for key, name in (
                 ('AUTARK_OS_INSTALL_DIR', 'install'), ('AUTARK_OS_RUNTIME_ROOT', 'runtime'),
@@ -131,7 +88,8 @@ else:
     assert 'installedAppsDetected' not in plan['dockerResources']  # Folders do not prove ownership.
     plan = json.loads(run(env, '--plan', '--json', '--remove-data').stdout)
     assert plan['requiresTypedConfirmation'] and str(dirs['runtime']) in plan['removePaths']
-    assert [a['id'] for a in plan['actions']].index('remove-managed-apps') < [a['id'] for a in plan['actions']].index('stop-service')
+    assert [a['id'] for a in plan['actions']][:2] == ['verify-empty-runtime', 'stop-service']
+    assert not plan['actions'][0]['mutatesHost']
     run(env, '--yes', '--remove-data', ok=False)
     run(env, '--dry-run', *purge)
     assert not (base / 'service-calls').exists()
@@ -139,26 +97,51 @@ else:
     run(env, '--yes', '--support-report', str(dirs['install'] / 'lost.tar.gz'), ok=False)
     assert not (base / 'service-calls').exists()
 
-    base, dirs, env, config = fixture('compose')
-    project = dirs['runtime'] / 'projects' / ('project-' + 'a' * 32)
-    project.mkdir(parents=True)
-    (project / 'project.json').write_text('{}')
-    (project / '.env').write_text('keep exactly this')
-    run(env, '--plan', '--remove-data', ok=False)
-    run(env, '--dry-run', *purge, ok=False)
-    result = run(env, *purge, ok=False)
-    assert 'My Apps' in result.stderr and 'Delete app permanently' in result.stderr
-    assert not (base / 'service-calls').exists() and not (base / 'api').exists()
-    run(env, '--yes')
-    assert (project / '.env').read_text() == 'keep exactly this'
+    for case in ('registration', 'compose.yaml', '.env', 'folder', 'partial', 'linked-projects',
+                 'queued', 'running', 'unknown', 'null-status', 'missing-db', 'missing-table'):
+        base, dirs, env, config = fixture('block-' + case)
+        projects = dirs['runtime'] / 'projects'
+        project = projects / ('project-' + 'a' * 32)
+        db_path = dirs['runtime'] / 'autark-os.db'
+        if case in ('folder', 'compose.yaml', '.env'):
+            project.mkdir(parents=True)
+            if case != 'folder':
+                (project / case).write_text('keep exactly this')
+        elif case == 'partial':
+            projects.mkdir()
+            (projects / '.pending').touch()
+        elif case == 'linked-projects':
+            projects.symlink_to(base / 'missing')
+        elif case == 'missing-db':
+            db_path.unlink()
+        else:
+            with sqlite3.connect(db_path) as db:
+                if case == 'registration':
+                    db.execute("INSERT INTO installed_apps VALUES ('project-a')")
+                elif case == 'missing-table':
+                    db.execute('DROP TABLE autark_os_jobs')
+                else:
+                    db.execute('INSERT INTO autark_os_jobs VALUES (?)', (None if case == 'null-status' else case,))
+        run(env, '--plan', '--remove-data', ok=False)
+        run(env, '--dry-run', *purge, ok=False)
+        result = run(env, *purge, ok=False)
+        if case == 'registration':
+            assert 'My Apps' in result.stderr and 'Delete app permanently' in result.stderr
+        if case in ('queued', 'running', 'unknown', 'null-status'):
+            assert 'review activity' in result.stderr.lower()
+        assert not (base / 'service-calls').exists() and not (base / 'api').exists()
+        assert (dirs['runtime'] / 'db/database').is_file()
+        if case in ('compose.yaml', '.env', 'registration'):
+            run(env, '--yes')
+            assert db_path.is_file()
+            if case != 'registration': assert (project / case).read_text() == 'keep exactly this'
 
     base, dirs, env, config = fixture('late-compose')
     env['TEST_SCENARIO'] = 'late-compose'
-    env['AUTARK_OS_UNINSTALL_JOB_TIMEOUT'] = '10'
     result = run(env, *purge, ok=False)
     assert 'disable --now' in (base / 'service-calls').read_text()
     assert 'My Apps' in result.stderr
-    assert (dirs['runtime'] / 'projects' / ('project-' + 'a' * 32) / 'project.json').is_file()
+    assert (dirs['runtime'] / 'projects' / ('project-' + 'a' * 32) / 'compose.yaml').is_file()
     assert dirs['install'].exists() and dirs['config'].exists()
 
     for name in ('equal', 'nested', 'parent', 'dotdot', 'trailing', 'symlink', 'dangling', 'root', 'backup-alias', 'service-directory', 'backup-destination', 'backup-history'):
@@ -198,13 +181,9 @@ else:
             env=dict(env, AUTARK_OS_ALLOW_INSTALL_COLLISION='1'), text=True, capture_output=True)
         assert result.returncode != 0 and 'Unsafe Autark-OS path layout' in result.stderr
 
-    for scenario in ('malformed-inventory', 'unsafe-id', 'auth-failure', 'plan-failure', 'conflict', 'busy',
-                     'vanished-job', 'malformed-job', 'failed', 'cancelled', 'unknown',
-                     'wrong-subject', 'wrong-job', 'wrong-type', 'timeout', 'stale-inventory', 'stop-failure',
-                     'still-active', 'late-install', 'late-job', 'missing-unit-bus-failure'):
+    for scenario in ('stop-failure', 'still-active', 'late-install', 'late-job', 'missing-unit-bus-failure'):
         base, dirs, env, config = fixture(scenario)
         env['TEST_SCENARIO'] = scenario
-        env['AUTARK_OS_UNINSTALL_JOB_TIMEOUT'] = '1' if scenario == 'timeout' else '10'
         if scenario == 'missing-unit-bus-failure': (base / 'autark.service').unlink()
         run(env, *purge, ok=False)
         assert (dirs['runtime'] / 'db/database').read_text() == 'keep exactly this'
@@ -215,15 +194,15 @@ else:
 
     for mode, args in (('preserve', ('--yes',)), ('config-logs', ('--yes', '--remove-config', '--remove-logs')), ('purge', purge)):
         base, dirs, env, config = fixture(mode)
-        env['AUTARK_OS_UNINSTALL_JOB_TIMEOUT'] = '10'
+        (dirs['runtime'] / 'projects').mkdir()
+        with sqlite3.connect(dirs['runtime'] / 'autark-os.db') as db:
+            db.executemany('INSERT INTO autark_os_jobs VALUES (?)', [(state,) for state in ('succeeded', 'failed', 'cancelled', 'canceled')])
         result = run(env, *args)
         assert not dirs['install'].exists()
         assert not (base / 'autark.service').exists() and not (base / 'autark').is_symlink()
         if mode == 'purge':
             assert all(not path.exists() for path in dirs.values())
-            calls = (base / 'api').read_text()
-            assert 'DELETE ' not in calls and 'POST http://127.0.0.1:18082/api/apps/vaultwarden/uninstall' in calls
-            assert int((base / 'polls').read_text()) == 2
+            assert not (base / 'api').exists()
         else:
             for name in ('apps/vaultwarden/data/marker', 'backups/verified.tar', 'config/identity.json', 'db/database'):
                 assert (dirs['runtime'] / name).read_text() == 'keep exactly this'
@@ -233,7 +212,6 @@ else:
             assert not (base / 'api').exists()
     for choice, answer, success in (('keep', '\\ny\\nn\\n', True), ('erase', 'y\\nDELETE-AUTARK-OS-DATA\\ny\\nn\\n', True), ('mistyped', 'y\\nDELETE\\n', False)):
         base, dirs, env, config = fixture('interactive-' + choice)
-        env['AUTARK_OS_UNINSTALL_JOB_TIMEOUT'] = '10'
         master, slave = pty.openpty()
         process = subprocess.Popen([cli, 'uninstall'], env=env, stdin=slave, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         os.close(slave)
@@ -252,5 +230,5 @@ else:
     assert (dirs['runtime'] / 'db/database').read_text() == 'keep exactly this'
     # Diagnostic service reads are fine; stopping it after a failed export is not.
     assert 'disable' not in (base / 'service-calls').read_text()
-    print('PASS: uninstall plans, preservation, path aliases, installer guards, current API jobs, and fail-closed cleanup')
+    print('PASS: uninstall plans, preservation, path aliases, installer guards, SQLite registry, project files and unfinished jobs')
 PY

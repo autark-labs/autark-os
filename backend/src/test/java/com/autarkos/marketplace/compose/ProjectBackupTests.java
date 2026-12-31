@@ -86,7 +86,7 @@ class ProjectBackupTests {
             failRestoreStart = false;
             return new CommandExecutionResult(running ? 0 : 1, "");
         });
-        projects = new ComposeProjects(layout, owner, inventory, docker, commands, null, volumes);
+        projects = new ComposeProjects(layout, owner, inventory, docker, commands, null, volumes, RegistryFixture.open(root));
         backups = new ProjectBackups(projects, volumes, layout, destination);
         var plan = ComposePlan.build("Vaultwarden", YAML, Map.of(), null, "192.168.1.44", ignored -> 18080);
         projects.create(ID, plan, "example");
@@ -105,8 +105,7 @@ class ProjectBackupTests {
     @Test
     void apiQueuesNativeWorkAndRequiresConfirmationForDestructiveActions() throws Exception {
         var state = mock(ApplicationStateService.class);
-        var snapshot = new ApplicationState(List.of(), Instant.now(), "idle", null, null, false, "", null,
-                projects.views(inventory.requireFresh()));
+        var snapshot = new ApplicationState(projects.views(inventory.requireFresh()).stream().map(com.autarkos.testsupport.ProjectFixtures::managedProject).toList(), Instant.now());
         when(state.snapshot()).thenReturn(snapshot);
         var settings = new AutarkOsRuntimeProperties();
         settings.setRuntimeRoot(root.toString());
@@ -190,9 +189,16 @@ class ProjectBackupTests {
         projects.create(NEW, ComposePlan.build("Homebox", "services: {web: {image: example/web, ports: [80]}}",
                 Map.of(), null, "127.0.0.1", ignored -> 18081), "homebox");
         running = true;
-        var snapshot = new ApplicationState(List.of(), Instant.now(), "idle", null, null, false, "", null,
-                projects.views(inventory.requireFresh()));
-        when(state.refreshNowExclusively()).thenReturn(snapshot);
+        var snapshot = new ApplicationState(projects.views(inventory.requireFresh()).stream().map(com.autarkos.testsupport.ProjectFixtures::managedProject).toList(), Instant.now());
+        var hidden = spy(snapshot.applications().stream().filter(app -> ID.equals(app.id())).findFirst().orElseThrow());
+        var runtime = spy(hidden.runtime());
+        var preferences = mock(com.autarkos.marketplace.install.models.InstallModels.InstallSettings.class);
+        when(preferences.autoRepairEnabled()).thenReturn(true);
+        when(runtime.settings()).thenReturn(preferences);
+        when(hidden.runtime()).thenReturn(runtime);
+        when(hidden.hiddenFromHome()).thenReturn(true);
+        when(state.refreshNowExclusively()).thenReturn(new ApplicationState(snapshot.applications().stream()
+                .map(app -> ID.equals(app.id()) ? hidden : app).toList(), Instant.now()));
         String keys = Files.readString(env);
         sets.create(plan, false);
         assertThat(running).isTrue();
@@ -208,7 +214,7 @@ class ProjectBackupTests {
         when(freshLayout.runtimeRoot()).thenReturn(freshRoot);
         var identity = new AutarkOsIdentity("new-server", "new", freshRoot.toString(), "hash", Instant.now(), 1);
         var owner = new DockerOwnershipService(() -> identity, () -> "new", false);
-        var freshProjects = new ComposeProjects(freshLayout, owner, inventory, docker, commands, null, volumes);
+        var freshProjects = new ComposeProjects(freshLayout, owner, inventory, docker, commands, null, volumes, RegistryFixture.open(freshRoot));
         var freshCopies = new ProjectBackups(freshProjects, volumes, freshLayout, destination);
         var freshSettings = mock(com.autarkos.system.ProjectSettingsService.class);
         var freshSets = new CompleteBackups(freshCopies, freshProjects, freshSettings, runner);
@@ -231,6 +237,12 @@ class ProjectBackupTests {
         }
         var restored = freshProjects.current(ID, null);
         assertThat(restored.instance()).isEqualTo("new-server");
+        var source = new org.sqlite.SQLiteDataSource();
+        source.setUrl("jdbc:sqlite:" + freshRoot.resolve("autark-os.db"));
+        var db = new org.springframework.jdbc.core.JdbcTemplate(source);
+        assertThat(db.queryForList("select app_id from app_launchers", String.class)).containsExactly(NEW);
+        assertThat(db.queryForList("select app_id from installed_app_settings where auto_repair_enabled=1", String.class))
+                .containsExactly(ID);
         assertThat(restored.template()).isEqualTo("example");
         assertThat(restored.plan().yaml()).contains("192.168.1.88:18080:80", "private-value");
         assertThat(freshProjects.current(NEW, null).plan().yaml()).contains("127.0.0.1:18081:80");
@@ -252,8 +264,7 @@ class ProjectBackupTests {
         var sets = new CompleteBackups(backups, projects, JpaTestRepositories.defaultProjectSettings(), runner);
         projects.create(NEW, ComposePlan.build("Example", "services: {web: {image: example/web}}",
                 Map.of(), null, "127.0.0.1", ignored -> 0), null);
-        var snapshot = new ApplicationState(List.of(), Instant.now(), "idle",
-                null, null, false, "", null, projects.views(inventory.requireFresh()));
+        var snapshot = new ApplicationState(projects.views(inventory.requireFresh()).stream().map(com.autarkos.testsupport.ProjectFixtures::managedProject).toList(), Instant.now());
         when(state.refreshNowExclusively()).thenReturn(snapshot);
         var plan = new BackupSchedule.Plan(true, List.of(), BackupSchedule.Frequency.daily, "03:00", 1,
                 "UTC", BackupSchedule.Retention.count, 1, true);

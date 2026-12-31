@@ -9,7 +9,8 @@ import { showActionNotification } from '@/lib/actionNotifications';
 import { copyText } from '@/lib/copyText';
 import { useAccessPreview, useProjectAction, useProjectCatalog } from '@/repositories/discoverRepository';
 import { activeJobs, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
-import { projectStopped, projectZone, type ProjectAudience, type ProjectView } from '@/types/compose';
+import type { ManagedProject } from '@/repositories/applicationStateRepository.logic';
+import { projectLinks, projectStopped, projectZone, type ProjectAudience, type ProjectView } from '@/types/compose';
 import { applicationDeepLinkForManagedApp } from '../ApplicationsPage/extensions/ApplicationsPage.deepLinks';
 
 const zones = {
@@ -32,7 +33,20 @@ const zones = {
     color: 'border-violet-300/30 bg-violet-400/10 text-violet-200',
   },
 };
-const audiences = Object.keys(zones) as ProjectAudience[];
+const audiences = {
+  ...zones,
+  both: {
+    name: 'Home network and Tailscale',
+    hint: 'Anyone on your home network can connect over HTTP. Devices allowed by your Tailscale rules can also connect over HTTPS.',
+  },
+};
+const choices = Object.keys(audiences) as ProjectAudience[];
+const columns = Object.keys(zones) as Array<keyof typeof zones>;
+
+// Keep every LAN exposure visible in the Home network column, including dual access.
+function column(audience?: ProjectAudience | 'none') {
+  return audience === 'both' ? 'lan' : audience;
+}
 
 type Move = { id: string; from: ProjectAudience; to: ProjectAudience; stopped: boolean };
 
@@ -70,7 +84,7 @@ function AccessChange({
 
   const review = preview.data;
   const failed = preview.error || apply.error;
-  const changed = projectZone(app) !== move.from || projectStopped(app) !== move.stopped;
+  const changed = app.audience !== move.from || projectStopped(app) !== move.stopped;
   const blocked = disabled || changed || !review || apply.isPending || !!failed;
   const reason = changed
     ? 'App status changed. Choose access again.'
@@ -95,13 +109,13 @@ function AccessChange({
     >
       <strong>{app.name}</strong>
       <p className="text-xs font-semibold">
-        {zones[move.from].name} → {zones[move.to].name}
+        {audiences[move.from].name} → {audiences[move.to].name}
       </p>
-      <p>{zones[move.to].hint}</p>
+      <p>{audiences[move.to].hint}</p>
       <p className="text-xs">
         {move.stopped
           ? 'The app stays stopped until you start it.'
-          : move.to === 'lan' || move.from === 'lan'
+          : column(move.to) === 'lan' || column(move.from) === 'lan'
             ? 'The app may briefly restart.'
             : 'No restart needed.'}
       </p>
@@ -111,7 +125,7 @@ function AccessChange({
           {reason}
         </p>
       )}
-      {failed && move.to === 'private' && (
+      {failed && (move.to === 'private' || move.to === 'both') && (
         <Link className="underline" to="/access?tab=advanced">
           Check Tailscale setup
         </Link>
@@ -142,29 +156,30 @@ function AccessChange({
   );
 }
 
-function AppAddress({ app, zone }: { app: ProjectView; zone: ProjectAudience }) {
-  const url = zone === 'private' ? app.privateUrl : app.address && 'http://' + app.address + ':' + app.port;
-  if (app.accessIssue) return <p className="text-xs text-amber-200">{app.accessIssue}</p>;
-  if (!url || app.status !== 'Running') return null;
+function AppAddress({ app, url, label, canOpen }: { app: ProjectView; url: string; label: string; canOpen: boolean }) {
+  const name = app.name + (app.audience === 'both' ? ' · ' + label : '');
   return (
     <div className="flex items-center gap-1 border-t border-white/10 pt-1 text-slate-200">
       <button
         className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-2 text-xs hover:text-white"
-        aria-label={'Copy address for ' + app.name}
+        aria-label={'Copy address for ' + name}
         title={url}
         onClick={() => void copyAddress(url)}
       >
         <Copy className="size-3.5 shrink-0" />
-        <span className="truncate">{url.replace(/^https?:\/\//, '')}</span>
+        <span className="min-w-0 truncate">
+          {app.audience === 'both' && <strong>{label} · </strong>}
+          {url.replace(/^https?:\/\//, '')}
+        </span>
       </button>
-      {zone !== 'server' && (
+      {canOpen && (
         <a
           href={url}
           target="_blank"
           rel="noopener noreferrer"
           draggable={false}
-          aria-label={'Open ' + app.name}
-          title={zone === 'lan' ? 'Open on the home network' : 'Open via Tailscale'}
+          aria-label={'Open ' + name}
+          title={'Open · ' + label}
           className="rounded-lg bg-white/5 p-2 hover:bg-white/15"
         >
           <ArrowUpRight className="size-4" />
@@ -174,25 +189,25 @@ function AppAddress({ app, zone }: { app: ProjectView; zone: ProjectAudience }) 
   );
 }
 
-type Props = { projects: ProjectView[]; stale: boolean; focus: string | null };
+type Props = { projects: ManagedProject[]; stale: boolean; focus: string | null };
 
 export function ReachabilityMatrix({ projects, stale, focus }: Props) {
   const [expanded, expand] = useState<string | null>(focus);
   const preview = useAccessPreview();
   const move = preview.variables;
-  const [drag, setDrag] = useState<ProjectView>();
-  const [over, setOver] = useState<ProjectAudience>();
+  const [drag, setDrag] = useState<ManagedProject>();
+  const [over, setOver] = useState<keyof typeof zones>();
   const templates = useProjectCatalog().data;
   const jobs = activeJobs(useAutarkOsJobsQuery().data);
   const moving = projects.find(app => app.id === move?.id);
-  const busy = (app: ProjectView) => jobs.some(job => job.subjectId === app.id);
-  const blocked = (app: ProjectView) => stale || busy(app) || !(projectStopped(app) || app.status === 'Running');
+  const busy = (app: ManagedProject) => !!app.activeOperation || jobs.some(job => job.subjectId === app.id);
+  const blocked = (app: ManagedProject) => stale || busy(app) || !(projectStopped(app) || app.status === 'Running');
 
   useEffect(() => {
     if (focus) document.getElementById('access-' + focus)?.scrollIntoView({ block: 'center' });
   }, [focus]);
 
-  function choose(app: ProjectView, to: ProjectAudience) {
+  function choose(app: ManagedProject, to: ProjectAudience) {
     const from = projectZone(app);
     if (!from || from === to || blocked(app)) return;
     expand(null);
@@ -217,10 +232,10 @@ export function ReachabilityMatrix({ projects, stale, focus }: Props) {
         <span className="md:hidden">Tap an app to change access.</span>
       </p>
       <div className="grid items-stretch gap-4 lg:grid-cols-3">
-        {audiences.map(zone => {
+        {columns.map(zone => {
           const { name, icon: Icon, color, hint } = zones[zone];
-          const apps = projects.filter(app => projectZone(app) === zone);
-          const allowed = drag && projectZone(drag) !== zone;
+          const apps = projects.filter(app => column(app.audience) === zone);
+          const allowed = drag && column(drag.audience) !== zone;
           return (
             <section
               key={zone}
@@ -252,7 +267,7 @@ export function ReachabilityMatrix({ projects, stale, focus }: Props) {
                 <span className="ml-auto rounded-lg bg-white/5 px-2.5 py-1 text-xs font-bold">{apps.length}</span>
               </div>
               <p className="text-[13px] leading-5 text-slate-200 lg:min-h-10">{hint}</p>
-              {moving && move?.to === zone && (
+              {moving && move && column(move.to) === zone && (
                 <AccessChange
                   key={moving.id}
                   app={moving}
@@ -262,13 +277,14 @@ export function ReachabilityMatrix({ projects, stale, focus }: Props) {
                   cancel={cancel}
                 />
               )}
-              {!apps.length && move?.to !== zone && (
+              {!apps.length && column(move?.to) !== zone && (
                 <p className="rounded-xl border border-dashed border-white/15 px-2 py-6 text-center text-sm text-slate-300">
                   {allowed ? 'Drop here to review' : 'No apps here'}
                 </p>
               )}
               {apps.map(app => {
                 const open = expanded === app.id;
+                const { local, openLocal, privateUrl } = projectLinks(app);
                 const canDrag = !blocked(app) && !moving;
                 const pending = busy(app);
                 return (
@@ -321,11 +337,18 @@ export function ReachabilityMatrix({ projects, stale, focus }: Props) {
                             />
                           )}
                           {pending ? 'Updating…' : app.status}
+                          {app.audience === 'both' && <span className="text-violet-200">+ Tailscale</span>}
                         </span>
                       </span>
                       {canDrag && <GripVertical className="hidden size-4 cursor-grab text-slate-400 lg:block" />}
                     </button>
-                    <AppAddress app={app} zone={zone} />
+                    {app.accessIssue && <p className="text-xs text-amber-200">{app.accessIssue}</p>}
+                    {!stale && !pending && privateUrl && (
+                      <AppAddress app={app} url={privateUrl} label={zones.private.name} canOpen />
+                    )}
+                    {!stale && !pending && local && (
+                      <AppAddress app={app} url={local} label={name} canOpen={!!openLocal} />
+                    )}
                     {open && (
                       <div className="grid gap-2 rounded-xl bg-sky-50 p-3 text-sm text-slate-900">
                         {blocked(app) || moving ? (
@@ -340,16 +363,16 @@ export function ReachabilityMatrix({ projects, stale, focus }: Props) {
                           </p>
                         ) : (
                           <>
-                            <strong>Move to</strong>
-                            {audiences
-                              .filter(to => to !== zone)
+                            <strong>Change access to</strong>
+                            {choices
+                              .filter(to => to !== app.audience)
                               .map(to => (
                                 <button
                                   key={to}
                                   className="cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-2 text-left font-medium hover:bg-sky-100"
                                   onClick={() => choose(app, to)}
                                 >
-                                  {zones[to].name}
+                                  {audiences[to].name}
                                 </button>
                               ))}
                           </>
@@ -359,7 +382,7 @@ export function ReachabilityMatrix({ projects, stale, focus }: Props) {
                           <p>
                             HTTP · {app.address}:{app.port}
                           </p>
-                          {app.privateUrl && <p>{app.privateUrl}</p>}
+                          {!stale && !pending && privateUrl && <p>{privateUrl}</p>}
                           {app.services.map(service => (
                             <p key={service}>{service}</p>
                           ))}

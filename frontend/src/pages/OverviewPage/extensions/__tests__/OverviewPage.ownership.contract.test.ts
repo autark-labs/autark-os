@@ -17,7 +17,7 @@ test('Home and My Apps show the same owned projects, with older resources kept s
   assert.match(repository, /applications: applications\(state\)/);
   assert.doesNotMatch(repository, /pinnedExternalServices/);
   assert.doesNotMatch(home, /foundServices|observedServices|pinnedExternalServices|Pinned services/);
-  assert.match(home, /appState\.applicationState\?\.projects/);
-  assert.match(applications, /state\.applicationState\?\.projects/);
+  assert.match(home, /appState\.installedProjects/);
+  assert.match(applications, /state\.installedProjects/);
   assert.match(applications, /Found on this server/);
 });

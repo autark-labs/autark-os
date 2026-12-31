@@ -11,6 +11,7 @@ import com.autarkos.jobs.AutarkOsJobOutcome;
 import com.autarkos.jobs.AutarkOsJobService;
 import com.autarkos.jobs.AutarkOsJobStep;
 import com.autarkos.marketplace.install.PortAllocator;
+import com.autarkos.marketplace.install.AppTelemetryService;
 import com.autarkos.network.HostAddress;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
@@ -33,9 +34,11 @@ class ComposeController {
     private final ComposeProjects projects;
     private final ApplicationStateService state;
     private final BackupSchedule schedule;
+    private final AppTelemetryService samples;
 
     ComposeController(ProjectTemplates templates, PortAllocator ports, AutarkOsJobService jobs,
-                      ComposeProjects projects, ApplicationStateService state, BackupSchedule schedule) {
+                      ComposeProjects projects, ApplicationStateService state, BackupSchedule schedule, AppTelemetryService samples) {
+        this.samples = samples;
         this.templates = templates;
         this.ports = ports;
         this.jobs = jobs;
@@ -51,9 +54,7 @@ class ComposeController {
 
     @GetMapping("/usage")
     Map<String, ProjectUsage> usage() {
-        var snapshot = state.snapshot();
-        if (snapshot.stale() || snapshot.projects().isEmpty()) return Map.of();
-        return projects.usage(snapshot.projects());
+        return samples.sample(state.snapshot()).usage();
     }
 
     private <T> T body(HttpServletRequest request, Class<T> type) {
@@ -112,6 +113,16 @@ class ComposeController {
         return projects.logs(id, service);
     }
 
+    record AutomaticRepair(Boolean enabled) {}
+
+    @PutMapping("/{id}/auto-repair")
+    synchronized ResponseEntity<Void> automaticRepair(@PathVariable String id, @RequestBody AutomaticRepair request) {
+        require(request.enabled() != null, "Choose whether Autark may restart this app.");
+        projects.automaticRepair(editable(id, null), request.enabled());
+        state.refreshNowExclusively();
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/{id}/settings")
     synchronized ProjectEdit.Settings settings(@PathVariable String id) {
         return ProjectEdit.settings(editable(id, null), templates);
@@ -137,10 +148,10 @@ class ComposeController {
         var saved = editable(id, null);
         var previous = saved.plan();
         require(previous.audience().equals(change.from()), "Access changed. Refresh the page and try again.");
-        require(Set.of("server", "lan", "private").contains(Objects.toString(change.to(), "")),
+        require(Set.of("server", "lan", "private", "both").contains(Objects.toString(change.to(), "")),
                 "Choose this server, home network or Tailscale.");
-        var plan = previous.withAddress("lan".equals(change.to()) ? address(true) : address(false));
-        if ("private".equals(change.to())) plan = projects.access.preview(plan, previous);
+        var plan = previous.withAddress(address(Set.of("lan", "both").contains(change.to())));
+        if (Set.of("private", "both").contains(change.to())) plan = projects.access.preview(plan, previous);
         require(!previous.address().equals(plan.address()) || !Objects.equals(previous.privateUrl(), plan.privateUrl()),
                 "This app already has that access.");
         var review = remember(saved.template(), plan, saved, change.stopped());
@@ -180,7 +191,8 @@ class ComposeController {
     synchronized int allocate(int preferred) {
         var reserved = new HashSet<Integer>();
         installing.values().forEach(review -> reserved.add(review.plan().port()));
-        state.snapshot().projects().forEach(project -> reserved.add(project.port()));
+        // A stopped or blocked installation still owns its reviewed port.
+        reserved.addAll(projects.reservedPorts());
         int start = preferred == 0 ? 18080 : preferred;
         for (int port = start; port < start + (preferred == 0 ? 1024 : 1); port++) {
             if (!reserved.contains(port) && ports.isAvailable(port, "tcp")) return port;
@@ -246,12 +258,15 @@ class ComposeController {
 
     @PostMapping("/{id}/{action}")
     AutarkOsJob action(@PathVariable String id, @PathVariable String action) {
-        var project = state.snapshot().projects().stream().filter(p -> p.id().equals(id)).findFirst()
+        var snapshot = state.snapshot();
+        require(!snapshot.stale() && snapshot.updatedAt() != null, "Refresh My Apps before changing this app.");
+        var project = snapshot.projects().stream().filter(p -> p.id().equals(id)).findFirst()
                 .orElseThrow(() -> new ComposePlan.Invalid("Refresh My Apps to check this project."));
         String type = switch (action) {
             case "start" -> JobType.START_APP;
             case "stop" -> JobType.STOP_APP;
             case "restart" -> JobType.RESTART_APP;
+            case "repair" -> JobType.REPAIR_APP;
             case "remove" -> JobType.UNINSTALL_APP;
             default -> throw new ComposePlan.Invalid("Unsupported project action.");
         };

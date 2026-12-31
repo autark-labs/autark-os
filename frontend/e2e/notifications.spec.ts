@@ -1,7 +1,7 @@
 import { expect, test, type Page } from 'playwright/test';
 import type { ActivityLog } from '../src/types/activity';
 import type { AutarkOsJob } from '../src/types/jobs';
-import { installMockApi, expectNoHorizontalOverflow } from './support/mockApi';
+import { applicationForProject, installMockApi, expectNoHorizontalOverflow } from './support/mockApi';
 
 async function historyServer(page: Page) {
   await page.route('**/api/discover/projects', route => route.fulfill({ json: [] }));
@@ -27,8 +27,7 @@ async function historyServer(page: Page) {
 
 async function openLauncher(page: Page) {
   await page.route('**/api/application-state*', route => route.fulfill({ json: {
-    updatedAt: new Date().toISOString(), applications: [],
-    projects: [{ id: 'project-vault', name: 'Vaultwarden', status: 'Running', port: 0, services: ['vault'] }],
+    updatedAt: new Date().toISOString(), applications: [applicationForProject({ id: 'project-vault', name: 'Vaultwarden', status: 'Running', port: 0, services: ['vault'] })],
   } }));
   await page.goto('/home');
   await expect(page.getByRole('button', { name: 'Copy Vaultwarden' })).toBeAttached();

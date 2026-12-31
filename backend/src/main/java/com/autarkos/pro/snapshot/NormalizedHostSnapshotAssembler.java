@@ -257,21 +257,6 @@ public final class NormalizedHostSnapshotAssembler {
                                     jobs,
                                     resources)));
         }
-        for (var project : nonNull(state.projects())) {
-            String ref = resources.resolve(project.id());
-            if (ref == null) continue;
-            String lifecycle = switch (project.status()) {
-                case "Running" -> "running";
-                case "Starting" -> "starting";
-                case "Stopped", "Not started" -> "stopped";
-                case "Check services" -> "failed";
-                default -> "unknown";
-            };
-            unique.putIfAbsent(ref, new NormalizedHostSnapshot.AppSnapshot(
-                    ref, resources.label(ref), lifecycle, "unknown", null,
-                    recentFailureCount(ref, jobs, activity, resources, cutoff),
-                    repairCount(ref, activity, resources, cutoff), jobConflict(ref, jobs, resources)));
-        }
         return bounded(
                 new ArrayList<>(unique.values()),
                 MAX_APPS,
@@ -979,14 +964,11 @@ public final class NormalizedHostSnapshotAssembler {
     }
 
     private String accessIntent(AppRuntimeView runtime) {
-        String mode = runtime == null || runtime.desiredAccess() == null
-                ? ""
-                : cleanToken(runtime.desiredAccess().mode());
-        return switch (mode) {
-            case "local", "lan", "lan_only" -> "lan";
-            case "private", "private_lan" -> "private";
-            case "server_only" -> "server-only";
-            case "public" -> "public";
+        if (runtime == null || runtime.project() == null) return "unknown";
+        return switch (runtime.project().audience()) {
+            case "lan" -> "lan";
+            case "private", "both" -> "private";
+            case "server" -> "server-only";
             default -> "unknown";
         };
     }
@@ -997,14 +979,14 @@ public final class NormalizedHostSnapshotAssembler {
         if (!"private".equals(intent)) {
             return "not-applicable";
         }
-        if (runtime == null || runtime.observedAccess() == null) {
+        if (runtime == null || runtime.accessRoute() == null) {
             return "unknown";
         }
         return switch (cleanToken(
-                runtime.observedAccess().privateLinkStatus())) {
+                runtime.accessRoute().privateLinkStatus())) {
             case "ready", "verified", "current" -> "current";
             case "waiting", "missing", "not_configured" -> "missing";
-            case "not_enabled" -> "not-applicable";
+            case "not_enabled", "stopped" -> "not-applicable";
             case "" -> "unknown";
             default -> "stale";
         };
@@ -1348,20 +1330,13 @@ public final class NormalizedHostSnapshotAssembler {
                     continue;
                 }
                 String ref = "app:" + hash(namespace, raw);
+                // Titles can contain private user input. Only use an allowlisted catalog ID.
                 result.labelsByReference.putIfAbsent(
                         ref,
-                        safeDisplayName(app.id()));
+                        safeDisplayName(app.project() == null ? app.id() : app.project().template()));
                 result.add(raw, ref);
                 result.add(app.appInstanceId(), ref);
                 result.add(app.id(), ref);
-            }
-            if (applications.projects() != null) {
-                for (var project : applications.projects()) {
-                    String ref = "app:" + hash(namespace, project.id());
-                    // Project titles can contain private user input. Only use the catalog label.
-                    result.labelsByReference.putIfAbsent(ref, safeDisplayName(project.template()));
-                    result.add(project.id(), ref);
-                }
             }
             return result;
         }

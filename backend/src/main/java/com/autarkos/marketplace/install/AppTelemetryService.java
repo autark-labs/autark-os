@@ -1,49 +1,45 @@
 package com.autarkos.marketplace.install;
 
+import java.time.Instant;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 import org.springframework.stereotype.Service;
 
-import com.autarkos.host.DockerInventorySnapshot;
-import com.autarkos.marketplace.install.models.RuntimeModels;
+import com.autarkos.apps.ApplicationState;
+import com.autarkos.marketplace.compose.ComposeProjects;
+import com.autarkos.marketplace.compose.ProjectUsage;
+import com.autarkos.marketplace.install.models.RuntimeModels.AppTelemetry;
+import com.autarkos.monitoring.MonitoringMetricsService;
+import com.autarkos.system.SystemMetricsService;
 
+/** One on-demand sample of the owned running services, summed by installation. */
 @Service
 public class AppTelemetryService {
+    private final ComposeProjects projects;
+    private final MonitoringMetricsService monitoring;
+    private final SystemMetricsService system;
 
-    private final DockerComposeExecutor composeExecutor;
-    private final AppRuntimeStatusResolver runtimeStatusResolver = new AppRuntimeStatusResolver();
-
-    public AppTelemetryService(DockerComposeExecutor composeExecutor) {
-        this.composeExecutor = composeExecutor;
+    public AppTelemetryService(ComposeProjects projects, MonitoringMetricsService monitoring, SystemMetricsService system) {
+        this.projects = projects;
+        this.monitoring = monitoring;
+        this.system = system;
     }
 
-    public Map<String, RuntimeModels.AppTelemetry> telemetryForApps(
-            List<InstalledApp> apps,
-            DockerInventorySnapshot inventory) {
-        Map<String, List<String>> containerNamesByAppId = new LinkedHashMap<>();
-        for (InstalledApp app : apps) {
-            List<String> names = runtimeStatusResolver.containerNames(
-                    inventory.ownedContainersFor(app.appId(), app.composeProject()));
-            containerNamesByAppId.put(app.appId(), names);
-        }
-        List<String> containerNames = containerNamesByAppId.values().stream()
-                .flatMap(List::stream)
-                .toList();
-        Map<String, RuntimeModels.ContainerTelemetry> telemetryByContainerName = new LinkedHashMap<>();
-        for (RuntimeModels.ContainerTelemetry telemetry : composeExecutor.stats(containerNames)) {
-            telemetryByContainerName.put(telemetry.containerName(), telemetry);
-        }
-        Map<String, RuntimeModels.AppTelemetry> telemetryByAppId = new LinkedHashMap<>();
-        containerNamesByAppId.forEach((appId, names) -> telemetryByAppId.put(appId, RuntimeModels.AppTelemetry.from(names.stream()
-                .map(telemetryByContainerName::get)
-                .filter(java.util.Objects::nonNull)
-                .toList())));
-        return telemetryByAppId;
-    }
+    public record Sample(Map<String, ProjectUsage> usage, Map<String, AppTelemetry> telemetry) {}
 
-    public RuntimeModels.AppTelemetry telemetryForContainers(List<RuntimeModels.DockerContainerStatus> containers) {
-        return RuntimeModels.AppTelemetry.from(composeExecutor.stats(runtimeStatusResolver.containerNames(containers)));
+    public Sample sample(ApplicationState snapshot) {
+        if (snapshot.stale() || snapshot.projects().isEmpty()) return new Sample(Map.of(), Map.of());
+        var usage = projects.usage(snapshot.projects());
+        if (usage.isEmpty()) return new Sample(usage, Map.of());
+        long total = system.metrics().totalMemoryBytes();
+        Instant now = Instant.now();
+        Map<String, AppTelemetry> telemetry = new LinkedHashMap<>();
+        usage.forEach((id, reading) -> telemetry.put(id, new AppTelemetry(
+                reading.cpuPercent() + "%", reading.memoryBytes() + " B",
+                total > 0 ? 100.0 * reading.memoryBytes() / total + "%" : "Unavailable",
+                "Unavailable", "Unavailable", now)));
+        monitoring.recordApps(telemetry);
+        return new Sample(usage, telemetry);
     }
 }

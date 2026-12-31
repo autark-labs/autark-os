@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.*;
 import java.util.function.IntUnaryOperator;
 
+import com.autarkos.apps.ApplicationView;
 import com.autarkos.backups.RecoveryOperationCoordinator.Operation;
 import com.autarkos.jobs.AutarkOsJob;
 import com.autarkos.jobs.AutarkOsJobStep;
@@ -36,12 +37,23 @@ class CompleteBackups {
         this.jobs = jobs;
     }
 
-    enum Access { server, lan, privateLink, none }
-    record App(String id, String name, String template, int port, Access access, boolean running) {
-        App(ComposeProjects.View app, boolean running) {
-            this(app.id(), app.name(), app.template(), app.port(), app.port() == 0 ? Access.none
-                    : app.privateAccess() ? Access.privateLink : "127.0.0.1".equals(app.address()) ? Access.server : Access.lan,
-                    running);
+    enum Access { server, lan, privateLink, both, none }
+    record App(String id, String name, String template, int port, Access access, boolean running,
+               ProjectRegistry.Preferences preferences) {
+        static App from(ApplicationView app) {
+            var project = app.project();
+            var settings = app.runtime().settings();
+            var preferences = new ProjectRegistry.Preferences(app.hiddenFromHome(), settings != null && settings.autoRepairEnabled());
+            Access access = switch (project.audience()) {
+                case "private" -> Access.privateLink;
+                case "server", "lan", "both", "none" -> Access.valueOf(project.audience());
+                default -> throw new ComposePlan.Invalid("Review app access before backing up.");
+            };
+            return new App(app.id(), app.name(), project.template(), project.port(), access, false, preferences);
+        }
+
+        App withRunning(boolean running) {
+            return new App(id, name, template, port, access, running, preferences);
         }
     }
     private record Manifest(String id, Instant created, boolean scheduled, ProjectSettings settings,
@@ -128,7 +140,8 @@ class CompleteBackups {
     String create(BackupSchedule.Plan plan, boolean scheduled) throws IOException {
         var state = jobs.state().refreshNowExclusively();
         require(!state.stale(), "Refresh My Apps before backing up.");
-        var apps = new ArrayList<>(state.projects().stream().map(app -> new App(app, false)).toList());
+        var apps = new ArrayList<>(state.applications().stream().filter(ApplicationView::managed)
+                .filter(app -> app.project() != null).map(App::from).toList());
         require(projects.registeredIds().equals(new HashSet<>(apps.stream().map(App::id).toList())),
                 "Some apps could not be identified. Check My Apps and retry.");
         var id = UUID.randomUUID().toString().replace("-", "");
@@ -142,7 +155,7 @@ class CompleteBackups {
             jobs.recovery().expectCheckpointDowntime(app.id());
             try {
                 boolean running = backups.backup(app.id(), scheduled, id);
-                apps.set(index - 1, new App(state.projects().get(index - 1), running));
+                apps.set(index - 1, app.withRunning(running));
             } catch (IOException | RuntimeException failure) {
                 problems.put(app.id(), failure instanceof ComposePlan.Invalid ? failure.getMessage()
                         : "Check app status and storage.");
@@ -200,14 +213,14 @@ class CompleteBackups {
             var verified = backups.verify(member.copyId());
             var contents = verified.contents();
             require(app.id().equals(contents.projectId()) && app.name().equals(contents.name()), "App inventory changed.");
-            String address = app.access() == Access.lan ? HostAddress.lanAddress() : "127.0.0.1";
+            String address = app.access() == Access.lan || app.access() == Access.both ? HostAddress.lanAddress() : "127.0.0.1";
             require(!"localhost".equals(address), "Connect the server to the local network before restoring.");
             var plan = ComposePlan.build(app.name(), contents.yaml(), Map.of(), null, address, port -> {
                 require(port > 0 && ports.add(port), "Check the saved app ports.");
                 return allocate.applyAsInt(port);
             });
             require(plan.port() == app.port() && (plan.port() == 0) == (app.access() == Access.none), "App port changed.");
-            if (app.access() == Access.privateLink) plan = projects.access.preview(plan, null);
+            if (app.access() == Access.privateLink || app.access() == Access.both) plan = projects.access.preview(plan, null);
             if (contents.ownerManaged()) plan = plan.ownerYaml();
             prepared.add(new Prepared(app, verified, plan));
         }
@@ -215,7 +228,7 @@ class CompleteBackups {
         for (var item : prepared) {
             var app = item.app();
             progress("complete-restore", "Restore Autark-OS", ++index, prepared.size(), app.name());
-            backups.restoreNew(item.verified(), app.id(), item.plan(), app.template());
+            backups.restoreNew(item.verified(), app.id(), item.plan(), app.template(), app.preferences());
         }
         settings.update(saved.settings());
         schedule.restore(saved.schedule(), Instant.now());

@@ -177,16 +177,17 @@ public class ProjectBackups {
         }
         String name = contents.name().substring(0, Math.min(contents.name().length(), 59)).stripTrailing() + " (restored)";
         var plan = ComposePlan.build(name, contents.yaml(), Map.of(), null, "127.0.0.1", ignored -> port.getAsInt()).ownerYaml();
-        restoreNew(verified, target, plan, null);
+        restoreNew(verified, target, plan, null, null);
     }
 
-    void restoreNew(Verified verified, String target, ComposePlan plan, String template) throws IOException {
+    void restoreNew(Verified verified, String target, ComposePlan plan, String template, ProjectRegistry.Preferences restored)
+            throws IOException {
         String token = UUID.randomUUID().toString();
         boolean registered = false;
         try {
             var targets = volumes.open(target, plan.volumes(), token);
             extract(verified.file(), verified.index(), targets);
-            projects.register(target, plan, template, verified.contents().env());
+            projects.register(target, plan, template, verified.contents().env(), restored);
             registered = true;
         } finally {
             if (!registered) volumes.discardNew(target, plan.volumes(), token);
@@ -219,11 +220,10 @@ public class ProjectBackups {
             extract(file, index, targets);
             Path project = root.resolve(id);
             Path staged = change.stage(project);
-            projects.writeRegistration(staged, id, plan, saved.template(), contents.env());
-            Path link = project.resolve("private-link");
-            if (Files.isRegularFile(link, NOFOLLOW_LINKS)) Files.copy(link, staged.resolve("private-link"));
+            var next = projects.stage(staged, id, plan, saved.template(), contents.env());
             save(base, saved, null, false, null);
             change.publish();
+            projects.commit(next, saved.revision());
             try {
                 pause.resumeRestored();
             } catch (RuntimeException failed) {
@@ -235,6 +235,7 @@ public class ProjectBackups {
                     pause.leaveForReview();
                     throw new ComposePlan.Invalid("Could not stop the restored app to roll back. Check My Apps. The previous version is saved in Backups.");
                 }
+                projects.commit(saved, next.revision());
                 throw new ComposePlan.Invalid("The restored app did not restart. Autark is reverting to the safety copy.");
             }
             change.commit();

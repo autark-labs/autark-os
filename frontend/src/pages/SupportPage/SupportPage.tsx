@@ -118,16 +118,13 @@ function SupportPage() {
     showActionNotification({ ok: false, severity: 'warning', title: 'Download unavailable', message: 'Your browser could not start a download. Select the report below and copy it manually.' }, 'Download unavailable');
   }
 
-  const evidencedApplications = useMemo(() => appState.applications.filter((application) => Boolean(application.evidence)), [appState.applications]);
   const managedApps = useMemo(() => appState.applications.filter(isManagedApplication).map(application => application.runtime), [appState.applications]);
   const findings = summary?.findings || [];
   const redactionRules = bundle?.redactionRules || summary?.redactionRules || [];
   const healthChecks = notebookHealthChecks(doctorQuery.data ?? null, setup);
   const conflict = productionConflictSummary(setup);
-  const ownershipResources = useMemo(() => evidencedApplications
-    .filter((application) => application.relationship !== 'managed' && application.relationship !== 'available'), [evidencedApplications]);
-  const dockerResources = useMemo(() => evidencedApplications
-    .filter((application) => application.evidence?.source === 'docker'), [evidencedApplications]);
+  const ownershipResources = appState.otherApplications;
+  const dockerResources = ownershipResources.filter(application => application.evidence?.source === 'docker');
   const repairResources = useMemo(() => managedApps.filter((app) => hasRepairDetail(app)), [managedApps]);
   const tailscaleCheck = setup?.checks?.find((check) => check.id === 'tailscale');
 

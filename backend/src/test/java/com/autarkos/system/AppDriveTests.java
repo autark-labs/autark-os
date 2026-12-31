@@ -8,12 +8,15 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.autarkos.apps.ApplicationStateService;
+import com.autarkos.backups.RecoveryOperationCoordinator;
 import com.autarkos.marketplace.install.InstallationException;
 import com.autarkos.marketplace.runtime.AppDriveStore;
 import com.autarkos.marketplace.runtime.AutarkOsRuntimeProperties;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class AppDriveTests {
@@ -36,24 +39,16 @@ class AppDriveTests {
     }
 
     @Test
-    void onlyThePersistentMountForTheReviewedDeviceQualifies() {
-        String entry = "UUID=" + maple.id().substring(5) + " /mnt/maple ext4 defaults,nofail 0 2";
-        assertThat(AppDriveService.persistent(maple, List.of(entry))).isTrue();
-        for (String invalid : List.of("#" + entry, entry.replace("maple", "river"),
-                entry.replace("ext4", "vfat"), entry.replace("defaults", "noauto"), entry.replace("UUID=", "UUID=other"))) {
-            assertThat(AppDriveService.persistent(maple, List.of(invalid))).isFalse();
-        }
-    }
-
-    @Test
-    void onlyRetryTheOwnedAppWhoseRestartHitTheGuard() {
-        Path app = root.resolve("apps/freshrss");
-        String error = "error while creating mount source path '" + app + "/data': mkdir " + app + ": operation not permitted";
-        String[] failed = {"container", "exited", "unless-stopped", error};
-        assertThat(AppDriveService.blockedByGuard(failed, app)).isTrue();
-        assertThat(AppDriveService.blockedByGuard(failed, root.resolve("apps/other"))).isFalse();
-        assertThat(AppDriveService.blockedByGuard(new String[]{"container", "exited", "unless-stopped"}, app)).isFalse();
-        assertThat(AppDriveService.blockedByGuard(new String[]{"container", "exited", "no", error}, app)).isFalse();
+    void reconnectCannotUseAnOldMoveJournalToRestartContainers() throws Exception {
+        var layout = layout();
+        var drive = new AppDriveService(layout, new RecoveryOperationCoordinator(), mock(ApplicationStateService.class));
+        assertThat(drive.status().connected()).isTrue();
+        var pending = new AppDriveStore.State(layout.drives().state().active(), null, List.of("unknown-container"));
+        layout.drives().save(pending);
+        assertThat(drive.status().connected()).isFalse();
+        assertThatThrownBy(drive::reconnect).isInstanceOf(InstallationException.class)
+                .hasMessageContaining("interrupted drive move");
+        assertThat(layout.drives().state()).isEqualTo(pending);
     }
 
     @Test

@@ -173,6 +173,11 @@ test('one inventory keeps foreign evidence separate from managed controls, prote
   const managed = snapshot.applications.find(app => app.relationship === 'managed')!;
   const found = snapshot.applications.find(app => app.relationship === 'recovery_required')!;
   managed.runtime!.backupProtection = 'protected_by_restore_point';
+  snapshot.applications.push({
+    ...found, id: 'project-blocked', name: 'Registered app', relationship: 'blocked', evidence: null,
+    relationshipLabel: 'Ownership unverified', relationshipDescription: 'Check registration and storage in Diagnostics.',
+    primaryAction: { ...found.primaryAction, href: '/diagnostics', label: 'Review in Diagnostics' },
+  });
   await page.route('**/api/application-state*', route => route.fulfill({ json: snapshot }));
 
   await page.goto('/home');
@@ -182,6 +187,7 @@ test('one inventory keeps foreign evidence separate from managed controls, prote
   await page.goto('/apps');
   await expect(page.getByText(managed.name, { exact: true }).first()).toBeVisible();
   await expect(page.getByRole('button', { name: found.name + ' actions' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Review in Diagnostics' })).toHaveAttribute('href', '/diagnostics');
   await page.goto('/discover');
   await expect(page.getByRole('link', { name: 'Review Immich', exact: true }).first()).toHaveAttribute('href', /immich/);
   await expect(page.getByRole('button', { name: 'Set up Immich' })).toHaveCount(0);
@@ -204,6 +210,7 @@ test('one inventory keeps foreign evidence separate from managed controls, prote
   await page.getByRole('button', { name: 'System details' }).click();
   await page.getByRole('button', { name: 'App ownership details' }).click();
   await expect(page.getByText(found.relationshipDescription, { exact: true })).toBeVisible();
+  await expect(page.getByText('Check registration and storage in Diagnostics.')).toBeVisible();
   await expect(page.getByText(managed.relationshipDescription, { exact: true })).toHaveCount(0);
 });
 
@@ -211,19 +218,19 @@ test('Home opens a private app, then offers management after stopping and clears
   await installMockApi(page, 'idle');
   await page.goto('/home');
   const snapshot: ApplicationState = await page.evaluate(async () => (await fetch('/api/application-state')).json());
-  const project = snapshot.projects![0];
+  const project = snapshot.applications.find(app => app.relationship === 'managed')!.project!;
   await page.route('**/api/application-state*', route => route.fulfill({ json: snapshot }));
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(page.getByRole('link', { name: 'Open ' + project.name })).toHaveAttribute('href', project.privateUrl!);
+  await expect(page.getByRole('link', { name: 'Open ' + project.name })).toHaveAttribute('href', project.accessRoute!.primaryOpenUrl!);
   await expectNoHorizontalOverflow(page);
   project.status = 'Stopped';
-  project.privateUrl = null;
+  project.accessRoute = null;
   await page.reload();
   await expect(page.getByRole('link', { name: 'Open ' + project.name })).toHaveCount(0);
   await page.getByRole('link', { name: 'Manage ' + project.name }).click();
   await expect(page.getByRole('dialog')).toContainText('Delete app permanently');
   await expect(page.getByRole('dialog')).toContainText('Remove containers');
-  snapshot.projects = [];
+  snapshot.applications = snapshot.applications.filter(app => app.id !== project.id);
   await page.goto('/home');
   await expect(page.getByRole('region', { name: 'Your Apps' })).toContainText('No apps installed yet');
   await expect(page.getByRole('link', { name: 'Manage ' + project.name })).toHaveCount(0);

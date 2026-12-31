@@ -23,7 +23,6 @@ import com.autarkos.fileops.AutarkOsFileOpsService;
 import com.autarkos.fileops.LocalAutarkOsFileOperations;
 import com.autarkos.marketplace.install.InstalledApp;
 import com.autarkos.marketplace.install.InstalledAppRepository;
-import com.autarkos.marketplace.install.ManagedAppAttestationService;
 import com.autarkos.marketplace.install.ManagedStorageContractService;
 import com.autarkos.marketplace.runtime.AutarkOsRuntimeProperties;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
@@ -31,7 +30,7 @@ import com.autarkos.testsupport.JpaTestRepositories;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
-import com.autarkos.marketplace.compose.ComposeProjects;
+import com.autarkos.testsupport.ProjectFixtures;
 import com.autarkos.marketplace.install.DockerOwnershipService;
 import com.autarkos.apps.ApplicationStateService;
 import com.autarkos.apps.ApplicationState;
@@ -44,10 +43,9 @@ class StorageServiceTests {
         var owner = mock(DockerOwnershipService.class);
         var commands = mock(SystemCommandRunner.class);
         var volumeStorage = new DockerStorage(state, owner, commands, new RuntimeFileOperations());
-        var project = new ComposeProjects.View("project-1", "Homebox", "Running", "", 0, List.of(), "homebox",
+        var project = ProjectFixtures.project("project-1", "Homebox", "Running", "", 0, List.of(), "homebox",
                 List.of(), Set.of("inventory"), false, null, null, List.of(), false, List.of());
-        when(state.snapshot()).thenReturn(new ApplicationState(List.of(), Instant.now(), "idle", null, null,
-                false, "", null, List.of(project)));
+        when(state.snapshot()).thenReturn(new ApplicationState(List.of(ProjectFixtures.managedProject(project)), Instant.now()));
         when(owner.composeProject("project-1")).thenReturn("local");
         var folder = Files.createDirectories(tempDir.resolve("volumes/local_inventory/_data"));
         Files.writeString(folder.resolve("item"), "saved");
@@ -119,25 +117,22 @@ class StorageServiceTests {
     }
 
     @Test
-    void reportOnlyIncludesCanonicalManagedApps() throws Exception {
+    void registrationAloneProtectsFoldersWithoutCreatingPhantomVolumeUsage() throws Exception {
         RuntimeLayout layout = runtimeLayout(tempDir.resolve("runtime"));
         Files.createDirectories(layout.appRoot("homepage"));
         Files.createDirectories(layout.appRoot("vaultwarden"));
         InstalledAppRepository repository = JpaTestRepositories.installedAppRepository(layout);
         repository.save(installed(layout, "homepage", "Homepage"));
-        repository.save(installed(layout, "vaultwarden", "Vaultwarden"));
         repository.saveSettings("homepage", new com.autarkos.marketplace.install.models.InstallModels.InstallSettings(
                 "http://localhost", null, false, Map.of(), new com.autarkos.marketplace.install.models.InstallModels.BackupPolicy(true, "hourly", 3)));
-        StorageService service = storageService(layout, repository, List.of(installed(layout, "homepage", "Homepage")));
+        StorageService service = storageService(layout, repository);
 
         StorageModels.StorageReport report = service.report();
 
         var overview = service.overview();
         assertThat(overview.status()).isEqualTo(report.status());
-        assertThat(overview.apps()).extracting(InstalledApp::appId).containsExactly("homepage");
         assertThat(overview.orphanPaths()).containsExactly(layout.appRoot("vaultwarden"));
-        assertThat(report.apps()).extracting(StorageModels.AppStorageUsage::appId).containsExactly("homepage");
-        assertThat(report.apps().getFirst().backupEnabled()).isFalse();
+        assertThat(report.apps()).isEmpty();
         assertThat(repository.settingsFor("homepage").orElseThrow().backup().frequency()).isEqualTo("hourly");
         assertThat(report.orphanedData()).extracting(StorageModels.OrphanedStorage::name).contains("vaultwarden");
     }
@@ -156,22 +151,19 @@ class StorageServiceTests {
     }
 
     private StorageService storageService(RuntimeLayout layout) {
-        return storageService(layout, JpaTestRepositories.installedAppRepository(layout), List.of());
+        return storageService(layout, JpaTestRepositories.installedAppRepository(layout));
     }
 
     private StorageService storageService(
             RuntimeLayout layout,
-            InstalledAppRepository repository,
-            List<InstalledApp> apps) {
-        return storageService(layout, repository, apps, new RuntimeFileOperations(),
+            InstalledAppRepository repository) {
+        return storageService(layout, repository, new RuntimeFileOperations(),
                 new AutarkOsFileOpsService(layout, new LocalAutarkOsFileOperations()),
                 new ManagedStorageContractService.CleanupAssessment(false, "Storage proof is unavailable.", Map.of()));
     }
 
-    private StorageService storageService(RuntimeLayout layout, InstalledAppRepository repository, List<InstalledApp> apps,
+    private StorageService storageService(RuntimeLayout layout, InstalledAppRepository repository,
             RuntimeFileOperations files, AutarkOsFileOpsService fileOps, ManagedStorageContractService.CleanupAssessment assessment) {
-        ManagedAppAttestationService managedApps = mock(ManagedAppAttestationService.class);
-        when(managedApps.managedApps()).thenReturn(apps);
         ManagedStorageContractService storageContracts = mock(ManagedStorageContractService.class);
         when(storageContracts.assessOrphan(org.mockito.ArgumentMatchers.any(Path.class)))
                 .thenReturn(assessment);
@@ -187,7 +179,7 @@ class StorageServiceTests {
         return new StorageService(layout,
                 new ActivityLogService(mock(ActivityLogRepository.class)),
                 mock(StorageSampleRepository.class),
-                managedApps,
+                repository,
                 files,
                 new BackupDestinationService(
                         layout,
@@ -254,7 +246,9 @@ class StorageServiceTests {
     void cleanupRejectsUnsafeNamesAndInstalledAppsBeforeArchiving() throws Exception {
         RuntimeLayout layout = runtimeLayout(tempDir.resolve("validation"));
         Files.createDirectories(layout.appRoot("old-app"));
-        StorageService service = storageService(layout, JpaTestRepositories.installedAppRepository(layout), List.of(installed(layout, "old-app", "Old app")));
+        InstalledAppRepository repository = JpaTestRepositories.installedAppRepository(layout);
+        repository.save(installed(layout, "old-app", "Old app"));
+        StorageService service = storageService(layout, repository);
         for (String name : List.of("../old-app", "old-app")) {
             assertThatThrownBy(() -> service.cleanupOrphan(name, archive -> { throw new AssertionError("Must not archive"); }))
                     .isInstanceOf(com.autarkos.marketplace.install.InstallationException.class);
@@ -263,12 +257,12 @@ class StorageServiceTests {
     }
 
     private StorageService cleanupService(RuntimeLayout layout, RuntimeFileOperations files, AutarkOsFileOpsService fileOps) {
-        return storageService(layout, JpaTestRepositories.installedAppRepository(layout), List.of(), files, fileOps,
+        return storageService(layout, JpaTestRepositories.installedAppRepository(layout), files, fileOps,
                 new ManagedStorageContractService.CleanupAssessment(true, "", Map.of("data", layout.appRoot("old-app").resolve("data"))));
     }
 
     private InstalledApp installed(RuntimeLayout layout, String appId, String name) {
-        return new InstalledApp(appId, name, "Ready", layout.appRoot(appId).toString(), "autark-os-" + appId, "http://localhost:8090", Instant.parse("2026-06-20T12:00:00Z"));
+        return new InstalledApp(appId, name, "Ready", layout.appRoot(appId).toString(), "autark-os-" + appId, Instant.parse("2026-06-20T12:00:00Z"));
     }
 
     private RuntimeLayout runtimeLayout(Path runtimeRoot) {

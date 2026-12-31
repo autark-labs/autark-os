@@ -400,22 +400,14 @@ test('incomplete inventory cannot expose stale catalog actions and Retry recover
   await expect(page.getByRole('link', { name: 'Recover app' }).first()).toBeVisible();
 });
 
-test('recovery success never launches the old observed address', async ({ page }) => {
-  await discoverFixture(page);
-  await page.route('**/api/app-recovery/immich/apply', route => route.fulfill({
-    json: { jobId: 'recovered', type: 'recover_app', subjectId: 'immich', status: 'succeeded', steps: [] },
-  }));
+test('reviewing an observed service does not open its old address or grant ownership', async ({ page }) => {
+  await installMockApi(page, 'idle');
   await page.goto('/apps?review=immich');
-  const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Recover app', exact: true }).click();
-  const finish = dialog.getByRole('button', { name: 'Return to My Apps' });
-  await expect(finish).toBeVisible();
-  await expect(dialog.getByRole('link', { name: 'Open Immich' })).toHaveCount(0);
-  const refreshed = page.waitForRequest('**/api/application-state/refresh');
-  await finish.click();
-  await refreshed;
-  await expect(page).toHaveURL(/\/apps$/);
-  await expect(dialog).toBeHidden();
+  await expect(page.getByText('Immich · Recovery required')).toBeVisible();
+  await expect(page.getByText('This app belongs to another Autark-OS installation.')).toBeVisible();
+  await expect(page.locator('a[href*="immich.local"]')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Manage Immich' })).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('a server missing the plan ID keeps Install locked until a new preview succeeds', async ({ page }) => {

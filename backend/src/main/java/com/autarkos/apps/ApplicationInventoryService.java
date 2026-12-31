@@ -3,8 +3,6 @@ package com.autarkos.apps;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
@@ -14,245 +12,99 @@ import com.autarkos.api.AutarkOsAction;
 import com.autarkos.api.AutarkOsIssue;
 import com.autarkos.api.AutarkOsIssueFactory;
 import com.autarkos.api.AutarkOsStates;
-import com.autarkos.apps.recovery.AppRecoveryModels;
-import com.autarkos.apps.recovery.AppRecoveryService;
 import com.autarkos.host.DockerInventorySnapshot;
 import com.autarkos.host.ObservedService;
-import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
-import com.autarkos.marketplace.install.AppLifecycleService;
-import com.autarkos.marketplace.install.AppRuntimeFiles;
 import com.autarkos.marketplace.install.AppRuntimeView;
-import com.autarkos.marketplace.install.InstalledApp;
 import com.autarkos.marketplace.install.InstalledAppRepository;
-import com.autarkos.marketplace.install.ManagedAppAttestationService;
-import com.autarkos.marketplace.model.ApplicationManifest;
-import com.autarkos.system.BetaScope;
-import com.autarkos.system.ProjectSettingsRepository;
+import com.autarkos.marketplace.install.DockerOwnershipService;
 
 @Service
 public class ApplicationInventoryService {
+    private final InstalledAppRepository repository;
+    private final DockerOwnershipService owner;
 
-    private final ProjectSettingsRepository settings;
-    private final MarketplaceCatalogService catalogService;
-    private final InstalledAppRepository installedAppRepository;
-    private final ManagedAppAttestationService managedApps;
-    private final AppRecoveryService recovery;
-
-    public ApplicationInventoryService(
-            MarketplaceCatalogService catalogService,
-            InstalledAppRepository installedAppRepository,
-            ManagedAppAttestationService managedApps,
-            AppRecoveryService recovery,
-            ProjectSettingsRepository settings) {
-        this.settings = settings;
-        this.catalogService = catalogService;
-        this.installedAppRepository = installedAppRepository;
-        this.managedApps = managedApps;
-        this.recovery = recovery;
+    public ApplicationInventoryService(InstalledAppRepository repository, DockerOwnershipService owner) {
+        this.repository = repository;
+        this.owner = owner;
     }
 
-    public List<ApplicationView> apps(
-            DockerInventorySnapshot inventory,
-            List<ObservedService> evidence,
-            List<AppRuntimeView> runtimes,
-            Map<String, AppOperationView> operations) {
-        var registered = installedAppRepository.findAllApps().stream()
-                .collect(Collectors.toMap(InstalledApp::appId, Function.identity()));
-        Map<String, AppRuntimeView> runtimeByAppId = runtimes.stream()
-                .collect(Collectors.toMap(AppRuntimeView::appId, view -> view, (left, right) -> left));
-        var preferences = settings.readAll();
-        var launchers = installedAppRepository.activeLaunchers().stream()
+    public List<ApplicationView> apps(DockerInventorySnapshot inventory, List<ObservedService> evidence,
+            List<AppRuntimeView> runtimes, Map<String, AppOperationView> operations) {
+        var result = new java.util.LinkedHashMap<String, ApplicationView>();
+        var launchers = repository.activeLaunchers().stream()
                 .collect(Collectors.groupingBy(InstalledAppRepository.LauncherRow::getAppId));
-        var listings = catalogService.findAll();
-        var listedIds = listings.stream().map(ApplicationManifest::id).collect(Collectors.toSet());
-        var withdrawn = registered.values().stream().filter(app -> !listedIds.contains(app.appId()))
-                .flatMap(app -> managedApps.installedCommunityRelease(app).stream());
-        var versions = listings.stream().map(listed -> {
-            var app = registered.get(listed.id());
-            return app != null && listed.externalRecipe() ? managedApps.installedCommunityRelease(app).orElse(listed) : listed;
-        });
-        return java.util.stream.Stream.concat(versions, withdrawn)
-                .map(manifest -> appView(manifest, preferences, evidence, registered.get(manifest.id()),
-                        runtimeByAppId.get(manifest.id()), launchers.getOrDefault(manifest.id(), List.of()),
-                        operations.getOrDefault(manifest.id(), AppOperationView.idle())))
-                .sorted(Comparator.comparing(ApplicationView::name, String.CASE_INSENSITIVE_ORDER))
-                .toList();
-    }
-
-    private ApplicationView appView(
-            ApplicationManifest manifest,
-            Map<String, String> preferences,
-            List<ObservedService> evidence,
-            InstalledApp registered,
-            AppRuntimeView runtime,
-            List<InstalledAppRepository.LauncherRow> bindings,
-            AppOperationView operation) {
-        boolean installing = AutarkOsStates.OperationKind.INSTALLING.equals(operation.kind());
-        ManagedAppAttestationService.Result attestation = managedApps.attest(registered);
-        InstalledApp storedRegistration = !attestation.managed() ? null
-                : registered;
-        boolean missingDrive = "app_drive_missing".equals(attestation.reasonCode());
-        AppRecoveryModels.RecoveryPlan recoveryPlan = missingDrive || installing || attestation.managed()
-                ? null
-                : recovery.applicablePlan(manifest.id(), evidence, registered != null).orElse(null);
-        ObservedService registrationLost = matchingObserved(manifest.id(), evidence,
-                service -> AutarkOsStates.OwnershipState.OWNED_MANAGED.equals(service.ownershipState())).orElse(null);
-        ObservedService legacy = matchingObserved(manifest.id(), evidence, service -> AutarkOsStates.OwnershipState.LEGACY_AUTARK_OS.equals(service.ownershipState())).orElse(null);
-        ObservedService managedElsewhere = matchingObserved(manifest.id(), evidence, service -> AutarkOsStates.OwnershipState.FOREIGN_AUTARK_OS.equals(service.ownershipState())).orElse(null);
-        InstalledApp installed = storedRegistration != null && runtime != null ? storedRegistration : null;
-        ObservedService failedInstall = matchingObserved(manifest.id(), evidence, service -> AutarkOsStates.OwnershipState.FAILED_INSTALL.equals(service.ownershipState())).orElse(null);
-        ObservedService blocked = matchingObserved(manifest.id(), evidence, service -> AutarkOsStates.OwnershipState.UNKNOWN_CONFLICT.equals(service.ownershipState())).orElse(null);
-        ObservedService found = matchingObserved(manifest.id(), evidence, service -> !AutarkOsStates.OwnershipState.OWNED_MANAGED.equals(service.ownershipState())).orElse(null);
-
-        ApplicationRelationship relationship = installing && installed == null ? ApplicationRelationship.AVAILABLE : relationship(
-                installed, recoveryPlan, registered, registrationLost, legacy, managedElsewhere, failedInstall, blocked, found);
-        ObservedService observedService = firstPresent(registrationLost, legacy, managedElsewhere, failedInstall, blocked, found);
-        ManagedAppAttestationService.Result failedRegistration = registered != null && !attestation.managed()
-                ? attestation
-                : null;
-        ApplicationEvidence applicationEvidence = installing ? null : evidence(observedService, failedRegistration);
-        String reviewExistingHref = reviewExistingHref(manifest.id());
-        ApplicationAction primaryAction = missingDrive
-                ? new ApplicationAction("check_storage", "Check app drive", "route", "/storage", null, false, "")
-                : installing
-                ? new ApplicationAction("installing", "Installing", "disabled", null, null, true, "Installation is in progress.")
-                : primaryAction(manifest.id(), relationship, installed, observedService, reviewExistingHref);
-        var launchers = relationship == ApplicationRelationship.MANAGED
-                ? bindings.stream().filter(row -> row.getAppInstanceId().equals(attestation.ownership().appInstanceId()))
-                        .map(row -> new ApplicationView.Launcher(row.getLauncherId(), row.getName())).toList()
-                : List.<ApplicationView.Launcher>of();
-        return new ApplicationView(
-                manifest.id(),
-                manifest.name(),
-                manifest.category(),
-                manifest.image(),
-                firstPresent(manifest.shortValue(), manifest.plainLanguage(), manifest.description()),
-                firstPresent(manifest.plainLanguage(), manifest.description()),
-                relationship,
-                catalogService.allowsInstall(manifest.id()) ? "installable" : "unavailable_in_beta",
-                attestation.managed() ? attestation.ownership().appInstanceId() : "",
-                operation,
-                relationship == ApplicationRelationship.MANAGED ? issues(runtime, operation) : List.of(),
-                installing ? operation.label() : relationshipLabel(relationship),
-                installing ? operation.currentStep() : relationshipDescription(relationship, applicationEvidence, failedRegistration),
-                statusTone(relationship),
-                cardTone(relationship),
-                primaryAction,
-                installing || missingDrive ? List.of(primaryAction) : availableActions(manifest.id(), relationship,
-                        runtime, operation, observedService, reviewExistingHref, !launchers.isEmpty()),
-                relationship == ApplicationRelationship.MANAGED ? runtime : null,
-                applicationEvidence, launchers,
-                relationship == ApplicationRelationship.MANAGED && Boolean.parseBoolean(
-                        preferences.get(homeShortcutKey(attestation.ownership().appInstanceId()))));
-    }
-
-    private static String homeShortcutKey(String instanceId) {
-        return "home.hidden." + instanceId;
-    }
-
-    public void setHomeVisibility(String appId, String instanceId, boolean visible) {
-        var current = managedApps.attest(appId);
-        if (!current.managed() || instanceId.isBlank() || !instanceId.equals(current.ownership().appInstanceId())) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.CONFLICT, "This app changed. Refresh My Apps and try again.");
+        for (var runtime : runtimes) {
+            var id = runtime.appId();
+            var operation = operations.getOrDefault(id, AppOperationView.idle());
+            var shortcuts = launchers.getOrDefault(id, List.of()).stream()
+                    .filter(row -> id.equals(row.getAppInstanceId()))
+                    .map(row -> new ApplicationView.Launcher(row.getLauncherId(), row.getName())).toList();
+            var manage = new ApplicationAction("manage", "Manage", "route", myAppsFocusHref("managed", id), null, false, "");
+            var issues = issues(runtime, operation);
+            String tone = issues.isEmpty() ? "success" : "warning";
+            result.put(id, new ApplicationView(id, runtime.appName(), runtime.category(), runtime.image(),
+                    runtime.description(), runtime.description(), ApplicationRelationship.MANAGED, "installed", id,
+                    operation, issues, "Installed", "Managed by this Autark-OS installation.", tone, tone,
+                    manage, managedActions(runtime, operation, manage), runtime, null, shortcuts, shortcuts.isEmpty()));
         }
-        String key = homeShortcutKey(instanceId);
-        if (visible) {
-            settings.deleteById(key);
-        } else {
-            settings.saveValues(Map.of(key, "true"));
+        for (var registration : repository.findAllApps()) {
+            String id = registration.appId();
+            if (result.containsKey(id)) continue;
+            var review = new ApplicationAction("review_existing", "Review in Diagnostics", "route",
+                    "/diagnostics", null, false, "");
+            result.put(id, new ApplicationView(id, registration.appName(), "Apps", "", "", "",
+                    ApplicationRelationship.BLOCKED, "unavailable", "", AppOperationView.idle(), List.of(),
+                    "Ownership unverified", "Check registration and storage in Diagnostics.", "warning", "warning",
+                    review, List.of(review), null, null, List.of(), false));
         }
+        // Discovery can block a conflicting install, but never grants ownership or invents an installed app.
+        for (var service : evidence) {
+            String id = service.catalogAppId();
+            if (id == null || id.isBlank() || !service.catalogIdentityExplicit() || result.containsKey(id)) continue;
+            var metadata = metadata(service.metadataJson());
+            var details = new ApplicationEvidence(service.id(), service.source(), service.url(), service.accessScope(),
+                    service.ownershipState(), service.runtimeState(), evidenceLabel(service), evidenceSummary(service),
+                    metadata.getOrDefault("appInstanceId", ""), firstPresent(service.autarkOsInstanceId(), metadata.get("autarkOsInstanceId")),
+                    metadata.getOrDefault("runtimePath", ""), metadata.getOrDefault("composeProject", ""));
+            var review = new ApplicationAction("review_existing", "Review existing service", "route",
+                    "/apps?review=" + encode(id), null, false, "");
+            result.put(id, new ApplicationView(id, service.displayName(), "Apps", metadata.getOrDefault("image", ""),
+                    details.summary(), details.summary(), ApplicationRelationship.BLOCKED, "unavailable", "",
+                    AppOperationView.idle(), List.of(), details.statusLabel(), details.summary(), "warning", "warning",
+                    review, List.of(review), null, details, List.of(), false));
+        }
+        return result.values().stream().sorted(Comparator.comparing(ApplicationView::name, String.CASE_INSENSITIVE_ORDER)).toList();
     }
 
-    private ApplicationRelationship relationship(
-            InstalledApp installed,
-            AppRecoveryModels.RecoveryPlan recoveryPlan,
-            InstalledApp storedRegistration,
-            ObservedService registrationLost,
-            ObservedService legacy,
-            ObservedService managedElsewhere,
-            ObservedService failedInstall,
-            ObservedService blocked,
-            ObservedService found) {
-        if (installed != null) {
-            return ApplicationRelationship.MANAGED;
-        }
-        if (recoveryPlan != null) {
-            return ApplicationRelationship.RECOVERY_REQUIRED;
-        }
-        if (storedRegistration != null || registrationLost != null || legacy != null
-                || managedElsewhere != null || failedInstall != null || blocked != null || found != null) {
-            return ApplicationRelationship.BLOCKED;
-        }
-        return ApplicationRelationship.AVAILABLE;
+    public void setHomeVisibility(String id, String instanceId, boolean visible) {
+        var identity = owner.currentIdentity().instanceId();
+        var current = repository.ownershipFor(id).filter(o -> id.equals(instanceId) && instanceId.equals(o.appInstanceId())
+                && identity.equals(o.autarkOsInstanceId()) && "owned".equals(o.ownershipStatus()));
+        if (current.isEmpty()) throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "This app changed. Refresh My Apps and try again.");
+        if (visible) repository.insertLauncher(id, id, id, repository.findAppById(id).orElseThrow().appName());
+        else repository.deleteLauncher(id, id, identity, id);
     }
 
-    private ObservedService firstPresent(ObservedService... services) {
-        for (ObservedService service : services) {
-            if (service != null) {
-                return service;
-            }
-        }
-        return null;
-    }
-
-    private Optional<ObservedService> matchingObserved(String appId, List<ObservedService> evidence, java.util.function.Predicate<ObservedService> predicate) {
-        return evidence.stream()
-                .filter(service -> appId.equals(service.catalogAppId()))
-                .filter(ObservedService::catalogIdentityExplicit)
-                .filter(predicate)
-                .findFirst();
-    }
-
-    private List<ApplicationAction> availableActions(
-            String appId,
-            ApplicationRelationship relationship,
-            AppRuntimeView runtime,
-            AppOperationView operation,
-            ObservedService observedService,
-            String reviewExistingHref, boolean shared) {
-        return switch (relationship) {
-            case MANAGED -> managedActions(runtime, operation, shared);
-            case RECOVERY_REQUIRED -> recoveryActions(observedService, reviewExistingHref);
-            case BLOCKED -> existingServiceActions(observedService, reviewExistingHref);
-            case AVAILABLE -> List.of(reviewSetup(appId));
-        };
-    }
-
-    private List<ApplicationAction> managedActions(AppRuntimeView runtime, AppOperationView operation, boolean shared) {
-        if (operation != null && !AutarkOsStates.OperationKind.IDLE.equals(operation.kind())
-                && !AutarkOsStates.OperationKind.FAILED.equals(operation.kind())) {
+    private List<ApplicationAction> managedActions(AppRuntimeView runtime, AppOperationView op, ApplicationAction manage) {
+        if (!AutarkOsStates.OperationKind.IDLE.equals(op.kind()) && !AutarkOsStates.OperationKind.FAILED.equals(op.kind()))
             return List.of();
+        var actions = new java.util.ArrayList<ApplicationAction>();
+        var route = runtime.accessRoute();
+        if (route != null && route.primaryOpenUrl() != null) {
+            actions.add(new ApplicationAction("open", "Open", "external", route.primaryOpenUrl(), null, false, ""));
         }
-        List<ApplicationAction> actions = new java.util.ArrayList<>();
-        String openUrl = runtime.accessRoute() == null ? runtime.accessUrl() : firstPresent(
-                runtime.accessRoute().privateUrl(), runtime.accessRoute().localUrl(), runtime.accessUrl());
-        if (runtime.state() == ApplicationRuntimeState.READY && !openUrl.isBlank()) {
-            actions.add(open(openUrl));
-        }
+        actions.add(manage);
         boolean stopped = runtime.state() == ApplicationRuntimeState.STOPPED;
-        actions.add(post(stopped ? "start" : "stop", stopped ? "Start" : "Pause",
-                "/api/apps/" + runtime.appId() + "/" + (stopped ? "start" : "stop"), false, ""));
-        actions.add(post("restart", "Restart", "/api/apps/" + runtime.appId() + "/restart", false, ""));
-        boolean composeAvailable = AppRuntimeFiles.hasComposeFile(runtime.runtimePath());
-        String missingCompose = "The original Compose file is missing. This action needs the Compose configuration.";
-        if (!composeAvailable) {
-            actions.replaceAll(action -> List.of("start", "restart").contains(action.id())
-                    ? post(action.id(), action.label(), action.href(), true, missingCompose)
-                    : action);
-            actions.add(new ApplicationAction("settings", "Settings", "action", "/api/apps/" + runtime.appId() + "/settings", "PUT", true, missingCompose));
-        }
-        if (shared) {
-            actions.add(new ApplicationAction("uninstall", "Uninstall", "disabled", null, null, true, AppLifecycleService.SHARED_SERVICE_REASON));
-        }
-        if (runtime.state() == ApplicationRuntimeState.DEGRADED || runtime.state() == ApplicationRuntimeState.MISSING) {
-            actions.add(post("repair", "Repair", "/api/apps/" + runtime.appId() + "/repair", !composeAvailable, composeAvailable ? "" : missingCompose));
+        String base = "/api/discover/projects/" + runtime.appId() + "/";
+        String action = stopped ? "start" : "stop";
+        actions.add(new ApplicationAction(action, stopped ? "Start" : "Stop", "action", base + action, "POST", false, ""));
+        if (!stopped) actions.add(new ApplicationAction("restart", "Restart", "action", base + "restart", "POST", false, ""));
+        if (runtime.healthSnapshot() != null && ("Unhealthy".equals(runtime.healthSnapshot().dockerStatus())
+                || "missing".equals(runtime.healthSnapshot().privateAccessStatus()))) {
+            actions.add(new ApplicationAction("repair", "Repair", "action", base + "repair", "POST", false, ""));
         }
         return List.copyOf(actions);
-    }
-
-    private ApplicationAction post(String id, String label, String href, boolean disabled, String reason) {
-        return new ApplicationAction(id, label, "action", href, "POST", disabled, reason);
     }
 
     private List<AutarkOsIssue> issues(AppRuntimeView runtime, AppOperationView operation) {
@@ -268,32 +120,18 @@ public class ApplicationInventoryService {
                     "The restore job did not finish successfully. Check the app data and safety checkpoint before retrying.",
                     AutarkOsAction.route("review-restore-" + runtime.appId(), "Review backups", "/backups?app=" + runtime.appId())));
         }
-        if (runtime.state() == ApplicationRuntimeState.MISSING) {
-            issues.add(AutarkOsIssueFactory.appIssue(
-                    "app-missing-" + runtime.appId(), runtime.appId(), "critical", "app_missing_container",
-                    runtime.appName() + " is missing", "Autark-OS cannot find the container for this app.",
-                    AutarkOsAction.post("repair-" + runtime.appId(), "Repair", "/api/apps/" + runtime.appId() + "/repair", false, false)));
-        } else if (runtime.state() == ApplicationRuntimeState.DEGRADED) {
+        var health = runtime.healthSnapshot();
+        if (health != null && ("missing".equals(health.privateAccessStatus())
+                || "mismatched".equals(health.privateAccessStatus()) || "waiting".equals(health.privateAccessStatus()))) {
+            String status = health.privateAccessStatus();
+            issues.add(AutarkOsIssueFactory.accessIssue("private-access-" + runtime.appId(), runtime.appId(),
+                    "warning", "private_access_" + status, runtime.appName() + " private link needs setup",
+                    health.detail(), AutarkOsAction.route("review-private-" + runtime.appId(), "Review private links", "/access")));
+        } else if (runtime.state() == ApplicationRuntimeState.DEGRADED || runtime.state() == ApplicationRuntimeState.MISSING) {
             issues.add(AutarkOsIssueFactory.appIssue(
                     "app-needs-attention-" + runtime.appId(), runtime.appId(), "warning", "app_needs_attention",
                     runtime.appName() + " needs attention", healthDetail(runtime),
-                    AutarkOsAction.post("repair-" + runtime.appId(), "Repair", "/api/apps/" + runtime.appId() + "/repair", false, false)));
-        }
-        if (runtime.observedAccess() != null && runtime.desiredAccess() != null
-                && (runtime.desiredAccess().privateAccessRequired() || List.of("private", "local-and-private").contains(runtime.desiredAccess().mode()))
-                && !"verified".equals(runtime.observedAccess().privateLinkStatus())) {
-            String status = runtime.observedAccess().privateLinkStatus();
-            issues.add(AutarkOsIssueFactory.accessIssue(
-                    "private-access-" + runtime.appId(), runtime.appId(), "waiting".equals(status) ? "info" : "warning",
-                    "private_access_" + status, runtime.appName() + " private link needs setup",
-                    "waiting".equals(status)
-                            ? "Finish setting up Tailscale and HTTPS before using the private link."
-                            : "Autark-OS could not verify the private link. Review private access before using it.",
-                    "waiting".equals(status)
-                            ? AutarkOsAction.route("connect-private-" + runtime.appId(), "Connect this server", "/access?tab=advanced")
-                            : "mismatched".equals(status) || "unknown".equals(status)
-                                    ? AutarkOsAction.route("review-private-" + runtime.appId(), "Review private links", "/access?tab=advanced")
-                                    : AutarkOsAction.post("repair-private-" + runtime.appId(), "Repair private link", "/api/apps/" + runtime.appId() + "/repair", false, false)));
+                    AutarkOsAction.route("review-" + runtime.appId(), "Review in My Apps", myAppsFocusHref("managed", runtime.appId()))));
         }
         return List.copyOf(issues);
     }
@@ -303,107 +141,6 @@ public class ApplicationInventoryService {
             return firstPresent(runtime.healthSnapshot().detail(), runtime.healthSnapshot().message());
         }
         return "Review Diagnostics for the latest runtime evidence.";
-    }
-
-    private List<ApplicationAction> existingServiceActions(ObservedService observedService, String reviewExistingHref) {
-        java.util.ArrayList<ApplicationAction> actions = new java.util.ArrayList<>();
-        if (observedService != null && observedService.url() != null && !observedService.url().isBlank()) {
-            actions.add(open(observedService.url()));
-        }
-        actions.add(reviewExisting(reviewExistingHref));
-        return List.copyOf(actions);
-    }
-
-    private List<ApplicationAction> recoveryActions(ObservedService observedService, String reviewExistingHref) {
-        java.util.ArrayList<ApplicationAction> actions = new java.util.ArrayList<>();
-        if (observedService != null && observedService.url() != null && !observedService.url().isBlank()) {
-            actions.add(open(observedService.url()));
-        }
-        actions.add(new ApplicationAction("recover", "Recover app", "route", reviewExistingHref, null, false, ""));
-        return List.copyOf(actions);
-    }
-
-    private ApplicationAction primaryAction(
-            String appId,
-            ApplicationRelationship relationship,
-            InstalledApp installed,
-            ObservedService observedService,
-            String reviewExistingHref) {
-        return switch (relationship) {
-            case MANAGED -> manage(appId);
-            case RECOVERY_REQUIRED -> new ApplicationAction("recover", "Recover app", "route", reviewExistingHref, null, false, "");
-            case BLOCKED -> reviewExisting(reviewExistingHref);
-            case AVAILABLE -> reviewSetup(appId);
-        };
-    }
-
-    private String reviewExistingHref(String appId) {
-        return "/apps?review=" + encode(appId);
-    }
-
-    private ApplicationAction reviewSetup(String appId) {
-        if (!catalogService.allowsInstall(appId)) {
-            return new ApplicationAction("unavailable", "Not available in beta", "disabled", null, null, true,
-                    BetaScope.INSTALL_UNAVAILABLE);
-        }
-        return new ApplicationAction("review_setup", "Review setup", "route", "/discover?app=" + encode(appId), null, false, "");
-    }
-
-    private ApplicationAction manage(String appId) {
-        return new ApplicationAction("manage", "Manage", "route", myAppsFocusHref("managed", appId), null, false, "");
-    }
-
-    private ApplicationAction open(String url) {
-        return new ApplicationAction("open", "Open", "external", url, null, false, "");
-    }
-
-    private ApplicationAction reviewExisting(String href) {
-        return new ApplicationAction("review_existing", "Review existing service", "route", href, null, false, "");
-    }
-
-    private String relationshipLabel(ApplicationRelationship relationship) {
-        return switch (relationship) {
-            case MANAGED -> "Installed";
-            case RECOVERY_REQUIRED -> "Recovery required";
-            case BLOCKED -> "Blocked";
-            case AVAILABLE -> "Available";
-        };
-    }
-
-    private String relationshipDescription(
-            ApplicationRelationship relationship,
-            ApplicationEvidence evidence,
-            ManagedAppAttestationService.Result failedRegistration) {
-        return switch (relationship) {
-            case MANAGED -> "Managed by this Autark-OS installation.";
-            case RECOVERY_REQUIRED -> "Autark-OS verified this installation's runtime and can restore its missing management records.";
-            case BLOCKED -> failedRegistration != null
-                    ? failedRegistration.message()
-                    : evidence == null ? "A server resource blocks installation." : evidence.summary();
-            case AVAILABLE -> "Ready to review before install.";
-        };
-    }
-
-    private ApplicationEvidence evidence(
-            ObservedService service,
-            ManagedAppAttestationService.Result failedRegistration) {
-        if (service == null) {
-            return null;
-        }
-        Map<String, String> metadata = metadata(service.metadataJson());
-        return new ApplicationEvidence(
-                service.id(),
-                service.source(),
-                service.url(),
-                service.accessScope(),
-                service.ownershipState(),
-                service.runtimeState(),
-                failedRegistration == null ? evidenceLabel(service) : "Management incomplete",
-                failedRegistration == null ? evidenceSummary(service) : failedRegistration.message(),
-                metadata.getOrDefault("appInstanceId", ""),
-                firstPresent(service.autarkOsInstanceId(), metadata.get("autarkOsInstanceId")),
-                metadata.getOrDefault("runtimePath", ""),
-                metadata.getOrDefault("composeProject", ""));
     }
 
     private String evidenceLabel(ObservedService service) {
@@ -421,9 +158,7 @@ public class ApplicationInventoryService {
             case AutarkOsStates.OwnershipState.OWNED_MANAGED -> "Autark-OS found this app's current runtime, but its managed registration is missing.";
             case AutarkOsStates.OwnershipState.LEGACY_AUTARK_OS -> "Autark-OS found resources from an earlier installation. They will remain unchanged during beta.";
             case AutarkOsStates.OwnershipState.FOREIGN_AUTARK_OS -> "This app belongs to another Autark-OS installation and will remain unchanged during beta.";
-            case AutarkOsStates.OwnershipState.FAILED_INSTALL -> catalogService.allowsInstall(service.catalogAppId())
-                    ? "Autark-OS started creating this app but did not finish. Review setup or try the install again."
-                    : "A previous installation did not finish. Existing resources have not been deleted.";
+            case AutarkOsStates.OwnershipState.FAILED_INSTALL -> "A previous installation did not finish. Existing resources have not been deleted.";
             default -> "A service already on this server may conflict with a managed installation.";
         };
     }
@@ -441,24 +176,6 @@ public class ApplicationInventoryService {
         } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
             return Map.of();
         }
-    }
-
-    private String statusTone(ApplicationRelationship relationship) {
-        return switch (relationship) {
-            case MANAGED -> "success";
-            case RECOVERY_REQUIRED -> "warning";
-            case BLOCKED -> "danger";
-            case AVAILABLE -> "neutral";
-        };
-    }
-
-    private String cardTone(ApplicationRelationship relationship) {
-        return switch (relationship) {
-            case MANAGED -> "success";
-            case RECOVERY_REQUIRED -> "warning";
-            case BLOCKED -> "danger";
-            case AVAILABLE -> "neutral";
-        };
     }
 
     private String firstPresent(String... values) {

@@ -1,5 +1,8 @@
 import type { ProjectSamples } from '@/types/compose';
 import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { ApplicationStateAPIClient } from '@/api/ApplicationStateAPIClient';
+import { invalidateApplicationState } from './applicationStateRepository';
+import type { ManagedProject } from './applicationStateRepository.logic';
 import { DiscoverAPIClient } from '@/api/DiscoverAPIClient';
 import { syncCanonicalAppMutationResult } from './canonicalAppMutationRepository';
 
@@ -58,6 +61,22 @@ export function useAccessPreview() {
 
 export function useProjectPreview() {
   return useMutation({ mutationFn: DiscoverAPIClient.reviewProject });
+}
+
+export function useHomeVisibility() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (app: ManagedProject) => ApplicationStateAPIClient.setHomeVisibility(app.id, app.appInstanceId, app.hiddenFromHome),
+    onSuccess: applicationState => syncCanonicalAppMutationResult(client, { applicationState }),
+  });
+}
+
+export function useAutoRepair() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: DiscoverAPIClient.setAutoRepair,
+    onSuccess: () => invalidateApplicationState(client),
+  });
 }
 
 export function useProjectAction() {

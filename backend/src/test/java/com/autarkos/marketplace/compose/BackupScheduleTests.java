@@ -59,7 +59,8 @@ class BackupScheduleTests {
             when(app.name()).thenReturn(id);
             return app;
         }).toList();
-        when(state.snapshot()).thenReturn(new ApplicationState(List.of(), START, "idle", null, null, false, "", null, apps));
+        var snapshot = new ApplicationState(apps.stream().map(com.autarkos.testsupport.ProjectFixtures::managedProject).toList(), START);
+        when(state.snapshot()).thenReturn(snapshot);
         when(destination.current()).thenReturn(new BackupDestination("external", "missing", "/mnt/save", "", "", "", false,
                 false, 0, false, "Reconnect drive", "", START));
         doThrow(new InstallationException("Reconnect drive")).when(copies).scheduledBackup("first", Retention.count, 5);

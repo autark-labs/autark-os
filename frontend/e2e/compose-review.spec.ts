@@ -1,5 +1,5 @@
 import { expect, test } from 'playwright/test';
-import { installMockApi, stabilizePage } from './support/mockApi';
+import { applicationForProject, installMockApi, stabilizePage } from './support/mockApi';
 
 const template = { id: 'test', name: 'Test app', category: 'Utilities', description: 'Organize receipts.', web: 'web', fields: [] };
 const yaml = 'services:\n  web:\n    image: example/test\n';
@@ -73,7 +73,7 @@ test('My Apps opens the installed Compose and approves only the reviewed project
   const project = { ...plan, id: 'project-test', template: template.id, status: 'Running', services: ['web'] };
   await page.route('**/api/discover/projects', route => route.fulfill({ json: [template] }));
   await page.route('**/api/application-state*', route => route.fulfill({ json: {
-    updatedAt: new Date().toISOString(), applications: [], projects: [project],
+    updatedAt: new Date().toISOString(), applications: [applicationForProject(project)],
   } }));
   await page.route('**/project-test/settings', route => route.fulfill({ json: { revision: 'v1', name: plan.name, yaml, fields: [], port: plan.port, lan: false } }));
   const next = yaml.replace('example/test', 'example/test:2');
@@ -108,7 +108,7 @@ test('management stays fixed and centers the expanded controls inside the panel'
   const stopped = { ...project, id: 'project-stopped', name: 'Offline app', status: 'Stopped' };
   await page.route('**/api/discover/projects', route => route.fulfill({ json: [template] }));
   await page.route('**/api/application-state*', route => route.fulfill({ json: {
-    updatedAt: new Date().toISOString(), applications: [], projects: [project, stopped],
+    updatedAt: new Date().toISOString(), applications: [project, stopped].map(applicationForProject),
   } }));
   await page.route('**/api/discover/projects/usage', route => route.fulfill({
     json: { [project.id]: { cpuPercent: 2.1, memoryBytes: 16777216 } },
@@ -198,11 +198,12 @@ test('Tailscale review keeps the app off the LAN and My Apps opens only its veri
     { ...project, id: 'project-broker', name: 'Broker', port: 0, privateAccess: false, privateUrl: null, internalPorts: ['broker:1883/tcp'] },
   ];
   await page.route('**/api/application-state*', route => route.fulfill({ json: {
-    updatedAt: new Date().toISOString(), applications: [], projects,
+    updatedAt: new Date().toISOString(), applications: projects.map(applicationForProject),
   } }));
   await page.goto('/apps');
-  await expect(page.getByRole('link', { name: 'Open', exact: true })).toHaveAttribute('href', privateUrl);
-  for (const [name, info] of [['Offline', 'Check Tailscale in Access.'], ['Local', 'Try home network link'], ['Broker', 'broker:1883/tcp']]) {
+  await expect(page.getByRole('article').filter({ hasText: template.name }).getByRole('link', { name: 'Open', exact: true })).toHaveAttribute('href', privateUrl);
+  await expect(page.getByRole('article').filter({ hasText: 'Local' }).getByRole('link', { name: 'Open', exact: true })).toHaveAttribute('href', 'http://192.168.0.9:18080');
+  for (const [name, info] of [['Offline', 'Check Tailscale in Access.'], ['Broker', 'broker:1883/tcp']]) {
     await page.getByRole('link', { name: 'Manage ' + name }).click();
     await expect(dialog).toContainText(info);
     await expect(dialog.getByRole('link', { name: 'Open app' })).toHaveCount(0);
@@ -217,7 +218,7 @@ test('My Apps loads one service log on demand and keeps manual projects in Compo
     services: ['db · exited', 'web · running'], logServices: ['db', 'web'] };
   await page.route('**/api/discover/projects', route => route.fulfill({ json: [template] }));
   await page.route('**/api/application-state*', route => route.fulfill({ json: {
-    updatedAt: new Date().toISOString(), applications: [], projects: [project],
+    updatedAt: new Date().toISOString(), applications: [applicationForProject(project)],
   } }));
   const calls: string[] = [];
   await page.route('**/project-test/logs?*', route => {
@@ -384,7 +385,7 @@ for (const width of [320, 1440]) {
     await page.route('**/api/discover/projects', route => route.fulfill({ json: [template] }));
     await page.route('**/api/jobs', route => route.fulfill({ json: [job] }));
     await page.route('**/api/application-state**', route => route.fulfill({ json: {
-      updatedAt: new Date().toISOString(), applications: [], projects: registered ? [project] : [],
+      updatedAt: new Date().toISOString(), applications: registered ? [applicationForProject(project)] : [],
     } }));
     await page.goto('/apps');
     const card = page.getByRole('article').filter({ hasText: template.name });
@@ -428,7 +429,7 @@ test('a failed installation can be deleted only after confirming data loss', asy
   let removed = false;
   await page.route('**/api/discover/projects', route => route.fulfill({ json: [template] }));
   await page.route('**/api/application-state*', route => route.fulfill({ json: {
-    updatedAt: new Date().toISOString(), applications: [], projects: removed ? [] : [project],
+    updatedAt: new Date().toISOString(), applications: removed ? [] : [applicationForProject(project)],
   } }));
   await page.route('**/project-failed/delete', route => {
     expect(route.request().postDataJSON()).toEqual({ confirmed: true, name: project.name });
@@ -457,7 +458,7 @@ test('stopped private app can back up while its link awaits cleanup', async ({ p
   const project = { ...plan, id: 'project-private', status: 'Stopped', services: ['web'], privateAccess: true,
     accessIssue: 'Reconnect Tailscale and retry link removal. The app port stays reserved.' };
   await page.route('**/api/application-state*', route => route.fulfill({ json: {
-    updatedAt: new Date().toISOString(), applications: [], projects: [project],
+    updatedAt: new Date().toISOString(), applications: [applicationForProject(project)],
   } }));
   await page.goto('/apps?focus=managed:project-private');
   const dialog = page.getByRole('dialog');
@@ -465,4 +466,49 @@ test('stopped private app can back up while its link awaits cleanup', async ({ p
   await expect(dialog.getByRole('button', { name: 'Retry link removal' })).toBeEnabled();
   await dialog.getByText('Backups', { exact: true }).click();
   await expect(dialog.getByRole('button', { name: 'Back up now' })).toBeEnabled();
+});
+
+test('Discover and editing preserve both LAN and Tailscale when the owner requests both', async ({ page }) => {
+  await installMockApi(page, 'empty');
+  const privateUrl = 'https://server.example.ts.net:18080';
+  const lanAddress = '192.168.1.5';
+  const both = { ...plan, address: lanAddress, privateUrl };
+  await page.route('**/api/network/tailscale/status', route => route.fulfill({
+    json: { connected: true, magicDnsReady: true, httpsReady: true },
+  }));
+  await page.route('**/api/discover/projects', route => route.fulfill({ json: [template] }));
+  await page.route('**/api/discover/projects/preview', route => {
+    const request = route.request().postDataJSON();
+    if (!request.privateAccess) return route.fulfill({ json: review });
+    expect(request.lan).toBe(true);
+    return route.fulfill({ json: { ...review, id: 'dual', plan: both } });
+  });
+  await page.goto('/discover');
+  await page.getByRole('button', { name: 'Set up Test app' }).click();
+  const dialog = page.getByRole('dialog');
+  const option = dialog.getByRole('radio', { name: 'Both' });
+  await option.click();
+  await expect(option).toBeChecked();
+  await expect(dialog).toContainText(privateUrl);
+  await expect(dialog).toContainText(lanAddress);
+  await expect(dialog).toContainText('Everyone on your home network');
+
+  const project = { ...both, id: 'project-test', audience: 'both', privateAccess: true,
+    template: template.id, status: 'Running', services: ['web'] };
+  await page.route('**/api/application-state*', route => route.fulfill({ json: {
+    updatedAt: new Date().toISOString(), applications: [applicationForProject(project)],
+  } }));
+  await page.route('**/project-test/settings', route => route.fulfill({ json: {
+    revision: 'v1', name: plan.name, yaml, fields: [], port: plan.port, lan: true, privateAccess: true,
+  } }));
+  await page.route('**/project-test/preview', route => {
+    expect(route.request().postDataJSON()).toMatchObject({ revision: 'v1', lan: true, privateAccess: true });
+    return route.fulfill({ json: { ...review, id: 'edit', plan: both } });
+  });
+  await page.goto('/apps?focus=managed:project-test');
+  await dialog.getByRole('button', { name: 'Edit Compose' }).click();
+  await dialog.getByRole('button', { name: 'Review', exact: true }).click();
+  await expect(option).toBeChecked();
+  await expect(dialog).toContainText(privateUrl);
+  await expect(dialog).toContainText(lanAddress);
 });

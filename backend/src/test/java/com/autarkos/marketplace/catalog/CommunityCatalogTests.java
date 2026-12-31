@@ -20,19 +20,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import com.autarkos.activity.ActivityLogService;
 import com.autarkos.apps.*;
-import com.autarkos.apps.recovery.AppRecoveryService;
-import com.autarkos.jobs.AutarkOsJobService;
-import com.autarkos.marketplace.api.MarketplaceExceptionHandler;
 import com.autarkos.marketplace.install.*;
-import com.autarkos.marketplace.install.models.InstallModels;
 import com.autarkos.marketplace.install.models.RuntimeModels;
 import com.autarkos.marketplace.runtime.AutarkOsRuntimeProperties;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
-import com.autarkos.system.ProjectSettingsRepository;
 import com.autarkos.testsupport.DockerInventoryTestData;
 import com.autarkos.testsupport.JpaTestRepositories;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -173,7 +165,7 @@ class CommunityCatalogTests {
             var resolver = new InstallCustomizationResolver(new PortAllocator(), JpaTestRepositories.defaultProjectSettings());
             var compose = new ComposeRenderer(layout).render(app, folder, resolver.resolve(app, null));
             assertThat(Files.readString(compose)).contains(app.runtime().image(), "127.0.0.1:");
-            var installed = new InstalledApp(ID, app.name(), "running", folder.toString(), app.runtime().composeProject(), "", Instant.now());
+            var installed = new InstalledApp(ID, app.name(), "running", folder.toString(), app.runtime().composeProject(), Instant.now());
             var metadata = new RuntimeModels.AppRuntimeMetadata("app", ID, "host", installed.composeProject(), app.version(),
                     installed.installedAt(), ManagedStorageContractService.readComposeMounts(compose));
             assertThat(storage.require(installed, metadata, false).protectedPaths().keySet())
@@ -221,19 +213,14 @@ class CommunityCatalogTests {
     void withdrawnListingStaysManagedWithoutAnInstallAction() {
         var catalog = new MarketplaceCatalogService(new ManifestYamlReader(), new ManifestValidator());
         var saved = approved(bytes).findById(ID).orElseThrow();
-        var app = new InstalledApp(ID, saved.name(), "stopped", root.toString(), "autark-os-it-tools", "", Instant.now());
+        var app = new InstalledApp(ID, saved.name(), "stopped", root.toString(), "autark-os-it-tools", Instant.now());
         var repository = mock(InstalledAppRepository.class);
         when(repository.findAllApps()).thenReturn(List.of(app));
-        var managed = mock(ManagedAppAttestationService.class);
-        when(managed.attest((InstalledApp) null)).thenReturn(new ManagedAppAttestationService.Result(false, "missing", "", null, null, null));
-        when(managed.attest(app)).thenReturn(new ManagedAppAttestationService.Result(true, "managed", "", app,
-                mock(RuntimeModels.InstalledAppOwnershipMetadata.class), null));
-        when(managed.installedCommunityRelease(app)).thenReturn(java.util.Optional.of(saved));
         var runtime = mock(AppRuntimeView.class);
         when(runtime.appId()).thenReturn(ID);
+        when(runtime.appName()).thenReturn(saved.name());
         when(runtime.state()).thenReturn(ApplicationRuntimeState.STOPPED);
-        var inventory = new ApplicationInventoryService(catalog, repository, managed, mock(AppRecoveryService.class),
-                mock(ProjectSettingsRepository.class));
+        var inventory = new ApplicationInventoryService(repository, mock(DockerOwnershipService.class));
         var view = inventory.apps(DockerInventoryTestData.empty(), List.of(), List.of(runtime), Map.of())
                 .stream().filter(item -> ID.equals(item.id())).findFirst().orElseThrow();
         assertThat(view.relationship()).isEqualTo(ApplicationRelationship.MANAGED);
@@ -242,8 +229,7 @@ class CommunityCatalogTests {
 
         var newer = approved(replace("IT-Tools", "Changed upstream title"));
         assertThat(newer.findById(ID).orElseThrow().name()).isEqualTo("Changed upstream title");
-        var updated = new ApplicationInventoryService(newer, repository, managed, mock(AppRecoveryService.class),
-                mock(ProjectSettingsRepository.class));
+        var updated = new ApplicationInventoryService(repository, mock(DockerOwnershipService.class));
         var installed = updated.apps(DockerInventoryTestData.empty(), List.of(), List.of(runtime), Map.of())
                 .stream().filter(item -> ID.equals(item.id())).findFirst().orElseThrow();
         assertThat(installed.name()).isEqualTo(saved.name());

@@ -2,6 +2,8 @@
 
 CE helps an owner run a homelab. A contributor describes a project once. An owner can answer a few questions, review the effects and deploy without writing YAML. Experienced owners can start with an image or bring a Compose project. The same project model drives all three paths.
 
+Each approved install gets a unique SQLite registration. Compose deploys that registration. All pages share the resulting [application state](architecture.md#who-owns-each-app-fact), including its verified links and repair choices.
+
 This is the CE development plan. [The beta manual](first-run.md) describes the released product. Its catalog formats, counts and limits are release facts only. Discover reads [packaged templates](../backend/src/main/resources/projects) and accepts images and pasted YAML through one review. My Apps and Home use the projects in the shared application snapshot. Community projects ship as a bundled snapshot. An operator can also supply a reviewed snapshot independently of the Core build.
 
 The development build supports up to eight services, one optional HTTP endpoint, named volumes and generated credentials. Removing containers retains project files, named volumes and secrets. For each directory that must survive removal, declare a named volume. Docker can replace anonymous volumes when the app starts again. Use [Backups](backups-and-recovery.md) for local copies of app settings, keys and named volumes. Server-only access is the default. Only enable LAN access on a trusted network after reviewing upstream authentication needs.
@@ -29,6 +31,7 @@ Choose who can open the app during install or in **My Apps → Manage → Edit s
 - **Only on this server** keeps the web port on loopback. A browser on another device must change access first.
 - **On my home network** publishes HTTP on the server’s LAN address. Anyone who can reach it may see the setup screen. When the dashboard uses a different address, Manage shows a link to try from the home network. A VM or reverse proxy may have a different route.
 - **Privately with Tailscale** keeps HTTP on loopback and requests a Tailscale Serve HTTPS link on the same port. Connect the server in Access and enable MagicDNS and HTTPS first. Devices allowed by the tailnet policy can reach the setup screen. Stopping the app withdraws its managed link when possible. If Tailscale is offline, the app still stops and you can back it up. The port stays reserved. Reconnect Tailscale and use **Retry link removal** in Manage. Removal requires verified link cleanup. Starting the app requests the link again.
+- **Home network and Tailscale** publishes the app on its LAN address and on loopback for Tailscale Serve. **Open** uses the verified private link. The home network link is available separately. Switching to Tailscale alone removes the LAN binding.
 
 Autark checks Docker port bindings and private links. A working route still depends on the client network, permissions and app readiness. Apps without a web port show internal ports reported by Docker. These are hints for services in the same project, not public endpoints.
 

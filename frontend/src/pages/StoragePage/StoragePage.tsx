@@ -17,6 +17,7 @@ import { showActionErrorNotification, showActionNotification, showJobNotificatio
 import { catalogAppImageUrl, preferredAppImageUrl } from '@/lib/appImage';
 import { copyText } from '@/lib/copyText';
 import { useProjectCatalog } from '@/repositories/discoverRepository';
+import type { ApplicationView } from '@/types/applicationState';
 import type { ProjectTemplate } from '@/types/compose';
 import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
 import { activeJobs, JOB_FAMILIES, setAutarkOsJobCache, terminalJob, useAutarkOsJobQuery, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
@@ -57,9 +58,8 @@ function StoragePage() {
   const appArtworkById = useMemo(() => storageAppArtwork(
     report?.apps ?? [],
     applicationState.applications,
-    applicationState.applicationState?.projects ?? [],
     catalog.data ?? [],
-  ), [catalog.data, applicationState.applications, applicationState.applicationState?.projects, report?.apps]);
+  ), [catalog.data, applicationState.applications, report?.apps]);
   const error = storage.error ? apiErrorMessage(storage.error, 'Storage data could not be loaded.') : null;
   function refreshStorage() {
     void storage.refresh();
@@ -151,13 +151,12 @@ function StoragePage() {
 
 function storageAppArtwork(
   storageApps: AppStorageUsage[],
-  applications: Array<{ id: string; image: string; runtime: { image: string | null } | null }>,
-  projects: Array<{ id: string; template?: string }>,
+  applications: ApplicationView[],
   catalog: ProjectTemplate[],
 ) {
   const imageByAppId = new Map(applications.map((application) => [application.id, application.runtime?.image || application.image]));
 
-  const templateById = new Map(projects.map(project => [project.id, project.template]));
+  const templateById = new Map(applications.map(app => [app.id, app.project?.template]));
   const templates = new Map(catalog.map(template => [template.id, template]));
   return Object.fromEntries(storageApps.map(app => {
     const id = app.volumes ? templateById.get(app.appId) : app.appId;

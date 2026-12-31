@@ -217,38 +217,6 @@ export type AppRuntimeView = {
   remediation?: AppRemediationView | null;
 };
 
-export type AppSettingsChangePlan = {
-  planId: string;
-  appId: string;
-  appName: string;
-  impact: 'database_only' | 'restart_required' | 'redeploy_required' | 'data_migration_required' | 'manual' | string;
-  headline: string;
-  summary: string;
-  saveAllowed: boolean;
-  redeployRequired: boolean;
-  restartRequired: boolean;
-  dataMigrationRequired: boolean;
-  changes: string[];
-  warnings: string[];
-  blockedReasons: string[];
-};
-
-export type AppActionResult = {
-  appId?: string;
-  action?: string;
-  status?: string;
-  message: string;
-  app?: AppRuntimeView | null;
-  applicationState?: import('./applicationState').ApplicationState | null;
-  output?: string[];
-  completedAt?: string;
-  ok?: boolean;
-  severity?: 'success' | 'info' | 'warning' | 'error' | string;
-  title?: string;
-  nextAction?: string | null;
-  jobId?: string | null;
-};
-
 export type AppReliabilityIssue = {
   appId: string;
   appName: string;
@@ -287,15 +255,4 @@ export type AppReliabilitySummary = {
   issues: AppReliabilityIssue[];
   recentActivity: AppReliabilityActivity[];
   checkedAt: string;
-};
-
-export type UninstallPlan = {
-  appId: string;
-  appName: string;
-  headline: string;
-  safetyCheckpointPlanned?: boolean;
-  safetyCheckpointMessage?: string;
-  willStop: string[];
-  willKeep: string[];
-  needsConfirmation: string[];
 };

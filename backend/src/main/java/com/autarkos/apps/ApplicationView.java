@@ -31,6 +31,11 @@ public record ApplicationView(
 
     public record Launcher(String id, String name) { }
 
+    @com.fasterxml.jackson.annotation.JsonProperty("project")
+    public com.autarkos.marketplace.compose.ComposeProjects.View project() {
+        return runtime == null ? null : runtime.project();
+    }
+
     public boolean managed() {
         return relationship == ApplicationRelationship.MANAGED;
     }

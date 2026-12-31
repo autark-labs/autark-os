@@ -22,7 +22,6 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import com.autarkos.api.AutarkOsStates;
-import com.autarkos.marketplace.compose.ComposeProjects;
 import com.autarkos.api.AppOperationView;
 import com.autarkos.host.DockerInventoryService;
 import com.autarkos.host.DockerInventorySnapshot;
@@ -40,7 +39,6 @@ public class ApplicationStateService {
     private static final Duration SNAPSHOT_REFRESH_INTERVAL = Duration.ofSeconds(10);
 
     private final Function<DockerInventorySnapshot, List<AppRuntimeView>> runtimeAppViews;
-    private Function<DockerInventorySnapshot, List<ComposeProjects.View>> projectViews = inventory -> List.of();
     private final Supplier<DockerInventorySnapshot> dockerInventory;
     private final ObservedServiceService observedServiceService;
     private final ApplicationInventoryService applicationInventoryService;
@@ -58,7 +56,7 @@ public class ApplicationStateService {
             DockerInventoryService dockerInventoryService,
             ObservedServiceService observedServiceService,
             ApplicationInventoryService applicationInventoryService,
-            AutarkOsJobService jobService, ComposeProjects projects) {
+            AutarkOsJobService jobService) {
         this(
                 appLifecycleService::listApps,
                 dockerInventoryService::requireFresh,
@@ -68,7 +66,6 @@ public class ApplicationStateService {
                 jobService::list,
                 defaultBackgroundRefreshExecutor(),
                 true);
-        projectViews = projects::views;
     }
 
     ApplicationStateService(
@@ -209,7 +206,7 @@ public class ApplicationStateService {
                 completedAt,
                 false,
                 "",
-                completedAt.plus(SNAPSHOT_REFRESH_INTERVAL), projectViews.apply(inventory));
+                completedAt.plus(SNAPSHOT_REFRESH_INTERVAL));
     }
 
     private AppOperationView operationFor(AppRuntimeView app, List<AutarkOsJob> lifecycleJobs) {
@@ -359,7 +356,7 @@ public class ApplicationStateService {
                 completedAt,
                 true,
                 exception.getMessage() == null || exception.getMessage().isBlank() ? exception.getClass().getSimpleName() : exception.getMessage(),
-                completedAt.plus(SNAPSHOT_REFRESH_INTERVAL), previous.projects());
+                completedAt.plus(SNAPSHOT_REFRESH_INTERVAL));
     }
 
     private ApplicationState markRunning(ApplicationState previous, Instant startedAt) {
@@ -371,7 +368,7 @@ public class ApplicationStateService {
                 previous.refreshCompletedAt(),
                 true,
                 "",
-                previous.nextRefreshAt(), previous.projects());
+                previous.nextRefreshAt());
     }
 
     private static ThreadPoolExecutor defaultBackgroundRefreshExecutor() {

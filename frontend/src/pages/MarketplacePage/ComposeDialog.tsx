@@ -141,9 +141,9 @@ function ProjectWorkflow(props: Props) {
   }
 
   const selection = preview.isPending ? preview.variables : draft;
-  const audience = selection?.privateAccess ? 'private' : selection?.lan ? 'lan' : 'server';
+  const audience = selection?.privateAccess ? (selection.lan ? 'both' : 'private') : selection?.lan ? 'lan' : 'server';
   function access(value: ProjectAudience) {
-    const next = { ...draft, lan: value === 'lan', privateAccess: value === 'private' };
+    const next = { ...draft, lan: value === 'lan' || value === 'both', privateAccess: value === 'private' || value === 'both' };
     install.reset();
     preview.mutate(next, {
       onSuccess: result => {

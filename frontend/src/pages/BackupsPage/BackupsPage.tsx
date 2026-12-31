@@ -88,7 +88,7 @@ export default function BackupsPage() {
   const opener = useRef<HTMLElement | null>(null);
   const [panel, setPanel] = useState<Panel>();
   const [selected, select] = useState<string>();
-  const apps = state.applicationState?.projects ?? [];
+  const apps = state.installedProjects;
   const folders = backupFolders(apps, backups.data ?? []);
   const missing = folders.filter(folder => !folder.copies.length);
   const location = params.get('app') ?? '';

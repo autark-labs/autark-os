@@ -164,7 +164,28 @@ record ComposePlan(String name, String yaml, List<String> images, Set<String> vo
     }
 
     String audience() {
-        return privateUrl != null ? "private" : "127.0.0.1".equals(address) ? "server" : "lan";
+        if (port == 0) return "none";
+        if ("127.0.0.1".equals(address)) return privateUrl == null ? "server" : "private";
+        return privateUrl == null ? "lan" : "both";
+    }
+
+    String mode() {
+        return switch (audience()) {
+            case "both" -> "local-and-private";
+            case "lan" -> "network";
+            case "server" -> "local";
+            default -> audience();
+        };
+    }
+
+    String localUrl() {
+        return port == 0 ? null : "http://" + address + ":" + port;
+    }
+
+    Set<String> bindings() {
+        if (port == 0) return Set.of();
+        String binding = dockerBinding();
+        return "both".equals(audience()) ? Set.of(binding, "127.0.0.1" + binding.substring(address.length())) : Set.of(binding);
     }
 
     // Only the managed web binding changes, including for user-authored projects.
@@ -189,6 +210,12 @@ record ComposePlan(String name, String yaml, List<String> images, Set<String> vo
     // Keep generated credentials out of reviews, job data and the editable source.
     String runtimeYaml(Map<String, String> labels) {
         var root = parse(yaml);
+        // Tailscale Serve targets loopback. Never bind to all interfaces for combined access.
+        if ("both".equals(audience())) {
+            var service = mapping(mapping(root.get("services")).get(web));
+            String binding = string(list(service, "ports").getFirst());
+            service.put("ports", List.of(binding, "127.0.0.1" + binding.substring(address.length())));
+        }
         mapping(root.get("services")).values().forEach(value -> {
             var service = mapping(value);
             service.put("labels", new LinkedHashMap<>(labels));

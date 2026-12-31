@@ -26,7 +26,7 @@ public class AppAccessChecker {
             // Local app servers need not support cleartext HTTP/2 upgrades (h2c).
             .version(HttpClient.Version.HTTP_1_1)
             .connectTimeout(ACCESS_CHECK_TIMEOUT)
-            .followRedirects(HttpClient.Redirect.NORMAL)
+            .followRedirects(HttpClient.Redirect.NEVER)
             .build();
 
     public boolean shouldCheckLocalAccess(ApplicationManifest manifest, String accessUrl) {

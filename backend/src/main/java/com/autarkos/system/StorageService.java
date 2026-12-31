@@ -9,7 +9,6 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -22,7 +21,7 @@ import com.autarkos.backups.BackupDestinationService;
 import com.autarkos.backups.BackupModels;
 import com.autarkos.backups.RecoveryOperationCoordinator;
 import com.autarkos.marketplace.install.InstalledApp;
-import com.autarkos.marketplace.install.ManagedAppAttestationService;
+import com.autarkos.marketplace.install.InstalledAppRepository;
 import com.autarkos.marketplace.install.ManagedStorageContractService;
 import com.autarkos.fileops.AutarkOsFileOpsService;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
@@ -40,7 +39,7 @@ public class StorageService {
     private final RuntimeLayout runtimeLayout;
     private final ActivityLogService activityLogService;
     private final StorageSampleRepository storageSampleRepository;
-    private final ManagedAppAttestationService managedApps;
+    private final InstalledAppRepository registrations;
     private final RuntimeFileOperations fileOperations;
     private final BackupDestinationService backupDestinationService;
     private final RecoveryOperationCoordinator recoveryOperations;
@@ -50,12 +49,12 @@ public class StorageService {
     private Instant lastStorageSampleAt = Instant.EPOCH;
     private String lastWarningStatus = "";
 
-    public StorageService(RuntimeLayout runtimeLayout, ActivityLogService activityLogService, StorageSampleRepository storageSampleRepository, ManagedAppAttestationService managedApps, RuntimeFileOperations fileOperations, BackupDestinationService backupDestinationService, RecoveryOperationCoordinator recoveryOperations, ManagedStorageContractService storageContracts, AutarkOsFileOpsService fileOpsService, DockerStorage dockerStorage) {
+    public StorageService(RuntimeLayout runtimeLayout, ActivityLogService activityLogService, StorageSampleRepository storageSampleRepository, InstalledAppRepository registrations, RuntimeFileOperations fileOperations, BackupDestinationService backupDestinationService, RecoveryOperationCoordinator recoveryOperations, ManagedStorageContractService storageContracts, AutarkOsFileOpsService fileOpsService, DockerStorage dockerStorage) {
         this.dockerStorage = dockerStorage;
         this.runtimeLayout = runtimeLayout;
         this.activityLogService = activityLogService;
         this.storageSampleRepository = storageSampleRepository;
-        this.managedApps = managedApps;
+        this.registrations = registrations;
         this.fileOperations = fileOperations;
         this.backupDestinationService = backupDestinationService;
         this.recoveryOperations = recoveryOperations;
@@ -65,24 +64,23 @@ public class StorageService {
 
     record Overview(String status, String headline, String summary,
             StorageModels.StorageUsage hostDisk, StorageModels.StorageUsage runtimeDisk,
-            List<InstalledApp> apps, List<Path> orphanPaths) { }
+            List<Path> orphanPaths) { }
 
     Overview overview() {
         Path runtimeRoot = runtimeLayout.runtimeRoot();
         ensure(runtimeRoot);
-        var apps = managedApps.managedApps();
-        Set<String> installedIds = apps.stream().map(InstalledApp::appId).collect(HashSet::new, Set::add, Set::addAll);
+        Set<String> installedIds = registeredIds();
         var host = diskUsage("Host disk", runtimeRoot);
         var runtime = directoryUsage("Autark-OS data", runtimeRoot, host.totalBytes(), host.usableBytes());
         if (!runtimeLayout.drives().connected()) {
             return new Overview("critical", "Reconnect your app drive", "Check the original drive in Storage. Apps cannot use a replacement.",
-                    host, runtime, List.of(), List.of());
+                    host, runtime, List.of());
         }
         var orphans = orphanPaths(runtimeRoot.resolve("apps").normalize(), installedIds);
         String status = status(host.usedPercent(), orphans.size());
         maybeLogWarning(status, host, orphans.size());
         return new Overview(status, headline(status), summary(status, host, runtime, orphans.size()),
-                host, runtime, apps, orphans);
+                host, runtime, orphans);
     }
 
     public StorageModels.StorageReport report() {
@@ -99,8 +97,7 @@ public class StorageService {
         var dockerDisk = docker.root() == null
                 ? new StorageModels.StorageUsage("Docker volume drive", "", -1, -1, -1, -1)
                 : diskUsage("Docker volume drive", docker.root());
-        var legacy = overview.apps().stream().map(this::appStorage);
-        List<StorageModels.AppStorageUsage> apps = Stream.concat(legacy, docker.apps().stream().map(this::projectStorage))
+        List<StorageModels.AppStorageUsage> apps = docker.apps().stream().map(this::projectStorage)
                 .sorted(Comparator.comparingLong(StorageModels.AppStorageUsage::usedBytes).reversed())
                 .toList();
         recordStorageSamples(apps);
@@ -144,7 +141,7 @@ public class StorageService {
         if (!orphanPath.startsWith(appsRoot) || !Files.isDirectory(orphanPath)) {
             throw new com.autarkos.marketplace.install.InstallationException("Autark-OS could not find that unused app data folder.");
         }
-        Set<String> installedIds = managedInstalledApps().stream().map(InstalledApp::appId).collect(HashSet::new, Set::add, Set::addAll);
+        Set<String> installedIds = registeredIds();
         if (installedIds.contains(safeName)) {
             throw new com.autarkos.marketplace.install.InstallationException("Autark-OS will not remove data for an installed app.");
         }
@@ -184,15 +181,6 @@ public class StorageService {
         return backupDestinationService == null
                 ? runtimeLayout.runtimeRoot().resolve("backups").toAbsolutePath().normalize()
                 : backupDestinationService.activeRoot();
-    }
-
-    private StorageModels.AppStorageUsage appStorage(InstalledApp app) {
-        Path path = Path.of(app.runtimePath()).toAbsolutePath().normalize();
-        long usedBytes = fileOperations.directorySize(path);
-        var trend = trend(app.appId());
-        return new StorageModels.AppStorageUsage(app.appId(), app.appName(), app.status(), path.toString(), usedBytes,
-                trend.isEmpty() ? 0 : usedBytes - trend.getFirst().usedBytes(), trend,
-                false, "", "backup_disabled", null);
     }
 
     private StorageModels.AppStorageUsage projectStorage(DockerStorage.Usage usage) {
@@ -252,8 +240,9 @@ public class StorageService {
                 .toList();
     }
 
-    private List<InstalledApp> managedInstalledApps() {
-        return managedApps.managedApps();
+    // An unverified registration must also block orphan cleanup. Only verified named volumes count as app usage.
+    private Set<String> registeredIds() {
+        return registrations.findAllApps().stream().map(InstalledApp::appId).collect(java.util.stream.Collectors.toSet());
     }
 
     private StorageModels.StorageUsage diskUsage(String label, Path path) {

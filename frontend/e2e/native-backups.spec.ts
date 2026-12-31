@@ -1,5 +1,5 @@
 import { expect, test, type Page } from 'playwright/test';
-import { installMockApi } from './support/mockApi';
+import { applicationForProject, installMockApi } from './support/mockApi';
 
 async function setup(page: Page) {
   await installMockApi(page, 'idle');
@@ -13,7 +13,7 @@ async function setup(page: Page) {
   }));
   const requests: { method: string; url: string; body: unknown }[] = [];
   await page.route('**/api/discover/projects', route => route.fulfill({ json: projects.map(app => ({ ...app, id: app.template })) }));
-  await page.route('**/api/application-state*', route => route.fulfill({ json: { updatedAt: new Date().toISOString(), applications: [], projects } }));
+  await page.route('**/api/application-state*', route => route.fulfill({ json: { updatedAt: new Date().toISOString(), applications: projects.map(applicationForProject) } }));
   await page.route('**/api/backups', route => route.fulfill({ json: [...copies].reverse() }));
   await page.route('**/api/backups/**', route => {
     const request = route.request();
@@ -94,6 +94,7 @@ for (const width of [320, 390, 1024, 1366]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     if (width < 768) await page.getByRole('button', { name: 'Browse folders' }).click();
     await page.getByRole('navigation', { name: 'Backup folders' }).getByRole('button', { name: /Removed/ }).click();
+    await expect(page.locator('.backup-item')).toHaveCount(1);
     await page.locator('.backup-item').click();
     await expect(page.getByRole('button', { name: 'Restore app', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Restore as new app' }).click();
@@ -223,7 +224,7 @@ test('complete schedule includes future apps and stores no fixed selection', asy
 async function completeFixtures(page: Page, clean: boolean) {
   await setup(page);
   if (clean) await page.route('**/api/application-state*', route =>
-    route.fulfill({ json: { updatedAt: new Date().toISOString(), applications: [], projects: [] } }));
+    route.fulfill({ json: { updatedAt: new Date().toISOString(), applications: [] } }));
   const writes: string[] = [];
   const saved = { app: { id: 'project-0', name: 'Vaultwarden', access: 'lan', port: 18080, running: true }, copyId: 'copy-15', problem: null };
   const missing = { app: { id: 'project-1', name: 'Homebox', access: 'server', port: 18081, running: false }, copyId: null, problem: 'Copy missing' };

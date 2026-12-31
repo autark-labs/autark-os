@@ -15,7 +15,8 @@ import com.autarkos.activity.ActivityLog;
 import com.autarkos.activity.ActivityLogService;
 import com.autarkos.api.AutarkOsIssue;
 import com.autarkos.marketplace.compose.ProjectBackups;
-import com.autarkos.marketplace.install.AppLifecycleService;
+import com.autarkos.apps.ApplicationStateService;
+import com.autarkos.marketplace.install.AppReliabilityService;
 import com.autarkos.marketplace.install.PrivateAccessReconciliationService;
 import com.autarkos.marketplace.install.models.AccessModels;
 import com.autarkos.marketplace.install.models.ReliabilityModels;
@@ -29,7 +30,8 @@ public class SystemSupportService {
     private final ActivityLogService activityLogService;
     private final SystemMetricsService metricsService;
     private final SystemSetupService setupService;
-    private final AppLifecycleService appLifecycleService;
+    private final ApplicationStateService applications;
+    private final AppReliabilityService reliabilityService;
     private final PrivateAccessReconciliationService privateAccessReconciliationService;
     private final StorageService storageService;
     private final ProjectBackups backupService;
@@ -43,28 +45,30 @@ public class SystemSupportService {
             ActivityLogService activityLogService,
             SystemMetricsService metricsService,
             SystemSetupService setupService,
-            AppLifecycleService appLifecycleService,
+            ApplicationStateService applications,
+            AppReliabilityService reliabilityService,
             PrivateAccessReconciliationService privateAccessReconciliationService,
             StorageService storageService,
             ProjectBackups backupService,
             ProjectVersionService versionService,
             SystemSummaryProvider systemSummaryProvider) {
-        this(activityLogService, metricsService, setupService, appLifecycleService, privateAccessReconciliationService, storageService, backupService, versionService, systemSummaryProvider, SystemSupportService::runProcess);
+        this(activityLogService, metricsService, setupService, applications, reliabilityService, privateAccessReconciliationService, storageService, backupService, versionService, systemSummaryProvider, SystemSupportService::runProcess);
     }
 
     SystemSupportService(ActivityLogService activityLogService, SystemMetricsService metricsService, SystemSetupService setupService, Function<List<String>, CommandResult> commandRunner) {
-        this(activityLogService, metricsService, setupService, null, null, null, null, null, null, commandRunner);
+        this(activityLogService, metricsService, setupService, null, null, null, null, null, null, null, commandRunner);
     }
 
     SystemSupportService(ActivityLogService activityLogService, SystemMetricsService metricsService, SystemSetupService setupService, Function<List<String>, CommandResult> commandRunner, SystemSummaryProvider systemSummaryProvider) {
-        this(activityLogService, metricsService, setupService, null, null, null, null, null, systemSummaryProvider, commandRunner);
+        this(activityLogService, metricsService, setupService, null, null, null, null, null, null, systemSummaryProvider, commandRunner);
     }
 
     SystemSupportService(
             ActivityLogService activityLogService,
             SystemMetricsService metricsService,
             SystemSetupService setupService,
-            AppLifecycleService appLifecycleService,
+            ApplicationStateService applications,
+            AppReliabilityService reliabilityService,
             PrivateAccessReconciliationService privateAccessReconciliationService,
             StorageService storageService,
             ProjectBackups backupService,
@@ -74,7 +78,8 @@ public class SystemSupportService {
         this.activityLogService = activityLogService;
         this.metricsService = metricsService;
         this.setupService = setupService;
-        this.appLifecycleService = appLifecycleService;
+        this.applications = applications;
+        this.reliabilityService = reliabilityService;
         this.privateAccessReconciliationService = privateAccessReconciliationService;
         this.storageService = storageService;
         this.backupService = backupService;
@@ -176,10 +181,10 @@ public class SystemSupportService {
             text.append("\nReadiness: ").append(runtime.state())
                     .append("\nBackup: ").append(runtime.backupProtection())
                     .append("\nCompose project: ").append(runtime.composeProject())
-                    .append("\nRuntime path: ").append(runtime.runtimePath())
-                    .append("\nPrimary URL: ").append(runtime.accessUrl());
+                    .append("\nRuntime path: ").append(runtime.runtimePath());
             if (runtime.accessRoute() != null) {
-                text.append("\nPrivate URL: ").append(runtime.accessRoute().privateUrl())
+                text.append("\nPrimary URL: ").append(runtime.accessRoute().primaryOpenUrl())
+                        .append("\nPrivate URL: ").append(runtime.accessRoute().privateUrl())
                         .append("\nLocal URL: ").append(runtime.accessRoute().localUrl());
             }
             runtime.recentEvents().stream().limit(5).forEach(event ->
@@ -221,11 +226,11 @@ public class SystemSupportService {
     }
 
     private SupportModels.SupportDomainSummary applicationsSummary() {
-        if (appLifecycleService == null) {
+        if (applications == null || reliabilityService == null) {
             return unavailableSummary("applications", "Applications");
         }
         try {
-            ReliabilityModels.AppReliabilitySummary reliability = appLifecycleService.reliabilitySummary();
+            ReliabilityModels.AppReliabilitySummary reliability = reliabilityService.summarizeState(applications.snapshot());
             return new SupportModels.SupportDomainSummary(
                     "applications",
                     "Applications",

@@ -25,6 +25,10 @@ export const DiscoverAPIClient = {
     return (await httpClient.get<ProjectSettings>(projects + '/' + id + '/settings')).data;
   },
 
+  async setAutoRepair({ id, enabled }: { id: string; enabled: boolean }) {
+    await httpClient.put(projects + '/' + id + '/auto-repair', { enabled });
+  },
+
   async reviewAccess({ id, ...change }: { id: string; from: ProjectAudience; to: ProjectAudience; stopped: boolean }) {
     return (await httpClient.post<{ id: string; address: string; manageYaml: boolean }>(
       projects + '/' + id + '/access-preview', change,

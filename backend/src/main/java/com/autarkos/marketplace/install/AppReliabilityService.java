@@ -3,36 +3,31 @@ package com.autarkos.marketplace.install;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
-
 import com.autarkos.api.AutarkOsStates;
-import com.autarkos.marketplace.install.models.InstallModels;
 import com.autarkos.marketplace.install.models.ReliabilityModels;
-import com.autarkos.network.tailscale.TailscaleService;
+import com.autarkos.apps.ApplicationState;
+import com.autarkos.apps.ApplicationViews;
 
-/** Builds the repository-backed reliability view used by monitoring and support. */
-public final class AppReliabilityService {
-
+@org.springframework.stereotype.Service
+public class AppReliabilityService {
     private final InstalledAppRepository repository;
-    private final PrivateAccessStateResolver privateAccessStateResolver;
 
-    public AppReliabilityService(InstalledAppRepository repository, TailscaleService tailscaleService) {
+    public AppReliabilityService(InstalledAppRepository repository) {
         this.repository = repository;
-        this.privateAccessStateResolver = new PrivateAccessStateResolver(repository, tailscaleService);
     }
 
-    public ReliabilityModels.AppReliabilitySummary summarize(List<InstalledApp> apps) {
+    public ReliabilityModels.AppReliabilitySummary summarizeState(ApplicationState state) {
         Instant checkedAt = Instant.now();
-        Map<String, PrivateAccessState> privateAccessByApp = privateAccessStates(apps);
+        var apps = ApplicationViews.managedRuntimes(state);
         int ready = countByStatus(apps, AutarkOsStates.AppStatus.READY);
         int starting = countByStatus(apps, AutarkOsStates.AppStatus.STARTING);
         int paused = countByStatus(apps, AutarkOsStates.AppStatus.PAUSED);
         int needsAttention = countByStatus(apps, AutarkOsStates.AppStatus.NEEDS_ATTENTION);
         int unavailable = countByStatus(apps, AutarkOsStates.AppStatus.UNAVAILABLE);
         List<ReliabilityModels.AppReliabilityIssue> issues = apps.stream()
-                .filter(app -> hasReliabilityIssue(app, privateAccessByApp.get(app.appId())))
-                .map(app -> reliabilityIssue(app, privateAccessByApp.get(app.appId())))
+                .filter(app -> app.healthSnapshot() != null && List.of(AutarkOsStates.AppStatus.NEEDS_ATTENTION,
+                        AutarkOsStates.AppStatus.UNAVAILABLE).contains(app.healthSnapshot().status()))
+                .map(this::reliabilityIssue)
                 .toList();
         List<ReliabilityModels.AppReliabilityActivity> allActivity = apps.stream()
                 .flatMap(app -> repository.eventsFor(app.appId(), 20).stream()
@@ -55,8 +50,8 @@ public final class AppReliabilityService {
                 paused,
                 needsAttention,
                 unavailable,
-                (int) privateAccessByApp.values().stream().filter(PrivateAccessState::requested).count(),
-                (int) apps.stream().filter(app -> settingsFor(app).autoRepairEnabled()).count(),
+                (int) apps.stream().filter(app -> app.settings() != null && app.settings().tailscaleEnabled()).count(),
+                (int) apps.stream().filter(app -> app.settings() != null && app.settings().autoRepairEnabled()).count(),
                 successfulRepairs,
                 failedRepairs,
                 issues,
@@ -64,8 +59,8 @@ public final class AppReliabilityService {
                 checkedAt);
     }
 
-    private int countByStatus(List<InstalledApp> apps, String status) {
-        return (int) apps.stream().filter(app -> status.equals(displayHealthStatus(app))).count();
+    private int countByStatus(List<AppRuntimeView> apps, String status) {
+        return (int) apps.stream().filter(app -> app.healthSnapshot() != null && status.equals(app.healthSnapshot().status())).count();
     }
 
     private int countActivityByTone(List<ReliabilityModels.AppReliabilityActivity> activity, Instant since, String tone) {
@@ -75,59 +70,13 @@ public final class AppReliabilityService {
                 .count();
     }
 
-    private boolean hasReliabilityIssue(InstalledApp app, PrivateAccessState privateAccess) {
-        String status = displayHealthStatus(app);
-        return AutarkOsStates.AppStatus.NEEDS_ATTENTION.equals(status)
-                || AutarkOsStates.AppStatus.UNAVAILABLE.equals(status)
-                || privateAccess != null && privateAccess.needsAttention();
-    }
-
-    private ReliabilityModels.AppReliabilityIssue reliabilityIssue(InstalledApp app, PrivateAccessState privateAccess) {
-        AppHealthSnapshot health = repository.healthFor(app.appId()).orElse(null);
-        boolean privateNeedsAttention = privateAccess != null && privateAccess.needsAttention();
-        String message = privateNeedsAttention ? privateAccess.message() : health == null ? "Waiting for health check" : health.message();
-        String detail = privateNeedsAttention
-                ? privateAccess.detail()
-                : health == null ? "Autark-OS has not recorded a health check for this app yet." : health.detail();
-        return new ReliabilityModels.AppReliabilityIssue(
-                app.appId(),
-                app.appName(),
-                displayHealthStatus(app),
-                message,
-                detail,
-                privateNeedsAttention ? "Repair private link" : "Try to fix",
-                !AutarkOsStates.AppStatus.PAUSED.equals(displayHealthStatus(app)),
-                health == null ? Instant.now() : health.checkedAt());
-    }
-
-    private String displayHealthStatus(InstalledApp app) {
-        AppHealthSnapshot health = repository.healthFor(app.appId()).orElse(null);
-        if (health != null && health.status() != null) {
-            return health.status();
-        }
-        return switch (app.status()) {
-            case AutarkOsStates.AppStatus.READY,
-                    AutarkOsStates.AppStatus.STARTING,
-                    AutarkOsStates.AppStatus.NEEDS_ATTENTION,
-                    AutarkOsStates.AppStatus.UNAVAILABLE,
-                    AutarkOsStates.AppStatus.PAUSED -> app.status();
-            case AutarkOsStates.AppStatus.STOPPED -> AutarkOsStates.AppStatus.PAUSED;
-            case AutarkOsStates.AppStatus.INSTALLED -> AutarkOsStates.AppStatus.READY;
-            default -> AutarkOsStates.AppStatus.STARTING;
-        };
-    }
-
-    private InstallModels.InstallSettings settingsFor(InstalledApp app) {
-        return repository.settingsFor(app.appId()).orElseGet(() -> InstallModels.InstallSettings.defaults(app.accessUrl()));
-    }
-
-    private Map<String, PrivateAccessState> privateAccessStates(List<InstalledApp> apps) {
-        if (apps.isEmpty()) return Map.of();
-        var snapshot = privateAccessStateResolver.snapshot();
-        return apps.stream().collect(Collectors.toMap(
-                InstalledApp::appId,
-                app -> privateAccessStateResolver.resolve(app.appId(), settingsFor(app), app.accessUrl(), snapshot.status(), snapshot.config()),
-                (left, right) -> left));
+    private ReliabilityModels.AppReliabilityIssue reliabilityIssue(AppRuntimeView app) {
+        var health = app.healthSnapshot();
+        boolean privateLink = "missing".equals(health.privateAccessStatus());
+        boolean canRepair = privateLink || "Unhealthy".equals(health.dockerStatus());
+        return new ReliabilityModels.AppReliabilityIssue(app.appId(), app.appName(), health.status(),
+                health.message(), health.detail(), privateLink ? "Repair private link" :
+                canRepair ? "Repair app" : "Review in My Apps", canRepair, health.checkedAt());
     }
 
     private boolean isReliabilityEvent(AppEvent event) {
@@ -137,7 +86,7 @@ public final class AppReliabilityService {
                 || event.type().contains("private_access");
     }
 
-    private ReliabilityModels.AppReliabilityActivity reliabilityActivity(InstalledApp app, AppEvent event) {
+    private ReliabilityModels.AppReliabilityActivity reliabilityActivity(AppRuntimeView app, AppEvent event) {
         return new ReliabilityModels.AppReliabilityActivity(
                 event.id(),
                 app.appId(),

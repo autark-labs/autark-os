@@ -18,6 +18,14 @@ public final class AppRemediationPolicy {
         String name = clean(appName, "This app");
         String normalizedRepairStatus = normalize(lastRepairStatus);
 
+        if (AutarkOsStates.AppStatus.PAUSED.equals(status) || AutarkOsStates.AppStatus.STOPPED.equals(status)) {
+            return new ReliabilityModels.AppRemediationView("stopped", "Stopped", name + " is stopped.",
+                    "Start in My Apps", "neutral");
+        }
+        if (AutarkOsStates.AppStatus.STARTING.equals(status)) {
+            return new ReliabilityModels.AppRemediationView("starting", "Starting", name + " is starting.",
+                    "Wait for startup", "neutral");
+        }
         if (repairRunning(normalizedRepairStatus)) {
             return new ReliabilityModels.AppRemediationView(
                     "auto_repairing",
@@ -27,7 +35,7 @@ public final class AppRemediationPolicy {
                     "warning");
         }
 
-        if (repairFailed(normalizedRepairStatus) && hasRestorePoint) {
+        if (!healthy(status) && repairFailed(normalizedRepairStatus) && hasRestorePoint) {
             return new ReliabilityModels.AppRemediationView(
                     "restore_recommended",
                     "Restore recommended",
@@ -36,7 +44,7 @@ public final class AppRemediationPolicy {
                     "critical");
         }
 
-        if (repairFailed(normalizedRepairStatus)) {
+        if (!healthy(status) && repairFailed(normalizedRepairStatus)) {
             return new ReliabilityModels.AppRemediationView(
                     "repair_failed",
                     "Repair needs review",

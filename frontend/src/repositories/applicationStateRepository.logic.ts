@@ -1,4 +1,5 @@
 import type { AppRuntimeView, AppTelemetry } from '@/types/app';
+import type { ProjectView } from '@/types/compose';
 import type { ApplicationState, ApplicationStateFreshness, ApplicationView } from '@/types/applicationState';
 
 export const applicationStateQueryKey = ['application-state'];
@@ -18,16 +19,29 @@ export function visibleInventory(state: ApplicationState | undefined, phase: App
   };
 }
 
-export function isManagedApplication(application: ApplicationView): application is ApplicationView & { runtime: AppRuntimeView } {
-  return application.relationship === 'managed' && Boolean(application.runtime);
+export function isManagedApplication(app: ApplicationView): app is ApplicationView & { runtime: AppRuntimeView; project: ProjectView } {
+  return app.relationship === 'managed' && app.runtime?.appId === app.id && app.project?.id === app.id;
 }
 
 export function managedApplications(state?: ApplicationState | null) {
   return applications(state).filter(isManagedApplication);
 }
 
-export function applicationOpenUrl(application?: Pick<ApplicationView, 'availableActions'> | null): string | undefined {
-  return application?.availableActions.find((action) => action.id === 'open' && action.kind === 'external' && !action.disabled)?.href || undefined;
+export function managedProjects(state?: ApplicationState | null) {
+  return managedApplications(state).map(app => ({
+    ...app.project,
+    hiddenFromHome: Boolean(app.hiddenFromHome),
+    appInstanceId: app.appInstanceId,
+    activeOperation: ['idle', 'failed'].includes(app.operation.kind) ? null : app.operation.label || 'Updating',
+    autoRepairEnabled: app.runtime.settings?.autoRepairEnabled === true,
+    repairAvailable: app.availableActions.some(action => action.id === 'repair' && !action.disabled),
+  }));
+}
+
+export type ManagedProject = ReturnType<typeof managedProjects>[number];
+
+export function otherApplications(state?: ApplicationState | null) {
+  return applications(state).filter(app => app.relationship === 'blocked' || app.relationship === 'recovery_required');
 }
 
 export function applicationStateUpdatedAt(state?: ApplicationState | null) {
@@ -89,7 +103,7 @@ export function telemetryByAppId(state?: ApplicationState | null): Record<string
 }
 
 export function catalogAppIsManaged(state: ApplicationState | null | undefined, catalogAppId?: string | null) {
-  return Boolean(catalogAppId && applications(state).some((application) => application.id === catalogAppId && isManagedApplication(application)));
+  return Boolean(catalogAppId && managedProjects(state).some(project => project.template === catalogAppId));
 }
 
 function unavailableTelemetry(): AppTelemetry {

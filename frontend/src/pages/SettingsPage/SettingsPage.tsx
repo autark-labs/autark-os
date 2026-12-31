@@ -1,4 +1,3 @@
-import { isManagedApplication } from '@/repositories/applicationStateRepository.logic';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   AppWindow,
@@ -149,7 +148,7 @@ function SettingsPage({
       {sectionsForGroup(activeGroupId).map((sectionId) => (
         <SettingsPanelBySection
           advancedChecks={advancedChecks}
-          apps={appState.freshness.hasUsableData && appState.freshness.phase !== 'stale' ? appState.applications.filter(isManagedApplication).map(application => application.runtime) : null}
+          apps={appState.freshness.hasUsableData && appState.freshness.phase !== 'stale' ? appState.installedProjects : null}
           copied={copied}
           doctor={doctor}
           draft={draft}

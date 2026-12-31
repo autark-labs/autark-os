@@ -5,8 +5,10 @@ test('reviewed private-access job feedback keeps private URLs out of notificatio
   await installMockApi(page, 'ready');
   await page.goto('/access');
   const state = await page.evaluate(async () => (await fetch('/api/application-state')).json());
-  const app = state.projects[0];
+  const app = state.applications[0].project;
   const privateUrl = 'https://fixture-private-host.tail123.ts.net';
+  app.audience = 'server';
+  app.accessRoute = null;
   app.privateAccess = false;
   app.privateUrl = null;
   let saved: { title: string; message: string } | undefined;
@@ -18,6 +20,8 @@ test('reviewed private-access job feedback keeps private URLs out of notificatio
   await page.route('**/api/jobs', route => route.fulfill({ json: [] }));
   await page.route('**/project-example/access-preview', route => route.fulfill({ json: { id: 'review', address: privateUrl, manageYaml: false } }));
   await page.route('**/project-example/redeploy', route => {
+    app.audience = 'private';
+    app.accessRoute = { privateLinkStatus: 'verified', privateUrl, primaryOpenUrl: privateUrl };
     app.privateAccess = true;
     app.privateUrl = privateUrl;
     return route.fulfill({ json: { jobId: 'private-review', type: 'save_app_settings', subjectId: app.id, status: 'succeeded', steps: [] } });

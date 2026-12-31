@@ -7,7 +7,7 @@ import java.util.regex.Pattern;
 
 import com.autarkos.marketplace.install.models.RuntimeModels.ContainerTelemetry;
 
-record ProjectUsage(double cpuPercent, long memoryBytes) {
+public record ProjectUsage(double cpuPercent, long memoryBytes) {
     private static final Pattern MEMORY = Pattern.compile("([0-9]+(?:\\.[0-9]+)?)\\s*([KMGT]?)i?B", Pattern.CASE_INSENSITIVE);
 
     static Map<String, ProjectUsage> aggregate(Map<String, List<String>> projects, List<ContainerTelemetry> samples, int cores) {

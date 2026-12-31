@@ -70,8 +70,14 @@ Open **Access → Apps**. Drag an app to a column or select its card and choose 
 - **This server** keeps the web page on the machine running Autark-OS.
 - **Home network** allows devices on your local network to connect over HTTP.
 - **Tailscale** uses a private HTTPS link. Finish **Tailscale setup** first and check that your device has permission to connect.
+- **Home network and Tailscale** keeps the home network link available alongside the private link. **Open** uses Tailscale. Find the separate home network link in **My Apps → Manage**.
 
 Changing the network binding can briefly interrupt the app. Stopped apps stay stopped. Open the card for technical details or follow **Manage app** to edit Compose. Apps without a web page appear under **Other services**. For troubleshooting, open **Diagnostics → Connection checks**.
+
+## Home shortcuts and automatic restart
+
+In **My Apps → Manage**, use **Hide from Home** or **Show on Home** to change the shortcut. Hiding an app leaves it running.
+You can also allow an automatic restart when Docker reports the app unhealthy. Enable **Automatic fixes** in **Settings → Applications** for this to work. Stopped apps stay stopped.
 
 ## Private Access And Backups
 

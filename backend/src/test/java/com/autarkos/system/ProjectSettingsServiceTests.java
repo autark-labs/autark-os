@@ -19,7 +19,6 @@ import com.autarkos.marketplace.install.models.RuntimeModels;
 import com.autarkos.marketplace.runtime.AutarkOsRuntimeProperties;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
 import com.autarkos.testsupport.JpaTestRepositories;
-import com.autarkos.testsupport.ManagedAppTestContract;
 
 class ProjectSettingsServiceTests {
 
@@ -36,12 +35,11 @@ class ProjectSettingsServiceTests {
         AutarkOsIdentity identity = new AutarkOsIdentity("current-instance", "test", runtimeRoot.toString(),
                 "runtime-hash", installedAt, 1);
         installedApps.save(new InstalledApp("vaultwarden", "Vaultwarden", "Ready",
-                runtimeLayout.appRoot("vaultwarden").toString(), "autarkos_test_vaultwarden", "http://localhost:8090", installedAt));
+                runtimeLayout.appRoot("vaultwarden").toString(), "autarkos_test_vaultwarden", installedAt));
         installedApps.save(new InstalledApp("homepage", "Homepage", "Ready",
-                runtimeLayout.appRoot("homepage").toString(), "autarkos_test_homepage", "http://localhost:3000", installedAt));
+                runtimeLayout.appRoot("homepage").toString(), "autarkos_test_homepage", installedAt));
         saveOwnership(installedApps, runtimeLayout, identity, "vaultwarden", installedAt);
         saveOwnership(installedApps, runtimeLayout, identity, "homepage", installedAt);
-        ManagedAppTestContract.writeAll(installedApps, runtimeLayout, identity);
         ProjectSettingsService service = new ProjectSettingsService(JpaTestRepositories.projectSettingsRepository(runtimeLayout),
                 new ActivityLogService(mock(ActivityLogRepository.class)));
         installedApps.saveSettings("vaultwarden", new InstallModels.InstallSettings(

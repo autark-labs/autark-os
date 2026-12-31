@@ -21,7 +21,7 @@ class ComposeControllerTests {
     private final ComposeController controller;
 
     ComposeControllerTests() throws Exception {
-        controller = new ComposeController(new ProjectTemplates(), ports, jobs, projects, state, mock(BackupSchedule.class));
+        controller = new ComposeController(new ProjectTemplates(), ports, jobs, projects, state, mock(BackupSchedule.class), mock(com.autarkos.marketplace.install.AppTelemetryService.class));
         when(state.snapshot()).thenReturn(new ApplicationState(List.of(), Instant.now()));
         when(ports.isAvailable(anyInt(), eq("tcp"))).thenReturn(true);
     }
@@ -30,6 +30,13 @@ class ComposeControllerTests {
         var request = new MockHttpServletRequest();
         request.setContent(body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         return controller.preview(request);
+    }
+
+    @Test
+    void allocationHonorsSqlReservationsEvenWhenAnAppCannotBeManaged() {
+        when(projects.reservedPorts()).thenReturn(java.util.Set.of(18080));
+        assertThat(controller.allocate(0)).isEqualTo(18081);
+        assertThatThrownBy(() -> controller.allocate(18080)).hasMessageContaining("in use");
     }
 
     @Test
@@ -52,7 +59,8 @@ class ComposeControllerTests {
             verify(jobs).startReviewedOnce(eq(review.id()), eq("install_app"), eq(review.id()), anyList(), any());
             assertThatThrownBy(() -> controller.install(approved)).isInstanceOf(ComposePlan.Invalid.class);
         }
-        verifyNoInteractions(projects);
+        verify(projects, atLeastOnce()).reservedPorts();
+        verifyNoMoreInteractions(projects);
     }
 
     @Test
@@ -61,6 +69,7 @@ class ComposeControllerTests {
         var catalog = preview("{\"template\":\"it-tools\"}");
         controller.platform(image.id());
         verify(projects).platform("registry.example.org/worker:2");
+        verify(projects, atLeastOnce()).reservedPorts();
         assertThatThrownBy(() -> controller.platform(catalog.id())).isInstanceOf(ComposePlan.Invalid.class);
         assertThatThrownBy(() -> controller.platform("missing")).isInstanceOf(ComposePlan.Invalid.class);
         verifyNoMoreInteractions(projects);
@@ -72,23 +81,23 @@ class ComposeControllerTests {
         var approval = new ComposeController.Approval(review.id(), true, review.plan().ownerManaged());
         when(ports.isAvailable(review.plan().port(), "tcp")).thenReturn(false);
         assertThatThrownBy(() -> controller.install(approval)).hasMessageContaining("Port 18080 is in use");
-        var project = new ComposeProjects.View("project-abc", "Renamed", "Running", "", 0,
+        var project = com.autarkos.testsupport.ProjectFixtures.project("project-abc", "Renamed", "Running", "", 0,
                 List.of(), "it-tools", List.of("tool"), java.util.Set.of(), false, null, null, List.of(), false, List.of());
-        when(state.snapshot()).thenReturn(new ApplicationState(List.of(), Instant.now(), "idle", null, null,
-                false, "", null, List.of(project)));
+        when(state.snapshot()).thenReturn(new ApplicationState(List.of(project).stream().map(com.autarkos.testsupport.ProjectFixtures::managedProject).toList(), Instant.now()));
         assertThatThrownBy(() -> controller.install(approval)).hasMessageContaining("already queued or present");
         assertThatThrownBy(() -> controller.action("foreign", "remove")).isInstanceOf(ComposePlan.Invalid.class);
-        verifyNoInteractions(jobs, projects);
+        verifyNoInteractions(jobs);
+        verify(projects, atLeastOnce()).reservedPorts();
+        verifyNoMoreInteractions(projects);
     }
 
     @Test
     void accessPreviewUsesSavedConfigurationAndRequiresExplicitApproval() throws Exception {
         var plan = preview("{\"template\":\"it-tools\"}").plan().withAddress("192.168.1.4").ownerYaml();
         var saved = new ComposeProjects.Registration("project-a", "instance", plan, "hash", "it-tools", "rev");
-        var view = new ComposeProjects.View(saved.id(), plan.name(), "Stopped", plan.address(), plan.port(),
+        var view = com.autarkos.testsupport.ProjectFixtures.project(saved.id(), plan.name(), "Stopped", plan.address(), plan.port(),
                 List.of(), saved.template(), plan.images(), plan.volumes(), false, null, null, List.of(), true, List.of());
-        when(state.snapshot()).thenReturn(new ApplicationState(List.of(), Instant.now(), "idle", null, null,
-                false, "", null, List.of(view)));
+        when(state.snapshot()).thenReturn(new ApplicationState(List.of(view).stream().map(com.autarkos.testsupport.ProjectFixtures::managedProject).toList(), Instant.now()));
         when(projects.current(eq(saved.id()), nullable(String.class))).thenReturn(saved);
         assertThatThrownBy(() -> controller.previewAccess(saved.id(), new ComposeController.AccessChange("private", "server", true)))
                 .hasMessageContaining("Access changed");
@@ -106,10 +115,9 @@ class ComposeControllerTests {
     void permanentDeletionNeedsExplicitConfirmationOfTheCurrentApp() throws Exception {
         var plan = preview("{\"template\":\"it-tools\"}").plan();
         var saved = new ComposeProjects.Registration("project-a", "instance", plan, "hash", "it-tools", "revision");
-        var view = new ComposeProjects.View(saved.id(), plan.name(), "Running", plan.address(), plan.port(),
+        var view = com.autarkos.testsupport.ProjectFixtures.project(saved.id(), plan.name(), "Running", plan.address(), plan.port(),
                 List.of(), saved.template(), plan.images(), plan.volumes(), false, null, null, List.of(), false, List.of());
-        when(state.snapshot()).thenReturn(new ApplicationState(List.of(), Instant.now(), "idle", null, null,
-                false, "", null, List.of(view)));
+        when(state.snapshot()).thenReturn(new ApplicationState(List.of(view).stream().map(com.autarkos.testsupport.ProjectFixtures::managedProject).toList(), Instant.now()));
         when(projects.current(saved.id(), null)).thenReturn(saved);
         assertThatThrownBy(() -> controller.delete(saved.id(), new ComposeController.Deletion(false, plan.name())))
                 .hasMessageContaining("permanent deletion");
@@ -125,10 +133,9 @@ class ComposeControllerTests {
     void redeployIsBoundToItsProjectAndReviewAndCanReuseTheOccupiedPort() throws Exception {
         var plan = preview("{\"template\":\"it-tools\"}").plan();
         var saved = new ComposeProjects.Registration("project-a", "instance", plan, "hash", "it-tools", "revision");
-        var view = new ComposeProjects.View(saved.id(), plan.name(), "Running", plan.address(), plan.port(),
+        var view = com.autarkos.testsupport.ProjectFixtures.project(saved.id(), plan.name(), "Running", plan.address(), plan.port(),
                 List.of(), saved.template(), plan.images(), plan.volumes(), false, null, null, List.of(), false, List.of());
-        when(state.snapshot()).thenReturn(new ApplicationState(List.of(), Instant.now(), "idle", null, null,
-                false, "", null, List.of(view)));
+        when(state.snapshot()).thenReturn(new ApplicationState(List.of(view).stream().map(com.autarkos.testsupport.ProjectFixtures::managedProject).toList(), Instant.now()));
         when(projects.current(saved.id(), "revision")).thenReturn(saved);
         when(ports.isAvailable(anyInt(), eq("tcp"))).thenReturn(false);
         var request = new MockHttpServletRequest();

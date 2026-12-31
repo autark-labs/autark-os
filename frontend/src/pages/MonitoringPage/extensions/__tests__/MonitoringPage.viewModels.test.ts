@@ -30,10 +30,10 @@ test('Monitoring view models group activity by visible category and level', () =
 
 test('Monitoring resource view model clamps telemetry and sorts highest resource users', () => {
   const resourceData = buildResourceData({
-    vaultwarden: telemetry('140%', '2%'),
+    'project-001': telemetry('140%', '2%'),
     homepage: telemetry('5%', '80%'),
     idle: telemetry('0%', '0%'),
-  });
+  }, new Map([['project-001', 'Vaultwarden'], ['homepage', 'Homepage']]));
 
   assert.deepEqual(resourceData, [
     { label: 'Vaultwarden', cpu: 100, memory: 2 },

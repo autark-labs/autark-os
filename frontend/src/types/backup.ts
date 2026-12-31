@@ -14,7 +14,7 @@ export type BackupSet = {
   scheduled: boolean;
   complete: boolean;
   members: {
-    app: { id: string; name: string; port: number; access: 'server' | 'lan' | 'privateLink' | 'none'; running: boolean };
+    app: { id: string; name: string; port: number; access: 'server' | 'lan' | 'privateLink' | 'both' | 'none'; running: boolean };
     copyId: string | null;
     problem: string | null;
   }[];

@@ -16,8 +16,7 @@ type Props = {
 };
 
 export function HomeHero({ summary, refreshError, onRefresh, refreshing, freeSpace }: Props) {
-  const { applicationState, freshness } = useApplicationStateRepository();
-  const apps = applicationState?.projects ?? [];
+  const { installedProjects: apps, freshness } = useApplicationStateRepository();
   const count = apps.filter(app => app.status === 'Running').length;
   const hasInventory = freshness.hasUsableData && freshness.phase !== 'stale';
   const needsReview = summary && (summary.issues.length > 0 || !summary.setup.complete);

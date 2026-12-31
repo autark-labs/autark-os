@@ -23,27 +23,30 @@ def overlaps(a, b):
     return a == b or a in b.parents or b in a.parents
 
 
-def require_no_compose_apps(runtime, stopped):
-    # Compose registrations live outside installed_apps. Check the files even
-    # if Docker is offline or a damaged project is missing from My Apps.
+def require_idle_runtime(connection, runtime, stopped):
+    # Check both directions. An interrupted install or deletion can leave a
+    # registered app without files, or project files without a registration.
+    restart = "Restart Autark-OS first. " if stopped else ""
+    if connection.execute("SELECT 1 FROM installed_apps LIMIT 1").fetchone():
+        sys.exit("Data deletion blocked because installed apps remain. " + restart +
+                 "Keep the runtime data or save your data separately and use My Apps → Manage → "
+                 "Delete app permanently for each app before retrying.")
+    if connection.execute(
+        "SELECT 1 FROM autark_os_jobs WHERE status IS NULL "
+        "OR status NOT IN ('succeeded', 'failed', 'cancelled', 'canceled') LIMIT 1"
+    ).fetchone():
+        sys.exit("Data deletion blocked because an operation is unfinished. " + restart +
+                 "Review Activity and wait for all jobs to finish.")
     projects = runtime / "projects"
     try:
         projects.lstat()
     except FileNotFoundError:
         return
-    if projects.is_symlink():
-        raise ValueError("Cannot verify Compose registrations in a linked projects directory")
-    for project in projects.iterdir():
-        if project.is_symlink():
-            raise ValueError("Cannot verify a linked Compose project")
-        try:
-            (project / "project.json").lstat()
-        except (FileNotFoundError, NotADirectoryError):
-            continue
-        restart = "Restart Autark-OS first. " if stopped else ""
-        sys.exit("Data deletion blocked because Compose apps remain. " + restart +
-                 "Keep the runtime data or save your data separately and use My Apps → Manage → "
-                 "Delete app permanently for each app before retrying.")
+    if projects.is_symlink() or not projects.is_dir():
+        sys.exit("Data deletion blocked. Cannot verify the projects directory.")
+    if next(projects.iterdir(), None) is not None:
+        sys.exit("Data deletion blocked because project files remain. " + restart +
+                 "Keep the runtime data and review My Apps and the projects directory before retrying.")
 
 
 def validate(args):
@@ -67,24 +70,25 @@ def validate(args):
         for other, other_path in paths.items():
             if name != other and overlaps(path, other_path):
                 raise ValueError(f"{name} ({path}) overlaps {other} ({other_path})")
+    removals = [
+        resolved(str(Path(value).parent)) / Path(value).name
+        if value in (args.service_file, args.cli_link) else resolved(value)
+        for value in args.remove
+    ]
+    deleting_data = paths["runtime"] in removals or args.require_idle_runtime
     internal_backups = resolved(str(paths["runtime"] / "backups"))
     backup_paths = {internal_backups}
     database = paths["runtime"] / "autark-os.db"
-    if args.require_idle_runtime and not database.is_file():
-        raise ValueError("Cannot verify the stopped runtime database before deleting data")
-    if database.exists():
+    if deleting_data and (database.is_symlink() or not database.is_file()):
+        sys.exit("Data deletion blocked. Cannot verify the runtime database.")
+    if deleting_data or database.exists():
         with sqlite3.connect(database.as_uri() + "?mode=ro", uri=True) as connection:
             settings = connection.execute(
                 "SELECT setting_value FROM project_settings "
                 "WHERE setting_key IN ('backupDestination', 'backupDestinationHistory')"
             ).fetchall()
-            if args.require_idle_runtime:
-                if connection.execute("SELECT COUNT(*) FROM installed_apps").fetchone()[0]:
-                    raise ValueError("An app was registered during uninstall; restart Autark-OS and review My Apps")
-                if connection.execute(
-                    "SELECT COUNT(*) FROM autark_os_jobs WHERE status NOT IN ('succeeded', 'failed', 'cancelled', 'canceled')"
-                ).fetchone()[0]:
-                    raise ValueError("An operation was unfinished at shutdown; restart Autark-OS and review Activity")
+            if deleting_data:
+                require_idle_runtime(connection, paths["runtime"], args.require_idle_runtime)
         backup_paths.update(resolved(value) for row in settings for value in row[0].splitlines() if value.strip())
     for backup in backup_paths:
         for name, path in paths.items():
@@ -105,13 +109,6 @@ def validate(args):
             raise ValueError(f"Service/command path is a directory: {value}")
         if any(overlaps(entry, path) for path in paths.values()):
             raise ValueError(f"Service/command entry overlaps an appliance directory: {entry}")
-    removals = [
-        resolved(str(Path(value).parent)) / Path(value).name
-        if value in (args.service_file, args.cli_link) else resolved(value)
-        for value in args.remove
-    ]
-    if paths["runtime"] in removals or args.require_idle_runtime:
-        require_no_compose_apps(paths["runtime"], args.require_idle_runtime)
     # rm -rf traverses mount points, including bind mounts on the same device.
     # Never let a purge's promise to preserve external drives depend on st_dev.
     if removals:

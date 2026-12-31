@@ -30,7 +30,7 @@ import { ProjectDarkControlButton } from '@/components/primitives/ProjectButtons
 import { ProjectInset, ProjectPanel } from '@/components/primitives/Surface';
 import { cn } from '@/lib/utils';
 import { showActionNotification } from '@/lib/actionNotifications';
-import type { AppRuntimeView } from '@/types/app';
+import type { ManagedProject } from '@/repositories/applicationStateRepository.logic';
 import type { ProjectSettings, ProjectVersionInfo, SystemDoctorStatus, SystemMetrics, SystemSetupCheck, SystemSetupStatus } from '@/types/system';
 import type { SettingsSection } from './SettingsPage.sections';
 
@@ -56,9 +56,9 @@ const settingHelp: Record<string, SettingHelp> = {
   },
   automaticRepairEnabled: {
     title: 'Automatic fixes',
-    body: 'Lets Autark-OS attempt safe repairs such as restarting unhealthy apps or rebuilding missing private links.',
-    usedFor: ['App guardian loop', 'Application stability', 'Private link repair'],
-    tip: 'This governs automation and initializes new apps. Existing app preferences are preserved.',
+    body: 'Autark can restart an app if Docker reports it unhealthy and you allow automatic restarts for that app.',
+    usedFor: ['Automatic restarts', 'New app defaults'],
+    tip: 'Manage each app in My Apps. Private link checks run separately.',
   },
 };
 
@@ -79,7 +79,7 @@ type SystemPanelProps = {
 
 export type SettingsPanelBySectionProps = {
   advancedChecks: SystemSetupCheck[];
-  apps: AppRuntimeView[] | null;
+  apps: ManagedProject[] | null;
   copied: string | null;
   doctor: SystemDoctorStatus | null;
   draft: ProjectSettings;
@@ -176,14 +176,14 @@ function BackupsPanel() {
   );
 }
 
-function ApplicationsPanel({ apps, draft, onUpdate }: PanelProps & { apps: AppRuntimeView[] | null }) {
-  const autoRepairApps = apps?.filter((app) => app.settings?.autoRepairEnabled ?? true).length;
+function ApplicationsPanel({ apps, draft, onUpdate }: PanelProps & { apps: ManagedProject[] | null }) {
+  const autoRepairApps = apps?.filter((app) => app.autoRepairEnabled).length;
   return (
     <SettingsGroup description="Configure app defaults and automatic management." title="Applications">
-      <SettingRow controlId="settings-automatic-repair" helpId="automaticRepairEnabled" label="Automatic fixes" note="Allow safe automatic repairs and initialize this preference for new apps. Existing app preferences stay unchanged.">
+      <SettingRow controlId="settings-automatic-repair" helpId="automaticRepairEnabled" label="Automatic fixes" note="Enable automatic restarts for apps that allow them and turn them on by default for new apps. Existing app preferences stay unchanged.">
         <Switch checked={draft.automaticRepairEnabled} id="settings-automatic-repair" onCheckedChange={(checked) => onUpdate({ automaticRepairEnabled: checked })} />
       </SettingRow>
-      <ReadOnlyRow label="Repair coverage" note="Installed apps currently allowing automatic fixes." value={apps ? `${autoRepairApps}/${apps.length}` : 'App information unavailable'} />
+      <ReadOnlyRow label="Repair coverage" note="Installed apps that allow automatic restarts." value={apps ? `${autoRepairApps}/${apps.length}` : 'App information unavailable'} />
       <ReadOnlyRow label="Startup grace" note="Newly started apps get time to boot before warnings appear." value="Enabled" />
     </SettingsGroup>
   );
@@ -235,8 +235,8 @@ function SecurityPanel({ setup }: { setup: SystemSetupStatus | null }) {
   );
 }
 
-function RemoteAccessPanel({ apps, setup }: { apps: AppRuntimeView[] | null; setup: SystemSetupStatus | null }) {
-  const privateApps = apps?.filter((app) => app.settings?.tailscaleEnabled || app.desiredAccess?.mode === 'private' || app.desiredAccess?.mode === 'local-and-private').length;
+function RemoteAccessPanel({ apps, setup }: { apps: ManagedProject[] | null; setup: SystemSetupStatus | null }) {
+  const privateApps = apps?.filter((app) => app.audience === 'private' || app.audience === 'both').length;
   return (
     <SettingsGroup description="Configure secure access from your private devices." title="Remote Access">
       <Button asChild variant="outline"><Link to="/access?tab=advanced">Review private access</Link></Button>

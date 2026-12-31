@@ -90,7 +90,7 @@ record ProjectEdit(String revision, String name, Map<String, String> values, Int
         if (!before.ownerManaged() && after.ownerManaged()) changes.add("Future edits will use your Compose file instead of the settings form.");
         if (!before.name().equals(after.name())) changes.add("App name → " + after.name());
         if (after.port() > 0 && (!Objects.equals(before.privateUrl(), after.privateUrl()) || !before.address().equals(after.address()))) {
-            changes.add("Access → " + (after.privateUrl() != null ? "Tailscale HTTPS" :
+            changes.add("Access → " + ("both".equals(after.audience()) ? "Home network and Tailscale HTTPS" : after.privateUrl() != null ? "Tailscale HTTPS" :
                     "127.0.0.1".equals(after.address()) ? "Server only" : "Home network"));
         }
         next.forEach((name, service) -> {

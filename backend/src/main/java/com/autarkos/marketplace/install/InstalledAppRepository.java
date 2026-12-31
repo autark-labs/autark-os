@@ -23,27 +23,6 @@ import com.autarkos.marketplace.install.models.RuntimeModels;
 @Repository
 public interface InstalledAppRepository extends JpaRepository<InstalledAppEntity, String> {
 
-    @Transactional
-    @Modifying
-    @Query(value = "insert into app_settings_recovery(app_id, snapshot) values (:appId, :snapshot)", nativeQuery = true)
-    void beginSettingsChange(@Param("appId") String appId, @Param("snapshot") String snapshot);
-
-    @Query(value = "select snapshot from app_settings_recovery where app_id = :appId", nativeQuery = true)
-    Optional<String> settingsRecoveryFor(@Param("appId") String appId);
-
-    @Transactional
-    @Modifying
-    @Query(value = "delete from app_settings_recovery where app_id = :appId", nativeQuery = true)
-    void clearSettingsRecovery(@Param("appId") String appId);
-
-    /** Commit preferences and their address together; the checkpoint survives any failed commit. */
-    @Transactional
-    default void commitSettingsChange(InstalledApp app, InstallModels.InstallSettings settings) {
-        save(app);
-        saveSettings(app.appId(), settings);
-        clearSettingsRecovery(app.appId());
-    }
-
     interface LauncherRow {
         String getLauncherId();
         String getName();
@@ -100,41 +79,11 @@ public interface InstalledAppRepository extends JpaRepository<InstalledAppEntity
         return findById(appId).map(InstalledApps::app);
     }
 
-    @Transactional
-    default void completeUninstall(String appId, String message) {
-        recordEvent(appId, "uninstalled", message);
-        deleteApp(appId);
-    }
-
-    default void deleteApp(String appId) {
-        deleteById(appId);
-    }
-
     default void saveOwnershipMetadata(RuntimeModels.InstalledAppOwnershipMetadata metadata) {
         findById(metadata.appId()).ifPresent(entity -> {
             entity.updateOwnership(metadata);
             save(entity);
         });
-    }
-
-    /** Makes a recovered app visible only after its runtime and access have been verified. */
-    @Transactional
-    default void commitRecoveredApp(
-            InstalledApp app,
-            InstallModels.InstallSettings settings,
-            RuntimeModels.InstalledAppOwnershipMetadata ownership) {
-        save(app);
-        saveSettings(app.appId(), settings);
-        saveOwnershipMetadata(ownership);
-    }
-
-    /** Nothing becomes visible until ownership, preferences and setup have all been verified. */
-    @Transactional
-    default void commitInstallation(InstalledApp app, InstallModels.InstallSettings settings,
-            RuntimeModels.InstalledAppOwnershipMetadata ownership, Runnable verifyAndSaveSetup) {
-        commitRecoveredApp(app, settings, ownership);
-        verifyAndSaveSetup.run();
-        recordEvent(app.appId(), "installed", app.appName() + " installed successfully.");
     }
 
     default Optional<RuntimeModels.InstalledAppOwnershipMetadata> ownershipFor(String appId) {
@@ -158,6 +107,16 @@ public interface InstalledAppRepository extends JpaRepository<InstalledAppEntity
             """, nativeQuery = true)
     void updateAccessCheckTimestamps(@Param("appId") String appId,
             @Param("checkedAt") String checkedAt, @Param("reachable") int reachable);
+
+    /** A repair must never re-save a stale copy of the user's access preferences. */
+    @Transactional
+    @Modifying
+    @Query(value = """
+            update installed_app_settings set last_repair_attempt_at = :attemptAt, last_repair_status = :status
+            where app_id = :appId
+            """, nativeQuery = true)
+    void updateRepairStatus(@Param("appId") String appId, @Param("attemptAt") String attemptAt,
+            @Param("status") String status);
 
     default void saveSettings(String appId, InstallModels.InstallSettings settings) {
         upsertSettings(

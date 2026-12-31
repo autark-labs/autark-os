@@ -106,7 +106,7 @@ function MonitoringMetrics({ activity, reliability }: { activity: ActivityLog[] 
         levelData={activity ? buildLevelData(activity) : null}
         metrics={metricsQuery.data}
         reliability={reliability}
-        resourceData={buildResourceData(telemetryByAppId(appState.applicationState))}
+        resourceData={buildResourceData(telemetryByAppId(appState.applicationState), new Map(appState.installedProjects.map(app => [app.id, app.name])))}
       />
     </Suspense>
   </div>;

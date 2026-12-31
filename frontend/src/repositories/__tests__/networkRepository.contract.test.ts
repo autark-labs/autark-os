@@ -36,7 +36,7 @@ test('Tailscale controls share repository queries instead of owning server state
 test('Access uses reviewed Compose jobs and waits for inventory instead of projecting a local move', () => {
   const page = source('src/pages/NetworkPage/NetworkPage.tsx');
   const board = source('src/pages/NetworkPage/ReachabilityMatrix.tsx');
-  assert.match(page, /applicationState\?\.projects/);
+  assert.match(page, /installedProjects/);
   assert.match(board, /useAccessPreview/);
   assert.match(board, /reviewId: review.id/);
   assert.match(board, /useProjectAction/);

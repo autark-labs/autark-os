@@ -205,7 +205,7 @@ public class ManagedStorageContractService {
                 throw new InstallationException("Containers still use this app data.");
             }
             InstalledApp app = new InstalledApp(
-                    appId, appId, "found", appRoot.toString(), metadata.composeProject(), "", metadata.createdAt());
+                    appId, appId, "found", appRoot.toString(), metadata.composeProject(), metadata.createdAt());
             Contract contract = require(app, metadata, false);
             return new CleanupAssessment(true, "Declared app data can be checkpointed before cleanup.",
                     contract.protectedPaths());

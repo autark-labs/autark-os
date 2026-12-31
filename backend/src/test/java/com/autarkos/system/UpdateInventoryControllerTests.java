@@ -12,40 +12,8 @@ import org.junit.jupiter.api.Test;
 
 import com.autarkos.system.UpdateInventoryModels.Snapshot;
 import com.autarkos.system.UpdateInventoryModels.Verification;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 class UpdateInventoryControllerTests {
-
-    @Test
-    void acceptsTheInventoryShapeEmittedBeforeTheContinuityBaseline() throws Exception {
-        String json = """
-                {
-                  "schemaVersion": 1,
-                  "capturedAt": "2026-09-18T12:00:00Z",
-                  "ownerInstanceId": "pos_current",
-                  "runtimeRoot": "/var/lib/autark-os",
-                  "runtimeRootHash": "sha256:runtime",
-                  "managedApps": [{
-                    "catalogAppId": "vaultwarden",
-                    "appInstanceId": "appinst_vault",
-                    "ownerInstanceId": "pos_current",
-                    "runtimePath": "/var/lib/autark-os/apps/vaultwarden",
-                    "composeProject": "autarkos_current_vaultwarden",
-                    "ownershipState": "owned",
-                    "relationship": "managed"
-                  }]
-                }
-                """;
-
-        Snapshot snapshot = new ObjectMapper().findAndRegisterModules().readValue(json, Snapshot.class);
-
-        assertThat(snapshot.schemaVersion()).isEqualTo(1);
-        assertThat(snapshot.identityFileSha256()).isNull();
-        assertThat(snapshot.managedApps()).singleElement().satisfies(app -> {
-            assertThat(app.catalogAppId()).isEqualTo("vaultwarden");
-            assertThat(app.registrationInstalledAt()).isNull();
-        });
-    }
 
     @Test
     void exposesCaptureAndVerificationWithoutReclassifyingInventory() {

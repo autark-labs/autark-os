@@ -2,6 +2,7 @@ import { appDrive } from '@/api/appDrive';
 import { useAppDrives } from '@/repositories/systemRepository';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SetupProgress } from './SetupProgress';
+import { managedApplications } from '@/repositories/applicationStateRepository.logic';
 import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
 import type { ReactNode } from 'react';
 import { CheckCircle2, ChevronLeft, ChevronRight, HardDrive, Loader2, ServerCog, ShieldCheck } from 'lucide-react';
@@ -76,7 +77,7 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
   const readiness = state?.doctor.readiness;
   const isReviewStep = (state?.currentStep ?? 0) >= REVIEW_STEP;
   const canFinish = Boolean(readiness?.canCompleteOnboarding && (!readiness.finishAnywayRequiresAdvanced || advancedFinish));
-  const existing = inventory.applications.filter(app => app.relationship !== 'available');
+  const existing = [...managedApplications(inventory.applicationState), ...inventory.otherApplications];
 
   async function reconnectDrive() {
     setSaving(true);

@@ -1,10 +1,11 @@
 import { expect, test } from 'vitest';
 import { projectZone, type ProjectView } from '@/types/compose';
 
-test('access columns reflect the saved audience, even when the app is stopped or the private link is down', () => {
-  const local = { port: 8080, address: '127.0.0.1', status: 'Stopped' } as ProjectView;
+test('the saved audience survives service stops and private link outages', () => {
+  const local = { audience: 'server', port: 8080, address: '127.0.0.1', status: 'Stopped' } as ProjectView;
   expect(projectZone(local)).toBe('server');
-  expect(projectZone({ ...local, address: '192.168.0.7' })).toBe('lan');
-  expect(projectZone({ ...local, privateAccess: true, privateUrl: null })).toBe('private');
-  expect(projectZone({ ...local, port: 0 })).toBeNull();
+  expect(projectZone({ ...local, audience: 'lan' })).toBe('lan');
+  expect(projectZone({ ...local, audience: 'private', privateUrl: null })).toBe('private');
+  expect(projectZone({ ...local, audience: 'both', privateUrl: null })).toBe('both');
+  expect(projectZone({ ...local, audience: 'none', port: 0 })).toBeNull();
 });

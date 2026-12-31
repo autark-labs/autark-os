@@ -110,7 +110,7 @@ class ManagedStorageContractServiceTests {
         var layout = new com.autarkos.marketplace.runtime.RuntimeLayout(properties);
         var compose = new ComposeRenderer(layout).render(manifest, root,
                 new RuntimeModels.ResolvedRuntimeConfiguration(manifest.runtime().ports(), manifest.accessUrl()));
-        var app = new InstalledApp(manifest.id(), "Paperless", "Ready", root.toString(), "project", manifest.accessUrl(), Instant.now());
+        var app = new InstalledApp(manifest.id(), "Paperless", "Ready", root.toString(), "project", Instant.now());
         var metadata = new RuntimeModels.AppRuntimeMetadata("appinst_archive", manifest.id(), "current-instance", "project",
                 manifest.version(), Instant.now(), ManagedStorageContractService.readComposeMounts(compose));
         var contracts = service(DockerInventorySnapshot.available(Instant.now(), "current-instance", List.of()));
@@ -156,7 +156,7 @@ class ManagedStorageContractServiceTests {
 
     private InstalledApp app(Path appRoot) {
         return new InstalledApp("vaultwarden", "Vaultwarden", "Ready", appRoot.toString(),
-                "autarkos_current_vaultwarden", "http://localhost:8080", Instant.parse("2026-06-20T12:00:00Z"));
+                "autarkos_current_vaultwarden", Instant.parse("2026-06-20T12:00:00Z"));
     }
 
     private RuntimeModels.AppRuntimeMetadata metadata(List<RuntimeModels.ManagedMount> mounts) {

@@ -27,21 +27,8 @@ public class AccessStatusService {
     @Autowired
     public AccessStatusService(ApplicationStateService applicationStateService, TailscaleService tailscaleService,
             @org.springframework.beans.factory.annotation.Value("${server.port:8082}") String port) {
-        this.appViews = () -> applicationStateService.snapshot().applications().stream()
-                        .filter(com.autarkos.apps.ApplicationView::managed)
-                        .map(application -> new ManagedAccessApp(
-                                application.appInstanceId(),
-                                application.name(),
-                                application.runtime() == null || application.runtime().accessRoute() == null
-                                        ? "" : application.runtime().accessRoute().localUrl(),
-                                application.runtime() == null || application.runtime().accessRoute() == null
-                                        ? "" : application.runtime().accessRoute().privateUrl(),
-                                accessState(application),
-                                application.issues()))
-                        .toList();
-        this.tailscaleStatus = tailscaleService::status;
-        this.serverLanUrl = () -> "http://" + com.autarkos.network.HostAddress.lanAddress() + ":" + port;
-        this.clock = Instant::now;
+        this(() -> com.autarkos.apps.ApplicationViews.managed(applicationStateService.snapshot()), tailscaleService::status,
+                () -> "http://" + com.autarkos.network.HostAddress.lanAddress() + ":" + port, Instant::now);
     }
 
     public AccessStatusService(
@@ -49,14 +36,23 @@ public class AccessStatusService {
             Supplier<TailscaleStatus> tailscaleStatus,
             Supplier<String> serverLanUrl,
             Supplier<Instant> clock) {
-        this.appViews = () -> appViews.get().stream().map(app -> new ManagedAccessApp(
-                app.appInstanceId(), app.name(),
-                app.runtime() == null || app.runtime().accessRoute() == null ? "" : app.runtime().accessRoute().localUrl(),
-                app.runtime() == null || app.runtime().accessRoute() == null ? "" : app.runtime().accessRoute().privateUrl(),
-                accessState(app), app.issues())).toList();
+        this.appViews = () -> appViews.get().stream().map(AccessStatusService::managedAccess).toList();
         this.tailscaleStatus = tailscaleStatus;
         this.serverLanUrl = serverLanUrl;
         this.clock = clock;
+    }
+
+    private static ManagedAccessApp managedAccess(ApplicationView app) {
+        var runtime = app.runtime();
+        var route = runtime == null ? null : runtime.accessRoute();
+        var health = runtime == null ? null : runtime.healthSnapshot();
+        boolean reachable = health != null ? "reachable".equals(health.localAccessStatus())
+                : route != null && (hasText(route.localUrl()) || hasText(route.privateUrl()));
+        String open = app.availableActions().stream().filter(a -> "open".equals(a.id()) && !a.disabled())
+                .map(com.autarkos.apps.ApplicationAction::href).filter(AccessStatusService::hasText)
+                .findFirst().orElse(null);
+        return new ManagedAccessApp(app.appInstanceId(), app.name(), route == null ? null : route.localUrl(),
+                route == null ? null : route.privateUrl(), open, reachable, accessState(app), app.issues());
     }
 
     private static String accessState(ApplicationView application) {
@@ -64,6 +60,9 @@ public class AccessStatusService {
             return "not_ready";
         }
         var route = application.runtime().accessRoute();
+        if ("stopped".equals(route.privateLinkStatus()) || "unavailable".equals(route.privateLinkStatus())) {
+            return "not_ready";
+        }
         if ("verified".equals(route.privateLinkStatus()) && hasText(route.privateUrl())) {
             return "private_ready";
         }
@@ -103,7 +102,7 @@ public class AccessStatusService {
                 app.name(),
                 clean(app.localUrl()),
                 clean(app.privateUrl()),
-                List.of("local_ready", "private_ready", "private_waiting", "private_needs_setup").contains(app.accessState()),
+                app.reachable(),
                 null);
     }
 
@@ -187,12 +186,12 @@ public class AccessStatusService {
             actions.add(AutarkOsAction.route("open-tailscale-setup", "Set up Tailscale", "/access?tab=advanced"));
         }
         apps.stream()
-                .filter(app -> hasText(app.localUrl()) || hasText(app.privateUrl()))
+                .filter(app -> hasText(app.openUrl()))
                 .limit(3)
                 .map(app -> AutarkOsAction.get(
                         "open-" + app.appInstanceId(),
                         "Open " + app.name(),
-                        "private_ready".equals(app.accessState()) && hasText(app.privateUrl()) ? app.privateUrl() : app.localUrl()))
+                        app.openUrl()))
                 .forEach(actions::add);
         return actions;
     }
@@ -225,6 +224,8 @@ public class AccessStatusService {
             String name,
             String localUrl,
             String privateUrl,
+            String openUrl,
+            boolean reachable,
             String accessState,
             List<AutarkOsIssue> issues) {
     }

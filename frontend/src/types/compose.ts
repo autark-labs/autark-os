@@ -1,6 +1,7 @@
 import { appBrowserAccessReason } from '@/lib/appBrowserAccess';
+import type { AppAccessRoute } from './app';
 
-export type ProjectAudience = 'server' | 'lan' | 'private';
+export type ProjectAudience = 'server' | 'lan' | 'private' | 'both';
 
 export type ProjectField = {
   key: string;
@@ -78,6 +79,8 @@ export type ProjectReview = {
 };
 
 export type ProjectView = {
+  audience: ProjectAudience | 'none';
+  accessRoute: AppAccessRoute | null;
   id: string;
   name: string;
   status: string;
@@ -98,27 +101,30 @@ export type ProjectView = {
 export type ProjectAction =
   | { reviewId: string; projectId?: string; manageYaml?: boolean }
   | { id: string; action: 'delete'; name: string; confirmed: true }
-  | { id: string; action: 'start' | 'stop' | 'restart' | 'remove' };
+  | { id: string; action: 'start' | 'stop' | 'restart' | 'remove' | 'repair' };
 
 export function projectZone(project: ProjectView): ProjectAudience | null {
-  if (!project.port) return null;
-  if (project.privateAccess) return 'private';
-  return project.address === '127.0.0.1' ? 'server' : 'lan';
+  return project.audience === 'none' ? null : project.audience;
 }
 
 export function projectAudience(project: ProjectView) {
   const zone = projectZone(project);
-  return zone ? { private: 'Tailscale', server: 'Server only', lan: 'Home network' }[zone] : 'No web page';
+  return zone ? { private: 'Tailscale', server: 'Server only', lan: 'Home network', both: 'Home network and Tailscale' }[zone] : 'No web page';
 }
 
-// A dashboard behind a proxy does not tell us which LAN the browser can reach.
-// Keep the explicit LAN choice in Manage instead of guessing a forwarded port.
-export function projectUrl(project: ProjectView, host = window.location.hostname) {
-  if (project.status !== 'Running' || project.accessIssue || !project.port || !project.address) return null;
-  if (project.privateAccess) return project.privateUrl ?? null;
-  const url = 'http://' + project.address + ':' + project.port;
-  if (project.address === '127.0.0.1') return appBrowserAccessReason(url, host) ? null : url;
-  return host === project.address ? url : null;
+// The server chooses the primary link. A browser on another computer cannot open its loopback address.
+export function projectLinks(project: ProjectView, host?: string) {
+  const route = project.status === 'Running' ? project.accessRoute : null;
+  const local = route?.localUrl ?? null;
+  const privateUrl = route?.privateLinkStatus === 'verified' ? route.privateUrl : null;
+  const primary = route?.primaryOpenUrl;
+  const requiresPrivate = project.audience === 'private' || project.audience === 'both';
+  return {
+    open: primary && (!requiresPrivate || primary === privateUrl) && !appBrowserAccessReason(primary, host) ? primary : null,
+    privateUrl,
+    local: project.audience === 'private' ? null : local,
+    openLocal: local && project.audience !== 'private' && !appBrowserAccessReason(local, host) ? local : null,
+  };
 }
 
 export type ProjectUsage = { cpuPercent: number; memoryBytes: number };

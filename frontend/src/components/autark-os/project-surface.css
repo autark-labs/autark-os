@@ -113,7 +113,7 @@
 }
 .access-options {
   display: grid;
-  grid-template-columns: 1.05fr 1.25fr 1fr;
+  grid-template-columns: 1.05fr 1.25fr 1fr 0.75fr;
   gap: 3px;
   padding: 3px;
   margin-block: 0.5rem;
@@ -175,6 +175,9 @@
   }
 }
 @media (max-width: 420px) {
+  .access-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .project-scroll {
     font-size: 0.8125rem;
     scrollbar-gutter: auto;

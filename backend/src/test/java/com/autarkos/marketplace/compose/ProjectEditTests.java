@@ -52,7 +52,7 @@ class ProjectEditTests {
         owner = new DockerOwnershipService(() -> new AutarkOsIdentity("instance", "test", root.toString(),
                 "hash", Instant.now(), 1), () -> "test", false);
         project = owner.composeProject(ID);
-        projects = new ComposeProjects(layout, owner, inventory, docker, commands, tailscale, new ProjectVolumes(commands, owner));
+        projects = new ComposeProjects(layout, owner, inventory, docker, commands, tailscale, new ProjectVolumes(commands, owner), RegistryFixture.open(root));
         var draft = new ProjectTemplates.Draft("homebox", null, null, null, null, null, null, null, false, false, null);
         projects.create(ID, templates.resolve(draft, "127.0.0.1", i -> 18080), "homebox");
         dir = root.resolve("projects").resolve(ID);
@@ -111,7 +111,8 @@ class ProjectEditTests {
         routes(LINK);
         assertThatThrownBy(() -> projects.access.preview(saved.plan(), null)).hasMessageContaining("Another Tailscale link");
         var lan = ComposePlan.build("LAN", saved.plan().editableYaml(), Map.of(), null, "192.168.1.2", i -> i);
-        assertThatThrownBy(() -> projects.access.preview(lan, null)).hasMessageContaining("server-local");
+        routes();
+        assertThat(projects.access.preview(lan, null).audience()).isEqualTo("both");
         verify(tailscale, never()).serveHttps(anyInt());
     }
 
@@ -120,10 +121,15 @@ class ProjectEditTests {
         assertThat(projects.views(running("127.0.0.1:18081->7745/tcp")).getFirst().accessIssue()).contains("port");
         var broker = templates.resolve(new ProjectTemplates.Draft("mosquitto", null, null, null, null, null, null, null,
                 false, false, null), "127.0.0.1", i -> i);
-        var other = new ComposeProjects.Registration(ID, saved.instance(), broker, saved.checksum(), "mosquitto", saved.revision());
-        Files.write(dir.resolve("project.json"), new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(other));
-        var view = projects.views(running("1883/tcp, 8883/tcp")).getFirst();
-        assertThat(view.internalPorts()).containsExactly("inventory:1883/tcp", "inventory:8883/tcp");
+        projects.delete(ID, saved.revision());
+        projects.create(ID, broker, "mosquitto");
+        var service = container("broker", "Up", DockerResourceOwnership.OWNED);
+        var observed = new HostDockerContainer("broker", "image", "Up", service.observed().labels(), "1883/tcp, 8883/tcp");
+        var live = DockerInventorySnapshot.available(Instant.now(), "instance",
+                List.of(new DockerInventorySnapshot.Container(observed, service.classification())));
+        var view = projects.views(live).getFirst();
+        assertThat(view.status()).isEqualTo("Running");
+        assertThat(view.internalPorts()).containsExactly("broker:1883/tcp", "broker:8883/tcp");
         assertThat(view.port()).isZero();
         verifyNoInteractions(tailscale);
     }
@@ -161,6 +167,43 @@ class ProjectEditTests {
     }
 
     @Test
+    void combinedAccessSurvivesReloadAndRemovingLanRemovesItsDockerBinding() throws Exception {
+        try (var host = mockStatic(com.autarkos.network.HostAddress.class)) {
+            host.when(com.autarkos.network.HostAddress::lanAddress).thenReturn("192.168.1.10");
+            routes();
+            var both = projects.access.preview(saved.plan().withAddress("192.168.1.10"), null);
+            var loopback = running("127.0.0.1:18080->7745/tcp");
+            var dual = running("192.168.1.10:18080->7745/tcp, 127.0.0.1:18080->7745/tcp");
+            when(inventory.requireFresh()).thenReturn(loopback, loopback, dual);
+            when(docker.up(any(), eq(project))).thenReturn(OK);
+            when(tailscale.serveHttps(18080)).thenReturn(new TailscaleServeResult(true, URL, "", List.of()));
+            projects.redeploy(ID, saved.revision(), both, false);
+            routes(LINK);
+            var current = projects.current(ID, null);
+            assertThat(current.plan().audience()).isEqualTo("both");
+            assertThat(Files.readString(dir.resolve("compose.yaml")))
+                    .contains("192.168.1.10:18080:7745", "127.0.0.1:18080:7745").doesNotContain("0.0.0.0");
+            var route = projects.views(dual).getFirst().accessRoute();
+            assertThat(route.primaryOpenUrl()).isEqualTo(URL);
+            assertThat(route.localUrl()).isEqualTo("http://192.168.1.10:18080");
+            assertThat(projects.views(loopback).getFirst().accessRoute().primaryOpenUrl()).isNull();
+            routes();
+            var missing = projects.views(dual).getFirst().accessRoute();
+            assertThat(missing.privateLinkStatus()).isEqualTo("missing");
+            assertThat(missing.primaryOpenUrl()).isNull();
+            assertThat(missing.localUrl()).isEqualTo(route.localUrl());
+            routes(LINK);
+            when(inventory.requireFresh()).thenReturn(dual, dual, loopback);
+            projects.redeploy(ID, current.revision(), current.plan().withAddress("127.0.0.1").withPrivateUrl(URL), false);
+            verify(docker, times(2)).up(any(), eq(project));
+            assertThat(Files.readString(dir.resolve("compose.yaml"))).doesNotContain("192.168.1.10");
+            var restricted = projects.views(loopback).getFirst().accessRoute();
+            assertThat(restricted.primaryOpenUrl()).isEqualTo(URL);
+            assertThat(restricted.localUrl()).isNull();
+        }
+    }
+
+    @Test
     void switchingToPrivateOnLoopbackChangesOnlyTheProxy() throws Exception {
         routes();
         when(inventory.requireFresh()).thenReturn(running("127.0.0.1:18080->7745/tcp"));
@@ -195,14 +238,14 @@ class ProjectEditTests {
         routes(LINK);
         when(tailscale.disableHttps(18080, 18080)).thenReturn(success);
         projects.apply(ID, "stop");
-        assertThat(dir.resolve("private-link")).doesNotExist();
+        assertThat(RegistryFixture.open(root).ownsLink(ID, URL)).isFalse();
         routes();
         projects.apply(ID, "start");
         verify(tailscale, times(2)).serveHttps(18080);
         routes(LINK);
         projects.redeploy(ID, installed.revision(), saved.plan());
         assertThat(projects.views(live).getFirst().privateAccess()).isFalse();
-        assertThat(dir.resolve("private-link")).doesNotExist();
+        assertThat(RegistryFixture.open(root).ownsLink(ID, URL)).isFalse();
     }
 
     @Test
@@ -226,12 +269,12 @@ class ProjectEditTests {
         var current = projects.stopped(ID);
         assertThat(projects.views(stopped).getFirst().accessIssue()).contains("retry link removal");
         assertThatThrownBy(() -> projects.delete(ID, current.revision())).hasMessageContaining("private link");
-        assertThat(dir.resolve("private-link")).exists();
+        assertThat(RegistryFixture.open(root).ownsLink(ID, URL)).isTrue();
         verify(docker, never()).down(any(), any());
         routes(LINK);
         when(tailscale.disableHttps(18080, 18080)).thenReturn(success);
         projects.apply(ID, "stop");
-        assertThat(dir.resolve("private-link")).doesNotExist();
+        assertThat(RegistryFixture.open(root).ownsLink(ID, URL)).isFalse();
         assertThat(projects.views(stopped).getFirst().accessIssue()).isNull();
     }
 
