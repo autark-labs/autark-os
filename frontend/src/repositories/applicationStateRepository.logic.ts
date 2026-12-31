@@ -1,4 +1,6 @@
-import type { AppRuntimeView, AppTelemetry } from '@/types/app';
+import type { AppRuntimeView } from '@/types/app';
+import type { AutarkOsJob } from '@/types/jobs';
+import { activeJobs, ALL_PROJECTS } from './jobRepository.logic';
 import type { ProjectView } from '@/types/compose';
 import type { ApplicationState, ApplicationStateFreshness, ApplicationView } from '@/types/applicationState';
 
@@ -27,12 +29,19 @@ export function managedApplications(state?: ApplicationState | null) {
   return applications(state).filter(isManagedApplication);
 }
 
-export function managedProjects(state?: ApplicationState | null) {
+export function completeOperation(jobs?: AutarkOsJob[]) {
+  const job = activeJobs(jobs, ['backup', 'backup_restore']).find(job =>
+    job.subjectId === ALL_PROJECTS && !job.steps.some(step => step.id === 'delete-backup'));
+  if (!job) return null;
+  return job.type === 'backup_restore' ? 'Restoring' : 'Creating backup';
+}
+
+export function managedProjects(state?: ApplicationState | null, complete: string | null = null) {
   return managedApplications(state).map(app => ({
     ...app.project,
     hiddenFromHome: Boolean(app.hiddenFromHome),
     appInstanceId: app.appInstanceId,
-    activeOperation: ['idle', 'failed'].includes(app.operation.kind) ? null : app.operation.label || 'Updating',
+    activeOperation: complete ?? (['idle', 'failed'].includes(app.operation.kind) ? null : app.operation.label || 'Updating'),
     autoRepairEnabled: app.runtime.settings?.autoRepairEnabled === true,
     repairAvailable: app.availableActions.some(action => action.id === 'repair' && !action.disabled),
   }));
@@ -98,14 +107,6 @@ export function applicationStateFreshness(
   };
 }
 
-export function telemetryByAppId(state?: ApplicationState | null): Record<string, AppTelemetry> {
-  return Object.fromEntries(managedApplications(state).map(({ id, runtime }) => [id, runtime?.telemetry ?? unavailableTelemetry()]));
-}
-
 export function catalogAppIsManaged(state: ApplicationState | null | undefined, catalogAppId?: string | null) {
   return Boolean(catalogAppId && managedProjects(state).some(project => project.template === catalogAppId));
-}
-
-function unavailableTelemetry(): AppTelemetry {
-  return { cpuPercent: 'Unavailable', memoryUsage: 'Unavailable', memoryPercent: 'Unavailable', networkIo: 'Unavailable', blockIo: 'Unavailable', checkedAt: '' };
 }

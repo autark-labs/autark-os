@@ -1,5 +1,7 @@
 import type { AutarkOsJob, AutarkOsJobStep } from '@/types/jobs';
 
+export const ALL_PROJECTS = 'autark-all-projects';
+
 const TERMINAL_JOB_STATUSES = new Set(['succeeded', 'failed', 'cancelled']);
 
 export function failureSuperseded(job: AutarkOsJob, matchingJobs: AutarkOsJob[]) {

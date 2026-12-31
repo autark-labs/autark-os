@@ -1,5 +1,5 @@
 import type { ActivityLog } from '@/types/activity';
-import type { AppTelemetry } from '@/types/app';
+import type { ProjectSamples } from '@/types/compose';
 import type { AppMetricSample, HostMetricSample } from '@/types/monitoring';
 
 type CountPoint = {
@@ -41,14 +41,16 @@ export function buildLevelData(events: ActivityLog[]): CountPoint[] {
   }));
 }
 
-export function buildResourceData(telemetryByAppId: Record<string, AppTelemetry>, names: Map<string, string>): ResourcePoint[] {
-  return Object.entries(telemetryByAppId)
-    .map(([appId, telemetry]) => ({
-      label: (names.get(appId) || 'App').slice(0, 14),
-      cpu: clamp(parsePercent(telemetry.cpuPercent)),
-      memory: clamp(parsePercent(telemetry.memoryPercent)),
-    }))
-    .filter((point) => point.cpu > 0 || point.memory > 0)
+export function buildResourceData(samples: ProjectSamples | undefined, apps: { id: string; name: string }[], totalMemory: number): ResourcePoint[] {
+  return apps.flatMap(app => {
+    const sample = samples?.[app.id]?.at(-1);
+    if (!sample) return [];
+    return [{
+      label: app.name.slice(0, 14),
+      cpu: clamp(sample.cpuPercent),
+      memory: totalMemory > 0 ? clamp(Math.round(1000 * sample.memoryBytes / totalMemory) / 10) : 0,
+    }];
+  })
     .sort((left, right) => (right.cpu + right.memory) - (left.cpu + left.memory))
     .slice(0, 6);
 }
@@ -104,11 +106,6 @@ function formatTime(value?: string | null) {
     hour: 'numeric',
     minute: '2-digit',
   }).format(new Date(value));
-}
-
-function parsePercent(value: string) {
-  const parsed = Number.parseFloat(String(value).replace('%', '').trim());
-  return Number.isFinite(parsed) ? parsed : 0;
 }
 
 function clamp(value: number) {

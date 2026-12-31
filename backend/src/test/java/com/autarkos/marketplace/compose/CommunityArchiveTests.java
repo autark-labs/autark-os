@@ -74,6 +74,7 @@ class CommunityArchiveTests {
         assertThat(task.secrets()).containsExactly("KEY");
         verifyNoInteractions(jobs);
         verify(projects).reservedPorts();
+        verify(projects, atLeastOnce()).hasTemplate(anyString());
         verifyNoMoreInteractions(projects);
     }
 

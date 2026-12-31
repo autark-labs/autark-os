@@ -253,7 +253,7 @@ test('Home and Activity share the running job and return keyboard focus on mobil
   await installMockApi(page, 'ready');
   await page.goto('/home');
   const activity = page.getByRole('region', { name: 'Home activity' });
-  await expect(activity).toContainText('Creating the encrypted archive.');
+  await expect(activity).toContainText('Copying app data.');
   const progress = activity.getByRole('button', { name: 'View progress' });
   await progress.press('Enter');
   await expect(page.getByRole('tab', { name: 'Now' })).toHaveAttribute('aria-selected', 'true');

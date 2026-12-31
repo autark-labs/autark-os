@@ -9,6 +9,7 @@ import { ActivityAPIClient } from '@/api/ActivityAPIClient';
 import { httpClient } from '@/api/httpClient';
 import { FeedbackIcon } from './JobFeedback';
 import { CancelQueuedInstall } from './CancelQueuedInstall';
+import { ALL_PROJECTS } from '@/repositories/jobRepository.logic';
 import { invalidateApplicationState } from '@/repositories/applicationStateRepository';
 import { invalidateDiscoverQueries, usageKey } from '@/repositories/discoverRepository';
 import { invalidateStorageQueries } from '@/repositories/storageRepository';
@@ -92,7 +93,7 @@ function useNotificationState() {
       previousJobs.current.set(job.jobId, job.status);
       if ((previous === 'queued' || previous === 'running') && terminalJob(job)) {
         if (job.type === 'install_app') installsChanged = true;
-        if (job.subjectId?.startsWith('project-')) projectsChanged = true;
+        if (job.subjectId?.startsWith('project-') || job.subjectId === ALL_PROJECTS) projectsChanged = true;
         if (job.type === 'prepare_private_access') {
           void invalidateNetworkQueries(queryClient);
           void queryClient.invalidateQueries({ queryKey: systemQueryKeys.all });

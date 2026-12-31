@@ -183,7 +183,7 @@ class SystemSummaryServiceTests {
                 null, null, Instant.parse("2026-06-20T12:30:00Z"), "", backupState,
                 null, null, null, null, null, List.of(), null, List.of(), null);
         return new ApplicationView(
-                catalogAppId, name, "General", "", "", "", ApplicationRelationship.MANAGED, "installable",
+                catalogAppId, name, "General", "", "", "", ApplicationRelationship.MANAGED, catalogAppId,
                 appInstanceId, AppOperationView.idle(), issues, "Installed", "Managed", "success", "success",
                 new ApplicationAction("manage", "Manage", "route", "/apps", null, false, ""), List.of(), runtime, null, List.of(), false);
     }

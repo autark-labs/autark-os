@@ -1,3 +1,4 @@
+import { useAutarkOsJobsQuery } from './jobRepository';
 import { useMemo } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { ApplicationStateAPIClient } from '@/api/ApplicationStateAPIClient';
@@ -5,13 +6,13 @@ import type { ApplicationState, ApplicationStateFreshness, ApplicationView } fro
 import {
   applications,
   managedProjects,
+  completeOperation,
   otherApplications,
   visibleInventory,
   applicationStateFreshness,
   applicationStateQueryKey,
   applicationStateUpdatedAt,
   catalogAppIsManaged,
-  telemetryByAppId,
 } from './applicationStateRepository.logic';
 
 export {
@@ -20,7 +21,6 @@ export {
   applicationStateQueryKey,
   applicationStateUpdatedAt,
   catalogAppIsManaged,
-  telemetryByAppId,
 };
 
 export type ApplicationStateRepositoryView = {
@@ -65,18 +65,24 @@ export function useApplicationStateRepository(): ApplicationStateRepositoryView 
   applicationState: ApplicationState | undefined;
   installedProjects: ReturnType<typeof managedProjects>;
   otherApplications: ApplicationView[];
+  blockedRegistrations: ApplicationView[];
+  completeOperation: string | null;
   isFetching: boolean;
   refresh: () => Promise<ApplicationState | undefined>;
 } {
   const query = useApplicationStateQuery();
+  const complete = completeOperation(useAutarkOsJobsQuery().data);
   const queryClient = useQueryClient();
   const freshness = applicationStateFreshness(query.data, { transportError: query.error });
   const state = useMemo(() => visibleInventory(query.data, freshness.phase), [query.data, freshness.phase]);
+  const other = useMemo(() => otherApplications(state), [state]);
   return {
     applicationState: state,
     applications: applications(state),
-    installedProjects: useMemo(() => managedProjects(state), [state]),
-    otherApplications: useMemo(() => otherApplications(state), [state]),
+    installedProjects: useMemo(() => managedProjects(state, complete), [state, complete]),
+    completeOperation: complete,
+    otherApplications: other,
+    blockedRegistrations: other.filter(app => app.relationship === 'blocked' && !app.evidence),
     freshness,
     get isFetching() { return query.isFetching; },
     refresh: async () => {

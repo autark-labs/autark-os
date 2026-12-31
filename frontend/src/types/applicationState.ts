@@ -2,7 +2,6 @@ import type { AppRuntimeView, AutarkOsIssue, BackendAppOperationState } from './
 import type { ProjectView } from './compose';
 
 export type ApplicationRelationship = 'managed' | 'recovery_required' | 'blocked' | 'available';
-export type CatalogAvailability = 'installable' | 'unavailable_in_beta' | string;
 export type ApplicationTone = 'neutral' | 'success' | 'warning' | 'danger' | 'muted' | string;
 
 export type ApplicationEvidence = {
@@ -41,7 +40,7 @@ export type ApplicationView = {
   summary: string;
   description: string;
   relationship: ApplicationRelationship;
-  catalogAvailability: CatalogAvailability;
+  catalogAppId: string | null;
   appInstanceId: string;
   operation: BackendAppOperationState;
   issues: AutarkOsIssue[];

@@ -91,7 +91,6 @@ class AppGuardianServiceTests {
             assertThat(job.type()).isEqualTo(AutarkOsStates.JobType.REPAIR_APP);
             assertThat(job.status()).isEqualTo("succeeded");
         });
-        verify(state).refreshInBackground();
     }
 
     @Test

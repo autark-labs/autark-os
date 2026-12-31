@@ -85,7 +85,7 @@ function initialDraft({ installed, source, template }: Props): ProjectDraft {
 function ProjectWorkflow(props: Props) {
   const { template, installed, close } = props;
   const preview = useProjectPreview();
-  const { freshness } = useApplicationStateRepository();
+  const { freshness, completeOperation } = useApplicationStateRepository();
   const install = useProjectAction();
   const [draft, setDraft] = useState(() => initialDraft(props));
   const [review, setReview] = useState<Review>();
@@ -154,7 +154,9 @@ function ProjectWorkflow(props: Props) {
   }
 
   const pending = preview.isPending || install.isPending;
-  const lockReason = !freshness.isCurrent
+  const lockReason = completeOperation
+    ? 'Wait for the complete backup or restore to finish.'
+    : !freshness.isCurrent
     ? 'Refresh app information before proceeding.'
     : checkingImage
       ? 'Checking image compatibility…'

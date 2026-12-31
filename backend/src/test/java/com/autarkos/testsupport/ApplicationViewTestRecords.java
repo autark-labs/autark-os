@@ -16,7 +16,7 @@ public final class ApplicationViewTestRecords {
     public static ApplicationView managed(AppRuntimeView runtime) {
         return new ApplicationView(
                 runtime.appId(), runtime.appName(), runtime.category(), runtime.image(), runtime.description(), runtime.description(),
-                ApplicationRelationship.MANAGED, "installable", runtime.appId(), AppOperationView.idle(), List.of(),
+                ApplicationRelationship.MANAGED, runtime.project() == null ? null : runtime.project().template(), runtime.appId(), AppOperationView.idle(), List.of(),
                 "Installed", "Managed by this Autark-OS instance.", "success", "success",
                 new ApplicationAction("manage", "Manage", "route", "/apps", null, false, ""), List.of(), runtime, null, List.of(), false);
     }

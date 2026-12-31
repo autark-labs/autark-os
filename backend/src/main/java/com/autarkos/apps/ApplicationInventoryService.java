@@ -43,7 +43,8 @@ public class ApplicationInventoryService {
             var issues = issues(runtime, operation);
             String tone = issues.isEmpty() ? "success" : "warning";
             result.put(id, new ApplicationView(id, runtime.appName(), runtime.category(), runtime.image(),
-                    runtime.description(), runtime.description(), ApplicationRelationship.MANAGED, "installed", id,
+                    runtime.description(), runtime.description(), ApplicationRelationship.MANAGED,
+                    runtime.project() == null ? null : runtime.project().template(), id,
                     operation, issues, "Installed", "Managed by this Autark-OS installation.", tone, tone,
                     manage, managedActions(runtime, operation, manage), runtime, null, shortcuts, shortcuts.isEmpty()));
         }
@@ -52,8 +53,11 @@ public class ApplicationInventoryService {
             if (result.containsKey(id)) continue;
             var review = new ApplicationAction("review_existing", "Review in Diagnostics", "route",
                     "/diagnostics", null, false, "");
+            // Even when the deployment cannot be trusted, its SQLite registration reserves the template.
+            String template = repository.ownershipFor(id).map(row -> row.catalogAppId())
+                    .filter(value -> !id.equals(value) && !value.isBlank()).orElse(null);
             result.put(id, new ApplicationView(id, registration.appName(), "Apps", "", "", "",
-                    ApplicationRelationship.BLOCKED, "unavailable", "", AppOperationView.idle(), List.of(),
+                    ApplicationRelationship.BLOCKED, template, "", AppOperationView.idle(), List.of(),
                     "Ownership unverified", "Check registration and storage in Diagnostics.", "warning", "warning",
                     review, List.of(review), null, null, List.of(), false));
         }
@@ -69,7 +73,7 @@ public class ApplicationInventoryService {
             var review = new ApplicationAction("review_existing", "Review existing service", "route",
                     "/apps?review=" + encode(id), null, false, "");
             result.put(id, new ApplicationView(id, service.displayName(), "Apps", metadata.getOrDefault("image", ""),
-                    details.summary(), details.summary(), ApplicationRelationship.BLOCKED, "unavailable", "",
+                    details.summary(), details.summary(), ApplicationRelationship.BLOCKED, id, "",
                     AppOperationView.idle(), List.of(), details.statusLabel(), details.summary(), "warning", "warning",
                     review, List.of(review), null, details, List.of(), false));
         }

@@ -30,10 +30,10 @@ test('Monitoring view models group activity by visible category and level', () =
 
 test('Monitoring resource view model clamps telemetry and sorts highest resource users', () => {
   const resourceData = buildResourceData({
-    'project-001': telemetry('140%', '2%'),
-    homepage: telemetry('5%', '80%'),
-    idle: telemetry('0%', '0%'),
-  }, new Map([['project-001', 'Vaultwarden'], ['homepage', 'Homepage']]));
+    'project-001': [{ cpuPercent: 0, memoryBytes: 0 }, { cpuPercent: 140, memoryBytes: 2 }],
+    homepage: [{ cpuPercent: 5, memoryBytes: 80 }],
+    removed: [{ cpuPercent: 98, memoryBytes: 90 }],
+  }, [{ id: 'project-001', name: 'Vaultwarden' }, { id: 'homepage', name: 'Homepage' }, { id: 'missing', name: 'Missing' }], 100);
 
   assert.deepEqual(resourceData, [
     { label: 'Vaultwarden', cpu: 100, memory: 2 },
@@ -67,17 +67,6 @@ function event(overrides = {}) {
     message: '',
     createdAt: '2026-06-21T12:00:00Z',
     ...overrides,
-  };
-}
-
-function telemetry(cpuPercent, memoryPercent) {
-  return {
-    cpuPercent,
-    memoryPercent,
-    memoryUsage: '',
-    networkIo: '',
-    blockIo: '',
-    checkedAt: '2026-06-21T12:00:00Z',
   };
 }
 

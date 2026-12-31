@@ -16,10 +16,11 @@ type Props = {
 };
 
 export function HomeHero({ summary, refreshError, onRefresh, refreshing, freeSpace }: Props) {
-  const { installedProjects: apps, freshness } = useApplicationStateRepository();
+  const { installedProjects: apps, blockedRegistrations, freshness } = useApplicationStateRepository();
   const count = apps.filter(app => app.status === 'Running').length;
   const hasInventory = freshness.hasUsableData && freshness.phase !== 'stale';
-  const needsReview = summary && (summary.issues.length > 0 || !summary.setup.complete);
+  const blocked = blockedRegistrations.length;
+  const needsReview = summary && (blocked > 0 || summary.issues.length > 0 || !summary.setup.complete);
   const status = refreshError
     ? summary
       ? 'Refresh paused'
@@ -29,7 +30,7 @@ export function HomeHero({ summary, refreshError, onRefresh, refreshing, freeSpa
       : needsReview
         ? 'Needs review'
         : 'System healthy';
-  const empty = hasInventory && !apps.length;
+  const empty = hasInventory && !apps.length && !blocked;
   const device = summary?.deviceName || 'Autark-OS';
   return (
     <header className="home-hero relative isolate overflow-hidden rounded-3xl bg-indigo-950 text-white">
@@ -46,7 +47,9 @@ export function HomeHero({ summary, refreshError, onRefresh, refreshing, freeSpa
               : 'App status unavailable'
             : empty
               ? 'Choose your first app in Discover.'
-              : `${count} of ${apps.length} apps running`}
+              : blocked
+                ? blocked + (blocked === 1 ? ' installation needs review' : ' installations need review')
+                : count + ' of ' + apps.length + ' apps running'}
           {!empty && freeSpace && (
             <span>
               <span className="mr-2 hidden sm:inline">·</span>

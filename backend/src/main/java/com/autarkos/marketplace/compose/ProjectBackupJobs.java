@@ -37,8 +37,6 @@ record ProjectBackupJobs(RecoveryOperationCoordinator recovery, AutarkOsJobServi
                         : "Could not finish this operation. Check storage and app status before retrying.";
                 if (failure.getSuppressed().length > 0) message += " Check the app in My Apps before resuming use.";
                 return AutarkOsJobOutcome.failed(message, List.of(AutarkOsJobStep.failed(step, label, message)));
-            } finally {
-                if (operation != Operation.BACKUP_RETENTION) state.refreshNowExclusively();
             }
         });
         return onceKey == null

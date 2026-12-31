@@ -14,7 +14,7 @@ public record ApplicationView(
         String summary,
         String description,
         ApplicationRelationship relationship,
-        String catalogAvailability,
+        String catalogAppId,
         String appInstanceId,
         AppOperationView operation,
         List<AutarkOsIssue> issues,

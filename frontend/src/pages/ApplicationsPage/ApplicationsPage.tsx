@@ -124,6 +124,7 @@ export function ApplicationsPage() {
   const [filter, setFilter] = useState('');
   const [params, setParams] = useSearchParams();
   const projects = state.installedProjects;
+  const found = state.otherApplications.filter(app => !state.blockedRegistrations.includes(app));
   const focus = params.get('focus')?.replace(/^managed:/, '') ?? params.get('review');
   const selected = projects.find(app => app.id === focus);
   const templates = new Map(catalog.data?.map(t => [t.id, t]));
@@ -181,13 +182,21 @@ export function ApplicationsPage() {
       </ExtensionActionTarget>
       <ApplicationStateContent>
         {stale && <p role="alert">Showing the last known status. Refresh before managing apps.</p>}
-        {!!state.otherApplications.length && (
+        {!!state.blockedRegistrations.length && (
+          <ProjectPanel tone="warning">
+            <h2 className="font-semibold">Installations needing review</h2>
+            <p className="my-2 text-sm">Autark could not verify these installations. Controls are paused to protect your files.</p>
+            {state.blockedRegistrations.map(app => <p key={app.id}>{app.name} · {app.relationshipLabel}</p>)}
+            <Link className="underline" to="/diagnostics">Review in Diagnostics</Link>
+          </ProjectPanel>
+        )}
+        {!!found.length && (
           <ProjectPanel tone="warning">
             <h2 className="font-semibold">Found on this server</h2>
             <p className="my-2 text-sm">
               These resources are outside the current Compose library. Their files and containers have been left in place.
             </p>
-            {state.otherApplications.map(app => (
+            {found.map(app => (
               <div key={app.id}>
                 <p>{app.name} · {app.relationshipLabel}</p>
                 {focus === app.id && <p className="text-sm">{app.relationshipDescription}</p>}
@@ -196,7 +205,7 @@ export function ApplicationsPage() {
             ))}
           </ProjectPanel>
         )}
-        {!projects.length && !pending.length && (
+        {!projects.length && !pending.length && !state.blockedRegistrations.length && (
           <ProjectPanel className="grid justify-items-center gap-3 py-12 text-center">
             <AppWindow className="size-10 text-primary" />
             <h2 className="text-xl font-semibold">No apps installed yet</h2>

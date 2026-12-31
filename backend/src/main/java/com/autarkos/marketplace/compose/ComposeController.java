@@ -182,9 +182,9 @@ class ComposeController {
             installing.keySet().retainAll(active);
         }
         if (template == null) return;
-        require(installing.values().stream().noneMatch(r -> template.equals(r.template()))
-                && inventory.projects().stream().noneMatch(p -> template.equals(p.template()))
-                && inventory.applications().stream().noneMatch(a -> template.equals(a.id())),
+        // A just-committed registration may precede its inventory refresh.
+        require(!projects.hasTemplate(template) && installing.values().stream().noneMatch(r -> template.equals(r.template()))
+                && inventory.applications().stream().noneMatch(a -> template.equals(a.catalogAppId()) || template.equals(a.id())),
                 "This app is already queued or present. Check My Apps.");
     }
 
@@ -250,8 +250,6 @@ class ComposeController {
                 return AutarkOsJobOutcome.failed(invalid.getMessage(), List.of());
             } catch (IOException | RuntimeException failure) {
                 return AutarkOsJobOutcome.failed("Deletion did not finish. Check Docker and storage before retrying.", List.of());
-            } finally {
-                state.refreshNowExclusively();
             }
         });
     }
@@ -289,7 +287,6 @@ class ComposeController {
         } catch (IOException | RuntimeException e) {
             // Docker diagnostics may include environment values. Keep them out of Activity.
         } finally {
-            state.refreshNowExclusively();
             synchronized (this) { installing.remove(id); }
         }
         return AutarkOsJobOutcome.failed(failure, List.of(AutarkOsJobStep.failed("compose", "Compose", failure)));

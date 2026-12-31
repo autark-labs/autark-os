@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils';
 import type { HomeSystemMetric } from '../extensions/OverviewPage.systemStatus';
 import { applicationDeepLinkForManagedApp } from '../../ApplicationsPage/extensions/ApplicationsPage.deepLinks';
 
-export function InstalledAppsLauncher({ apps, stale }: { apps: ManagedProject[]; stale: boolean }) {
+export function InstalledAppsLauncher({ apps, stale, blocked }: { apps: ManagedProject[]; stale: boolean; blocked: boolean }) {
   const catalog = useProjectCatalog();
   const [expanded, setExpanded] = useState(false);
   const visible = apps.filter(app => !app.hiddenFromHome);
@@ -54,7 +54,7 @@ export function InstalledAppsLauncher({ apps, stale }: { apps: ManagedProject[];
           ))}
         </div>
       ) : (
-        <EmptyAppCard hidden={apps.length > 0} />
+        blocked ? <Link className="text-sm underline" to="/apps">Review installations in My Apps</Link> : <EmptyAppCard hidden={apps.length > 0} />
       )}
     </section>
   );

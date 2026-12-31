@@ -129,7 +129,7 @@ class AccessStatusServiceTests {
                 "private_access_waiting", "Memos needs private setup", "Sign in on this host.",
                 com.autarkos.api.AutarkOsAction.route("connect", "Connect this host", "/access?tab=advanced"));
         var withIssue = new ApplicationView(
-                "memos", "Memos", "Notes", "", "", "", ApplicationRelationship.MANAGED, "installable",
+                "memos", "Memos", "Notes", "", "", "", ApplicationRelationship.MANAGED, "memos",
                 "appinst_memos", AppOperationView.idle(), List.of(issue), "Installed", "Managed", "success", "success",
                 new ApplicationAction("manage", "Manage", "route", "/apps", null, false, ""), List.of(), base.runtime(), null, List.of(), false);
         assertThat(service(TailscaleStatus.notConnected("Waiting for sign in."), List.of(withIssue)).status().issues())
@@ -156,7 +156,7 @@ class AccessStatusServiceTests {
                 null, null, null, null, null, List.of(), null, List.of(), null);
         var open = new ApplicationAction("open", "Open", "external", runtime.accessRoute().primaryOpenUrl(), null, false, "");
         return new ApplicationView(
-                appId, name, "Security", "", "", "", ApplicationRelationship.MANAGED, "installable",
+                appId, name, "Security", "", "", "", ApplicationRelationship.MANAGED, appId,
                 appInstanceId, AppOperationView.idle(), List.of(), "Installed", "Managed", "success", "success",
                 new ApplicationAction("manage", "Manage", "route", "/apps", null, false, ""), List.of(open), runtime, null, List.of(), false);
     }

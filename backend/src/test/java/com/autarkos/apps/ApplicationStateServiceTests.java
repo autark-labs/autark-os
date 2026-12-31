@@ -468,8 +468,24 @@ class ApplicationStateServiceTests {
         assertThat(applications(state).get(1).operation().label()).isEqualTo("Restore failed");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "backup, queued, backing_up", "backup, running, backing_up", "backup_restore, running, restoring",
+        "backup, failed, idle", "backup_restore, succeeded, idle"
+    })
+    void completeOperationsOnlyBlockAppsWhileActive(String type, String status, String expected) {
+        var service = createService(
+                () -> List.of(runtimeApp("homepage", "Homepage"), runtimeApp("vaultwarden", "Vaultwarden")),
+                new ObservedServiceService(repository(), noScan()), inventory(), Instant::now,
+                () -> List.of(lifecycleJob("all", type, com.autarkos.jobs.AutarkOsJobService.ALL_PROJECTS, status, "copy")));
+        assertThat(applications(service.refreshNow())).hasSize(2).allSatisfy(app -> {
+            assertThat(app.operation().kind()).isEqualTo(expected);
+            if (!"idle".equals(expected)) assertThat(app.availableActions()).isEmpty();
+        });
+    }
+
     @Test
-    void snapshotKeepsFailedBackupVisibleOnReadyApp() {
+    void failedBackupIsHistoryOnly() {
         ApplicationStateService service = createService(
                 () -> List.of(runtimeApp("vaultwarden", "Vaultwarden")),
                 new ObservedServiceService(repository(), noScan()),
@@ -479,8 +495,7 @@ class ApplicationStateServiceTests {
 
         ApplicationState state = service.refreshNow();
 
-        assertThat(applications(state).getFirst().operation().kind()).isEqualTo("failed");
-        assertThat(applications(state).getFirst().operation().label()).isEqualTo("Backup failed");
+        assertThat(applications(state).getFirst().operation().kind()).isEqualTo("idle");
     }
 
     @Test
@@ -604,7 +619,7 @@ class ApplicationStateServiceTests {
                 for (ObservedService service : observed) {
                     applications.add(new ApplicationView(
                             service.id(), service.displayName(), "Apps", "", "", "",
-                            ApplicationRelationship.BLOCKED, "unavailable", "", com.autarkos.api.AppOperationView.idle(), List.of(),
+                            ApplicationRelationship.BLOCKED, service.catalogAppId(), "", com.autarkos.api.AppOperationView.idle(), List.of(),
                             "Found on server", "Detected host resource", "neutral", "observed",
                             new ApplicationAction("review_existing", "Review existing service", "route", "/apps", null, false, ""),
                             List.of(), null, evidence(service), List.of(), false));
@@ -617,7 +632,7 @@ class ApplicationStateServiceTests {
     private ApplicationView application(String id, String name, String appInstanceId, AppRuntimeView runtime, ApplicationEvidence evidence,
             com.autarkos.api.AppOperationView operation) {
         return new ApplicationView(
-                id, name, "Apps", "", "", "", ApplicationRelationship.MANAGED, "installable",
+                id, name, "Apps", "", "", "", ApplicationRelationship.MANAGED, id,
                 appInstanceId, operation, List.of(), "Installed", "Managed by Autark-OS", "success", "success",
                 new ApplicationAction("manage", "Manage", "route", "/apps", null, false, ""),
                 testActions(runtime, operation), runtime, evidence, List.of(), false);

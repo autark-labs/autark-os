@@ -7,10 +7,9 @@ import java.net.InetSocketAddress;
 import java.nio.file.*;
 import java.time.Instant;
 import java.util.*;
-import java.util.function.Supplier;
-import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.mock.web.MockHttpServletRequest;
 import com.autarkos.jobs.AutarkOsJobOutcome;
+import com.autarkos.jobs.AutarkOsJobStep;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -46,6 +45,7 @@ class ApplicationRegistrationTests {
     HttpServer server;
     JdbcTemplate sql;
     ApplicationStateService state;
+    AutarkOsJobService jobs;
     ApplicationInventoryService inventory;
     int port;
 
@@ -64,8 +64,9 @@ class ApplicationRegistrationTests {
         var lifecycle = new AppLifecycleService(projects, mock(ProjectBackups.class), repository,
                 new AppHealthService(repository, new AppAccessChecker(), mock(ActivityLogService.class), recovery));
         inventory = new ApplicationInventoryService(repository, owner);
+        jobs = new AutarkOsJobService(JpaTestRepositories.jobRepository(layout), Runnable::run, false);
         state = new ApplicationStateService(lifecycle, docker, mock(ObservedServiceService.class),
-                inventory, mock(AutarkOsJobService.class));
+                inventory, jobs);
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", request -> {
             request.sendResponseHeaders(200, -1);
@@ -112,7 +113,6 @@ class ApplicationRegistrationTests {
     void approvedDiscoverJobRegistersExactlyOnceAndIsVisibleWithoutContainers(String request) throws Exception {
         when(docker.requireFresh()).thenReturn(DockerInventorySnapshot.available(Instant.now(), "instance", List.of()));
         assertThat(state.refreshNowExclusively().applications()).isEmpty();
-        var jobs = mock(AutarkOsJobService.class);
         var ports = mock(PortAllocator.class);
         when(ports.isAvailable(anyInt(), eq("tcp"))).thenReturn(true);
         var controller = new ComposeController(new ProjectTemplates(), ports, jobs, projects, state,
@@ -120,11 +120,8 @@ class ApplicationRegistrationTests {
         var body = new MockHttpServletRequest();
         body.setContent(request.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         var review = controller.preview(body);
-        var operation = new AtomicReference<Supplier<AutarkOsJobOutcome>>();
-        when(jobs.startReviewedOnce(eq(review.id()), eq("install_app"), eq(review.id()), anyList(), any()))
-                .thenAnswer(call -> { operation.set(call.getArgument(4)); return null; });
         var approval = new ComposeController.Approval(review.id(), true, review.plan().ownerManaged());
-        controller.install(approval);
+        var queued = controller.install(approval);
         assertThatThrownBy(() -> controller.install(approval)).isInstanceOf(ComposePlan.Invalid.class);
         assertThat(repository.findAllApps()).isEmpty();
         var ok = new DockerComposeResult(0, List.of());
@@ -135,16 +132,52 @@ class ApplicationRegistrationTests {
             assertThat(repository.settingsFor(review.id())).isPresent();
             return ok;
         });
-        assertThat(operation.get().get().status()).isEqualTo("succeeded");
+        jobs.runQueuedJobsNow();
+        assertThat(jobs.findById(queued.jobId()).orElseThrow().status()).isEqualTo("succeeded");
         verify(executor).up(any(), eq(owner.composeProject(review.id())));
         var app = state.snapshot().applications().getFirst();
         assertThat(app.id()).isEqualTo(review.id());
         assertThat(app.project().template()).isEqualTo(review.template());
+        assertThat(app.catalogAppId()).isEqualTo(review.template());
+        assertThat(app.operation().kind()).isEqualTo("idle");
         assertThat(app.runtime().state()).isEqualTo(ApplicationRuntimeState.STOPPED);
         assertThat(app.runtime().accessRoute().primaryOpenUrl()).isNull();
         assertThat(repository.findAllApps()).hasSize(1);
         assertThat(root.resolve("projects").resolve(app.id()).resolve("project.json")).doesNotExist();
         assertThat(controller.settings(app.id()).yaml()).isEqualTo(review.editableYaml());
+    }
+
+    @Test void terminalJobsRefreshControlsAndFailedBackupsDoNotBlockGuardian() throws Exception {
+        projects.create(ID, plan("Worker"), null);
+        var controller = new ComposeController(new ProjectTemplates(), mock(PortAllocator.class), jobs, projects, state,
+                mock(BackupSchedule.class), mock(AppTelemetryService.class));
+        assertThat(app().project().status()).isEqualTo("Running");
+        when(executor.stop(any(), any())).thenAnswer(call -> {
+            observe("Exited (0) 2 seconds ago");
+            return new DockerComposeResult(0, List.of());
+        });
+        var stop = controller.action(ID, "stop");
+        assertThat(app().operation().label()).isEqualTo("Pausing");
+        jobs.runQueuedJobsNow();
+        var stopped = state.snapshot().applications().getFirst();
+        assertThat(jobs.findById(stop.jobId()).orElseThrow().status()).isEqualTo("succeeded");
+        assertThat(stopped.operation().kind()).isEqualTo("idle");
+        assertThat(stopped.availableActions()).extracting(ApplicationAction::id).contains("start");
+
+        sql.update("update installed_apps set installed_at=?, status='Ready'", Instant.now().minusSeconds(1200).toString());
+        projects.automaticRepair(projects.current(ID, null), true);
+        observe("Up 20 minutes (unhealthy)");
+        var backup = jobs.start("backup", ID, List.of(AutarkOsJobStep.pending("backup", "Backup")),
+                () -> AutarkOsJobOutcome.failed("Copy failed", List.of()));
+        assertThat(app().operation().kind()).isEqualTo("backing_up");
+        jobs.runQueuedJobsNow();
+        assertThat(jobs.findById(backup.jobId()).orElseThrow().status()).isEqualTo("failed");
+        assertThat(state.snapshot().applications().getFirst().operation().kind()).isEqualTo("idle");
+        var automation = mock(com.autarkos.automation.AutomationService.class);
+        when(automation.recipeEnabled(anyString())).thenReturn(true);
+        new AppGuardianService(repository, projects, true, mock(ActivityLogService.class), automation, state, jobs, recovery)
+                .inspectAndRepair();
+        assertThat(jobs.activeJobs()).singleElement().satisfies(job -> assertThat(job.type()).isEqualTo("repair_app"));
     }
 
     @Test void registerObserveHideRestartAndDeleteOneCustomInstallation() throws Exception {
@@ -229,7 +262,7 @@ class ApplicationRegistrationTests {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"path", "owner", "identity", "project", "files", "missing", "port"})
     void inconsistentIdentityOrDeploymentBlocksControlsAndKeepsItsPort(String mismatch) throws Exception {
-        projects.create(ID, plan("Custom"), null);
+        projects.create(ID, plan("Custom"), "homebox");
         var dir = root.resolve("projects").resolve(ID);
         switch (mismatch) {
             case "path" -> sql.update("update installed_apps set runtime_path='/elsewhere'");
@@ -245,9 +278,15 @@ class ApplicationRegistrationTests {
         assertThat(snapshot.projects()).isEmpty();
         assertThat(snapshot.applications()).singleElement().satisfies(app -> {
             assertThat(app.relationship()).isEqualTo(ApplicationRelationship.BLOCKED);
+            assertThat(app.catalogAppId()).isEqualTo("homebox");
             assertThat(app.runtime()).isNull();
             assertThat(app.availableActions()).extracting(ApplicationAction::id).containsExactly("review_existing");
         });
+        var controller = new ComposeController(new ProjectTemplates(), mock(PortAllocator.class), jobs, projects, state,
+                mock(BackupSchedule.class), mock(AppTelemetryService.class));
+        var body = new MockHttpServletRequest();
+        body.setContent("{\"template\":\"homebox\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> controller.preview(body)).hasMessageContaining("already queued or present");
         assertThat(projects.reservedPorts()).contains(port);
         assertThatThrownBy(() -> projects.apply(ID, "start")).isInstanceOf(ComposePlan.Invalid.class);
         verifyNoInteractions(executor);

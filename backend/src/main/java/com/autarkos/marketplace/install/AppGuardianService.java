@@ -141,8 +141,6 @@ public class AppGuardianService {
         } catch (RecoveryOperationConflictException busy) {
             repository.recordEvent(id, "guardian_repair_deferred", "Another operation is active. Autark will retry later.");
             return AutarkOsJobOutcome.succeeded("Repair deferred while another operation finishes.");
-        } finally {
-            state.refreshInBackground();
         }
     }
 }

@@ -8,7 +8,9 @@ import { PageShell } from '@/components/layout/PageShell';
 import { ExtensionActionTarget } from '@/extensions/ExtensionActionTarget';
 import { ProjectInlineEmptyState as EmptyState } from '@/components/primitives/EmptyState';
 import { useProjectSettings } from '@/contexts/ProjectSettingsContext';
-import { telemetryByAppId, useApplicationStateRepository } from '@/repositories/applicationStateRepository';
+import { projectStopped } from '@/types/compose';
+import { useProjectUsage } from '@/repositories/discoverRepository';
+import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
 import { useMonitoringDiagnosticsMutation, useMonitoringMetricsRepository, useMonitoringRepository } from '@/repositories/monitoringRepository';
 import type { ActivityLog } from '@/types/activity';
 import type { AppReliabilitySummary } from '@/types/app';
@@ -85,8 +87,10 @@ function MonitoringPage() {
 function MonitoringMetrics({ activity, reliability }: { activity: ActivityLog[] | null; reliability: AppReliabilitySummary | null }) {
   const { metricsQuery, historyQuery } = useMonitoringMetricsRepository();
   const appState = useApplicationStateRepository();
-  const error = metricsQuery.error || historyQuery.error;
-  const refresh = () => { void Promise.all([metricsQuery.refetch(), historyQuery.refetch(), appState.refresh()]).catch(() => {}); };
+  const running = appState.installedProjects.filter(app => !projectStopped(app));
+  const usage = useProjectUsage(appState.freshness.isCurrent && running.length > 0);
+  const error = metricsQuery.error || historyQuery.error || (usage.isEnabled && usage.error);
+  const refresh = () => { void Promise.all([metricsQuery.refetch(), historyQuery.refetch(), appState.refresh(), usage.isEnabled && usage.refetch()]).catch(() => {}); };
   const updatedAt = Math.min(metricsQuery.dataUpdatedAt, historyQuery.dataUpdatedAt);
   if (error && (!metricsQuery.data || !historyQuery.data)) {
     return <PageLoadError model={{ title: 'System metrics are unavailable', message: apiErrorMessage(error, 'Metrics could not be loaded. History is still available.') }} onRetry={refresh} />;
@@ -95,7 +99,7 @@ function MonitoringMetrics({ activity, reliability }: { activity: ActivityLog[] 
     return <EmptyState title="Loading metrics" description="Autark-OS is checking device readings and recent samples." />;
   }
   return <div className="space-y-3">
-    <RefreshStatus error={error ? apiErrorMessage(error, 'Metrics could not refresh.') : null} onRefresh={refresh} refreshing={metricsQuery.isFetching || historyQuery.isFetching} updatedAt={updatedAt ? new Date(updatedAt) : null} />
+    <RefreshStatus error={error ? apiErrorMessage(error, 'Metrics could not refresh.') : null} onRefresh={refresh} refreshing={metricsQuery.isFetching || historyQuery.isFetching || usage.isFetching} updatedAt={updatedAt ? new Date(updatedAt) : null} />
     <Suspense fallback={<EmptyState title="Loading charts" description="Preparing the metrics view." />}>
       <MonitoringChartsSection
         appTrendData={buildAppTrendData(historyQuery.data.appSamples)}
@@ -106,7 +110,7 @@ function MonitoringMetrics({ activity, reliability }: { activity: ActivityLog[] 
         levelData={activity ? buildLevelData(activity) : null}
         metrics={metricsQuery.data}
         reliability={reliability}
-        resourceData={buildResourceData(telemetryByAppId(appState.applicationState), new Map(appState.installedProjects.map(app => [app.id, app.name])))}
+        resourceData={buildResourceData(usage.isEnabled && !usage.error ? usage.data : undefined, running, metricsQuery.data.totalMemoryBytes)}
       />
     </Suspense>
   </div>;

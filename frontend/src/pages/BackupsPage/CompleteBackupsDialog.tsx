@@ -9,8 +9,8 @@ import type { BackupAction } from '@/types/backup';
 
 const access = { server: 'Server only', lan: 'Local network', privateLink: 'Tailscale', both: 'Home network and Tailscale', none: 'No web port' };
 
-export function CompleteBackupsDialog({ appCount, drive, busy, close, inspect }: {
-  appCount: number; drive: string; busy: boolean; close: () => void; inspect: (id: string) => void;
+export function CompleteBackupsDialog({ appCount, blocked, drive, busy, close, inspect }: {
+  appCount: number; blocked: boolean; drive: string; busy: boolean; close: () => void; inspect: (id: string) => void;
 }) {
   const sets = useBackupSets();
   const mutation = useBackupAction();
@@ -38,7 +38,8 @@ export function CompleteBackupsDialog({ appCount, drive, busy, close, inspect }:
           <div className="project-decision grid gap-3 text-sm">
             <b>Autark settings, your schedule and all {appCount} apps</b>
             <p>Running apps pause one at a time and restart after copying. Each copy also appears in its app folder.</p>
-            <Button className="project-primary" disabled={disabled} onClick={() => run({ kind: 'complete' })}>
+            {blocked && <p>Review unverified installations in My Apps before backing up all apps.</p>}
+            <Button className="project-primary" disabled={disabled || blocked} onClick={() => run({ kind: 'complete' })}>
               <Layers />Run complete backup
             </Button>
           </div>

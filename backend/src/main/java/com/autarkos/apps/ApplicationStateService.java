@@ -66,6 +66,7 @@ public class ApplicationStateService {
                 jobService::list,
                 defaultBackgroundRefreshExecutor(),
                 true);
+        jobService.onApplicationJobFinished(this::refreshNowExclusively);
     }
 
     ApplicationStateService(
@@ -251,6 +252,11 @@ public class ApplicationStateService {
         if (job == null || appId == null || appId.isBlank()) {
             return false;
         }
+        if (AutarkOsJobService.ALL_PROJECTS.equals(job.subjectId())) {
+            return (AutarkOsStates.JobStatus.QUEUED.equals(job.status()) || AutarkOsStates.JobStatus.RUNNING.equals(job.status()))
+                    && (AutarkOsStates.JobType.BACKUP_RESTORE.equals(job.type())
+                    || AutarkOsStates.JobType.BACKUP.equals(job.type()) && job.steps().stream().noneMatch(step -> "delete-backup".equals(step.id())));
+        }
         return appId.equals(job.subjectId()) || unresolvedRecoveryTargets(job, appId);
     }
 
@@ -276,7 +282,9 @@ public class ApplicationStateService {
     }
 
     private boolean failedLifecycleJobStillRelevant(AutarkOsJob job, AppRuntimeView app) {
-        if (job != null && !List.of(AutarkOsStates.JobType.START_APP, AutarkOsStates.JobType.STOP_APP,
+        // Backup failures belong to job history. They do not block later repairs of the running app.
+        if (AutarkOsStates.JobType.BACKUP.equals(job.type())) return false;
+        if (!List.of(AutarkOsStates.JobType.START_APP, AutarkOsStates.JobType.STOP_APP,
                 AutarkOsStates.JobType.RESTART_APP, AutarkOsStates.JobType.REPAIR_APP).contains(job.type())) {
             return true;
         }
@@ -318,7 +326,6 @@ public class ApplicationStateService {
             case AutarkOsStates.JobType.RESTART_APP -> "Restart failed";
             case AutarkOsStates.JobType.REPAIR_APP -> "Repair failed";
             case AutarkOsStates.JobType.SAVE_APP_SETTINGS -> "Settings change failed";
-            case AutarkOsStates.JobType.BACKUP -> "Backup failed";
             case AutarkOsStates.JobType.BACKUP_RESTORE -> "Restore failed";
             case AutarkOsStates.JobType.UNINSTALL_APP -> "Uninstall failed";
             default -> "Action failed";

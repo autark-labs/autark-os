@@ -292,7 +292,7 @@ export default function BackupsPage() {
         </div>
       </section>
     </ExtensionActionTarget>
-    {complete && <CompleteBackupsDialog appCount={apps.length} drive={drive}
+    {complete && <CompleteBackupsDialog appCount={apps.length + state.blockedRegistrations.length} blocked={!!state.blockedRegistrations.length} drive={drive}
       busy={busy || active.some(job => JOB_FAMILIES.appLifecycle.includes(job.type))}
       close={() => setComplete(false)} inspect={async id => {
         const source = backups.data.some(c => c.id === id) ? folders : backupFolders(apps, (await backups.refetch()).data ?? []);

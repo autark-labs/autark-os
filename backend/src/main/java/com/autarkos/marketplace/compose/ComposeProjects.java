@@ -216,6 +216,10 @@ public class ComposeProjects {
         return owned;
     }
 
+    boolean hasTemplate(String template) {
+        return registry.hasTemplate(template);
+    }
+
     Set<String> registeredIds() {
         return registry.ids();
     }

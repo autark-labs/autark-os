@@ -60,6 +60,7 @@ class ComposeControllerTests {
             assertThatThrownBy(() -> controller.install(approved)).isInstanceOf(ComposePlan.Invalid.class);
         }
         verify(projects, atLeastOnce()).reservedPorts();
+        verify(projects, atLeastOnce()).hasTemplate(anyString());
         verifyNoMoreInteractions(projects);
     }
 
@@ -72,7 +73,17 @@ class ComposeControllerTests {
         verify(projects, atLeastOnce()).reservedPorts();
         assertThatThrownBy(() -> controller.platform(catalog.id())).isInstanceOf(ComposePlan.Invalid.class);
         assertThatThrownBy(() -> controller.platform("missing")).isInstanceOf(ComposePlan.Invalid.class);
+        verify(projects, atLeastOnce()).hasTemplate(anyString());
         verifyNoMoreInteractions(projects);
+    }
+
+    @Test
+    void newSqlRegistrationBlocksApprovalEvenBeforeSnapshotRefresh() {
+        var review = preview("{\"template\":\"it-tools\"}");
+        when(projects.hasTemplate("it-tools")).thenReturn(true);
+        var approval = new ComposeController.Approval(review.id(), true, review.plan().ownerManaged());
+        assertThatThrownBy(() -> controller.install(approval)).hasMessageContaining("already queued or present");
+        verifyNoInteractions(jobs);
     }
 
     @Test
@@ -88,6 +99,7 @@ class ComposeControllerTests {
         assertThatThrownBy(() -> controller.action("foreign", "remove")).isInstanceOf(ComposePlan.Invalid.class);
         verifyNoInteractions(jobs);
         verify(projects, atLeastOnce()).reservedPorts();
+        verify(projects, atLeastOnce()).hasTemplate(anyString());
         verifyNoMoreInteractions(projects);
     }
 

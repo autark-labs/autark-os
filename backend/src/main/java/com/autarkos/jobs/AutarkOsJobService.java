@@ -41,6 +41,11 @@ public class AutarkOsJobService {
     private final ConcurrentHashMap<String, RequestSignature> activeRequests = new ConcurrentHashMap<>();
     private final Object jobStartTransition = new Object();
     private final ThreadLocal<String> executingJob = new ThreadLocal<>();
+    private volatile Runnable refreshApplications = () -> {};
+
+    public void onApplicationJobFinished(Runnable refresh) {
+        refreshApplications = refresh;
+    }
 
     @Autowired
     public AutarkOsJobService(AutarkOsJobRepository repository, @Value("${autark-os.jobs.reconcile-on-startup:true}") boolean reconcileOnStartup) {
@@ -332,6 +337,8 @@ public class AutarkOsJobService {
         } finally {
             executingJob.remove();
         }
+        // The snapshot reads the job table. Publish only after the terminal status has committed.
+        if (resourceKey(job.type(), job.subjectId()).startsWith("app:")) refreshApplications.run();
     }
 
     private Optional<AutarkOsJob> activeFor(String type, String subjectId) {

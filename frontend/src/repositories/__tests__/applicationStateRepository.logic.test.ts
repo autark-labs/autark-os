@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import {
   visibleInventory, applications, managedProjects, otherApplications, applicationStateFreshness, applicationStateUpdatedAt,
-  catalogAppIsManaged, managedApplications, telemetryByAppId,
+  catalogAppIsManaged, managedApplications, completeOperation,
 } from '../applicationStateRepository.logic';
 import type { AppRuntimeView } from '@/types/app';
 import type { ApplicationState, ApplicationView } from '@/types/applicationState';
@@ -47,6 +47,16 @@ test('freshness distinguishes initial, current, refreshing, and failed snapshots
   assert.equal(applicationStateUpdatedAt(state())?.getTime(), new Date(updatedAt).getTime());
 });
 
+test('complete jobs lock every managed project before the next inventory poll', () => {
+  const app = application('project-vault', 'managed', runtimeApp('project-vault'));
+  const job = { jobId: 'all', type: 'backup', status: 'running', subjectId: 'autark-all-projects', steps: [], createdAt: updatedAt, updatedAt };
+  assert.equal(managedProjects(state({ applications: [app] }), completeOperation([job]))[0].activeOperation, 'Creating backup');
+  assert.equal(completeOperation([{ ...job, type: 'backup_restore', status: 'queued' }]), 'Restoring');
+  assert.equal(completeOperation([{ ...job, status: 'failed' }]), null);
+  assert.equal(completeOperation([{ ...job, subjectId: app.id }]), null);
+  assert.equal(completeOperation([{ ...job, steps: [{ id: 'delete-backup', status: 'running', label: '', message: '' }] }]), null);
+});
+
 test('all selectors read the same canonical application collection', () => {
   const canonical = state({ applications: [application('vaultwarden', 'managed', runtimeApp('vaultwarden')), application('jellyfin', 'blocked', null)] });
   assert.deepEqual(applications(canonical).map((app) => app.id), ['vaultwarden', 'jellyfin']);
@@ -55,7 +65,6 @@ test('all selectors read the same canonical application collection', () => {
   assert.equal(catalogAppIsManaged(canonical, 'jellyfin'), false);
   assert.equal(managedApplications(canonical)[0].runtime?.healthSnapshot?.status, 'Ready');
   assert.equal(managedApplications(canonical)[0].runtime?.healthSnapshot?.localAccessStatus, 'reachable');
-  assert.equal(telemetryByAppId(canonical).vaultwarden.cpuPercent, '2%');
 });
 
 test('a runtime alone cannot confer ownership and missing runtime never grants controls', () => {
@@ -66,7 +75,6 @@ test('a runtime alone cannot confer ownership and missing runtime never grants c
     application('new', 'available', null),
   ] });
   assert.deepEqual(managedApplications(inventory), []);
-  assert.deepEqual(telemetryByAppId(inventory), {});
   for (const app of inventory.applications) {
     assert.equal(catalogAppIsManaged(inventory, app.id), false);
   }
@@ -78,7 +86,7 @@ function state(overrides: Partial<ApplicationState> = {}): ApplicationState {
 
 function application(id: string, relationship: ApplicationView['relationship'], runtime: AppRuntimeView | null): ApplicationView {
   return {
-    id, name: id, category: 'Apps', image: '', summary: '', description: '', relationship, catalogAvailability: 'installable',
+    id, name: id, category: 'Apps', image: '', summary: '', description: '', relationship, catalogAppId: id,
     appInstanceId: relationship === 'managed' ? id : '', operation: { kind: 'idle' }, issues: [],
     relationshipLabel: relationship === 'managed' ? 'Installed' : 'Blocked', relationshipDescription: '',
     statusTone: relationship === 'managed' ? 'success' : 'danger', cardTone: relationship === 'managed' ? 'success' : 'danger',

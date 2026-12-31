@@ -52,7 +52,7 @@ export default function MarketplacePage() {
   );
   const projects = inventory.installedProjects;
   const installed = new Map(projects.map(project => [project.template, project]));
-  const found = new Set(inventory.otherApplications.map(app => app.id));
+  const found = new Map(inventory.otherApplications.map(app => [app.catalogAppId || app.id, app]));
   const queue = activeJobs(jobs.data, ['install_app']).filter(job => job.subjectId?.startsWith('project-'));
   const pending = new Map(queue.map(job => [installationTemplate(job), job]));
   const loading = catalog.isLoading || inventory.freshness.phase === 'checking';
@@ -60,7 +60,7 @@ export default function MarketplacePage() {
 
   function listing(item: ProjectTemplate, banner = false) {
     const app = installed.get(item.id);
-    const conflict = !app && found.has(item.id);
+    const conflict = found.get(item.id);
     const job = pending.get(item.id);
     const film = item.id === 'jellyfin';
     const size = downloadSize(item.downloadBytes);
@@ -95,8 +95,8 @@ export default function MarketplacePage() {
           <span className="min-w-0 flex-1">
             <b className="block text-[15px] font-semibold tracking-tight [overflow-wrap:anywhere]">{item.name}</b>
             <span className={'mt-0.5 line-clamp-2 text-[13px] leading-snug ' + (banner ? 'text-white' : 'text-slate-300')}>
-              {conflict
-                ? 'Found on this server'
+              {!app && conflict
+                ? conflict.evidence ? 'Found on this server' : 'Installation needs review'
                 : banner
                   ? item.downloadBytes
                     ? '≈ ' + size + ' download'
@@ -128,7 +128,7 @@ export default function MarketplacePage() {
           key={item.id}
           className={style}
           aria-label={label + ' ' + item.name}
-          to={app ? applicationDeepLinkForManagedApp(app.id) : '/apps?review=' + encodeURIComponent(item.id)}
+          to={app ? applicationDeepLinkForManagedApp(app.id) : '/apps?review=' + encodeURIComponent(conflict!.id)}
         >
           {content}
         </Link>

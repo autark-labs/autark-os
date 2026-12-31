@@ -31,6 +31,11 @@ class ProjectRegistry {
                 "select app_id from installed_apps order by app_name collate nocase, app_id", String.class));
     }
 
+    boolean hasTemplate(String template) {
+        return Boolean.TRUE.equals(db.queryForObject(
+                "select exists(select 1 from installed_apps where catalog_app_id=?)", Boolean.class, template));
+    }
+
     Set<Integer> reservedPorts() {
         return new HashSet<>(db.queryForList("""
                 select s.expected_local_port from installed_app_settings s
