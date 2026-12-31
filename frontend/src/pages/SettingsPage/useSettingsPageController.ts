@@ -91,21 +91,6 @@ export function useSettingsPageController() {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [dirty]);
 
-  useEffect(() => {
-    if (!dirty) return undefined;
-    const guardNavigation = (event: MouseEvent) => {
-      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      const anchor = (event.target instanceof Element ? event.target.closest('a[href]') : null) as HTMLAnchorElement | null;
-      if (!anchor || anchor.target || anchor.hasAttribute('download')) return;
-      const destination = anchor.href;
-      if (!destination || destination === window.location.href || destination.startsWith('mailto:') || destination.startsWith('tel:')) return;
-      event.preventDefault();
-      setPendingNavigation(destination);
-    };
-    document.addEventListener('click', guardNavigation, true);
-    return () => document.removeEventListener('click', guardNavigation, true);
-  }, [dirty]);
-
   const copy = useCallback(async (value: string, id: string) => {
     const result = await copyText(value);
     if (!result.ok) {
@@ -179,13 +164,7 @@ export function useSettingsPageController() {
   }, [reload]);
 
   const continueNavigation = useCallback(() => {
-    if (!pendingNavigation) return;
-    const destination = new URL(pendingNavigation, window.location.origin);
-    if (destination.origin === window.location.origin) {
-      navigate(destination.pathname + destination.search + destination.hash);
-      return;
-    }
-    window.location.assign(destination.toString());
+    if (pendingNavigation) navigate(pendingNavigation);
   }, [navigate, pendingNavigation]);
 
   return {

@@ -4,7 +4,7 @@ import { ContextChip } from '@/components/autark-os/ContextChip';
 import { Button } from '@/components/ui/button';
 import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
 import type { SystemSummary } from '@/types/system';
-import { HomeScene } from './HomeScene';
+import { HomeScene } from '@/components/autark-os/HomeScene';
 import './home.css';
 
 type Props = {
@@ -34,7 +34,7 @@ export function HomeHero({ summary, refreshError, onRefresh, refreshing, freeSpa
   const device = summary?.deviceName || 'Autark-OS';
   return (
     <header className="home-hero relative isolate overflow-hidden rounded-3xl bg-indigo-950 text-white">
-      <HomeScene />
+      <HomeScene className="home-scene" />
       <div className="home-greeting p-5 md:p-8">
         <p className="max-w-full truncate text-xs font-semibold uppercase tracking-widest text-indigo-100" title={device}>
           {device}

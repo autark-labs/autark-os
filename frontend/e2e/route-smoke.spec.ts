@@ -10,12 +10,12 @@ type RouteCase = {
 
 const routes: RouteCase[] = [
   { name: 'Home', path: '/home', expected: /Your Apps/i },
-  { name: 'setup', path: '/setup', expected: /Set up Autark-OS/i, scenario: 'onboarding' },
+  { name: 'setup', path: '/setup', expected: /Name your server/i, scenario: 'onboarding' },
   { name: 'My Apps', path: '/apps', expected: /My Apps/i },
   { name: 'Discover', path: '/discover', expected: /^Discover$/i },
   { name: 'Access', path: '/access', expected: /^Access$/i },
   { name: 'Backups', path: '/backups', expected: /^Backups$/i },
-  { name: 'Autark Pro', path: '/pro', expected: /^Autark Pro is deferred$/i },
+  { name: 'Autark Pro', path: '/pro', expected: /^Autark Pro is paused$/i },
   { name: 'Storage', path: '/storage', expected: /^Storage$/i },
   { name: 'Settings', path: '/settings', expected: /Appliance settings/i },
   { name: 'Diagnostics', path: '/diagnostics', expected: /^Diagnostics$/i },
@@ -69,7 +69,7 @@ test('loading, empty, and error fixtures retain clear user-facing states', async
 
   await installMockApi(page, 'empty');
   await page.goto('/apps', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByText(/^No managed apps$/i)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'No apps installed yet' })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
   await installMockApi(page, 'error');
@@ -81,10 +81,14 @@ test('loading, empty, and error fixtures retain clear user-facing states', async
 test('an unknown browser route renders the intentional not-found page', async ({ page }) => {
   await installMockApi(page, 'ready');
   await page.goto('/no-longer-here?source=bookmark', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('heading', { name: /That page is not part of this Autark-OS server/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Page not found/i })).toBeVisible();
   await expect(page.getByRole('link', { name: /Go to Home/i })).toBeVisible();
+  await expect(page.getByText('/no-longer-here')).toBeHidden();
+  await page.getByText('Details', { exact: true }).click();
+  await expect(page.getByText('/no-longer-here')).toBeVisible();
+  await expect(page.getByText(/source=bookmark/)).toHaveCount(0);
   await expect(page).toHaveTitle(/Page not found · Autark-OS/i);
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('heading', { name: /That page is not part of this Autark-OS server/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Page not found/i })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });

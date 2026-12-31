@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import betaScope from '@beta-scope';
-import { ArrowRight, Copy, Download, LoaderCircle, RefreshCw, ShieldCheck, Trash2, Unplug } from 'lucide-react';
+import { ArrowRight, Boxes, Copy, Download, LoaderCircle, RefreshCw, ShieldCheck, Trash2, Unplug } from 'lucide-react';
 import { apiErrorMessage } from '@/api/httpClient';
 import type { ProStatusResponse } from '@/api/pro';
 import type { ProProductState } from '@/api/proProductState';
 import { Button } from '@/components/ui/button';
 import { ContextChip } from '@/components/autark-os/ContextChip';
 import { JobProgress } from '@/components/autark-os/JobProgress';
+import { PageNotice } from '@/components/autark-os/PageNotice';
 import { PageShell } from '@/components/layout/PageShell';
 import { ProjectDarkControlButton, ProjectPrimaryButton, ProjectWarningButton } from '@/components/primitives/ProjectButtons';
 import { ProjectPanel } from '@/components/primitives/Surface';
@@ -192,9 +193,39 @@ function ProPage() {
     && accountRetentionAcknowledged
     && !busy;
 
+  const statusSummary = (
+    <dl className="mt-5 grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4" aria-label="Autark Pro lifecycle status">
+      <LifecycleValue label="License" value={formatLifecycleToken(product.softwareEntitlement.state)} />
+      <LifecycleValue label="Software updates" value={updateStatus(product)} />
+      <LifecycleValue label="Online access check" value={hostedStatus(product)} />
+      <LifecycleValue label="Private extension" value={moduleStatus(product, extensionActive)} />
+    </dl>
+  );
+  const details = (
+    <LifecycleDetails onCopy={(value, label) => void copyLifecycleValue(value, label)} product={product} status={status} />
+  );
+
+  if (!betaScope.proInstallationAvailable && !refreshError && !busy
+    && product.softwareEntitlement.state === 'absent' && product.agent.state === 'not_installed'
+    && status.entitlement.state === 'NOT_ACTIVATED' && !status.device.registered && status.activation.state === 'idle'
+    && status.module.state === 'NOT_INSTALLED' && !status.module.jobId) {
+    return (
+      <PageShell className="bg-transparent">
+        <ExtensionActionTarget actionId="review-pro" routeId="pro">
+          <PageNotice icon={Boxes} title="Autark Pro is paused"
+            message="New activations are paused during the Community Edition beta. Your server and installed apps are available as usual.">
+            <BetaAvailability />
+            {statusSummary}
+            {details}
+          </PageNotice>
+        </ExtensionActionTarget>
+      </PageShell>
+    );
+  }
+
   return (
     <PageShell>
-      {!betaScope.proInstallationAvailable && <p className="text-sm text-muted-foreground">New Pro activation and extension installation are deferred during the Core beta. Existing status, license checks and removal remain available. Qualification is pending. Phone pairing, hosted monitoring and push alerts are not available in this beta. For availability or an existing license, contact <a className="underline underline-offset-4" href="mailto:licensing@autarklabs.com">licensing@autarklabs.com</a>.</p>}
+      {!betaScope.proInstallationAvailable && <BetaAvailability />}
       <ExtensionActionTarget actionId="review-pro" routeId="pro">
         <ProjectPanel className="overflow-hidden p-0">
           <div className="bg-app-hero-default p-6 md:p-8">
@@ -203,12 +234,7 @@ function ProPage() {
                 <p className="text-xs font-bold uppercase tracking-[0.16em] text-cyan-200/80">Signed private extension</p>
                 <h1 className="mt-3 text-3xl font-black tracking-tight text-white md:text-5xl">{!betaScope.proInstallationAvailable && lifecycle.primaryAction === 'activate' ? 'Autark Pro is deferred' : lifecycle.title}</h1>
                 <p className="mt-4 max-w-2xl text-sm leading-6 text-sky-100/75 sm:text-base">{!betaScope.proInstallationAvailable && (lifecycle.primaryAction === 'activate' || lifecycle.primaryAction === 'continue-activation') ? 'Core remains available independently of Pro. Existing license details are retained; new activation and installation are outside this beta.' : lifecycle.description}</p>
-                <dl className="mt-5 grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-4" aria-label="Autark Pro lifecycle status">
-                  <LifecycleValue label="License" value={formatLifecycleToken(product.softwareEntitlement.state)} />
-                  <LifecycleValue label="Software updates" value={updateStatus(product)} />
-                  <LifecycleValue label="Online access check" value={hostedStatus(product)} />
-                  <LifecycleValue label="Private extension" value={moduleStatus(product, extensionActive)} />
-                </dl>
+                {statusSummary}
                 <div className="mt-6 flex flex-wrap gap-3">
                   {primaryAction === 'review-guidance' && <ProjectPrimaryButton onClick={reviewGuidance} type="button"><ArrowRight className="size-4" />Review guidance</ProjectPrimaryButton>}
                   {primaryAction === 'continue-activation' && <ProjectPrimaryButton disabled={busy} onClick={resumeActivation} type="button"><ArrowRight className="size-4" />Continue activation</ProjectPrimaryButton>}
@@ -241,7 +267,7 @@ function ProPage() {
       )}
 
 
-      <LifecycleDetails onCopy={(value, label) => void copyLifecycleValue(value, label)} product={product} status={status} />
+      {details}
 
       {extensionActive && <section aria-label="Autark Pro guidance" ref={guidanceRef} tabIndex={-1}><ExtensionSlot extensionId="autark-pro" required showErrors surface="pro.dashboard" /></section>}
 
@@ -251,10 +277,20 @@ function ProPage() {
   );
 }
 
+function BetaAvailability() {
+  return (
+    <p className="text-sm leading-6 text-slate-300">
+      New Pro activation and extension installation are deferred during the Core beta. Existing status, license checks and removal remain available.
+      Phone pairing, hosted monitoring and push alerts are not available in this beta. For licensing help, contact{' '}
+      <a className="underline underline-offset-4" href="mailto:licensing@autarklabs.com">licensing@autarklabs.com</a>.
+    </p>
+  );
+}
+
 function LifecycleDetails({ onCopy, product, status }: { onCopy: (value: string, label: string) => void; product: ProProductState; status: ProStatusResponse }) {
   return (
     <ProjectPanel>
-      <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold text-white">Lifecycle details</h2><p className="mt-1 text-sm text-slate-400">These values come from the canonical local Pro state and independently enforced lifecycle.</p></div><span className="rounded-full border border-sky-300/20 px-2.5 py-1 text-xs font-semibold text-sky-100">{formatLifecycleToken(product.agent.health)}</span></div>
+      <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold text-white">Lifecycle details</h2><p className="mt-1 text-sm text-slate-400">License and extension information stored on this server.</p></div><span className="rounded-full border border-sky-300/20 px-2.5 py-1 text-xs font-semibold text-sky-100">{formatLifecycleToken(product.agent.health)}</span></div>
       <dl className="mt-5 grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-3">
         <LifecycleValue label="Plan" value={formatPlan(status.entitlement.plan)} />
         <CopyableLifecycleValue label="Installation identity" onCopy={onCopy} value={status.device.publicKeyFingerprint} />

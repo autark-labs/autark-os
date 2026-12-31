@@ -1,16 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import {
-  AppWindow,
-  Code2,
-  Database,
-  Loader2,
-  Network,
-  RefreshCw,
-  Save,
-  Settings,
-  X,
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { Loader2, RefreshCw, X } from 'lucide-react';
 import { ContextChip } from '@/components/autark-os/ContextChip';
 import { Button } from '@/components/ui/button';
 import { ApplicationStateNotice } from '@/components/autark-os/ApplicationStateNotice';
@@ -19,8 +8,8 @@ import { PageLoadError } from '@/components/autark-os/PageLoadError';
 import { PageLoadingState } from '@/components/autark-os/PageLoadingState';
 import { PageShell } from '@/components/layout/PageShell';
 import { ExtensionActionTarget } from '@/extensions/ExtensionActionTarget';
-import { ProjectDarkControlButton, ProjectPrimaryButton } from '@/components/primitives/ProjectButtons';
-import { ProjectInset } from '@/components/primitives/Surface';
+import { ProjectDarkControlButton, ProjectLightControlButton, ProjectPrimaryButton } from '@/components/primitives/ProjectButtons';
+import '@/components/autark-os/project-surface.css';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -40,14 +29,6 @@ import {
   type SettingsGroupId,
 } from './SettingsPage.sections';
 import { useSettingsPageController } from './useSettingsPageController';
-
-const groupIcons: Record<SettingsGroupId, LucideIcon> = {
-  advanced: Code2,
-  apps: AppWindow,
-  backups: Database,
-  general: Settings,
-  network: Network,
-};
 
 function SettingsLoadingState() {
   return (
@@ -143,8 +124,20 @@ function SettingsPage({
     );
   }
 
+  const guardNavigation = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
+    if (!link || link.target || link.hasAttribute('download') || link.origin !== window.location.origin) return;
+    if (dirty) {
+      event.preventDefault();
+      setPendingNavigation(link.pathname + link.search + link.hash);
+    } else {
+      onRequestClose();
+    }
+  };
+
   const activePanelContent = (
-    <div className="grid gap-5">
+    <div className="grid gap-5" onClickCapture={guardNavigation}>
       {sectionsForGroup(activeGroupId).map((sectionId) => (
         <SettingsPanelBySection
           advancedChecks={advancedChecks}
@@ -166,7 +159,7 @@ function SettingsPage({
   );
 
   return (
-    <PageShell contained className="min-h-0 flex-1 bg-app-panel" contentClassName="min-h-0 !gap-0 !overflow-hidden !p-0">
+    <PageShell contained className="min-h-0 flex-1 bg-transparent text-slate-900" contentClassName="min-h-0 !gap-0 !overflow-hidden !p-0">
       <ExtensionActionTarget actionId="review-pro" className="flex min-h-0 flex-1" routeId="settings">
         <SettingsWorkbench
           activeGroupId={activeGroupId}
@@ -205,7 +198,7 @@ function SettingsPage({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Keep editing</AlertDialogCancel>
-            <AlertDialogAction className="bg-orange-500 text-white hover:bg-orange-400" onClick={continueNavigation}>Discard and leave</AlertDialogAction>
+            <AlertDialogAction className="bg-orange-500 text-white hover:bg-orange-400" onClick={() => { continueNavigation(); onRequestClose(); }}>Discard and leave</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -227,7 +220,10 @@ function SettingsPage({
 }
 
 function SettingsFeedback({ dirty, loadError, saveError, onRefresh }: { dirty: boolean; loadError: string | null; saveError: string | null; onRefresh: () => void }) {
-  return <ContextChip label={saveError ? 'Save failed' : loadError ? 'Refresh paused' : dirty ? 'Unsaved changes' : 'Saved'} title="Settings / Current status" tone={saveError ? 'danger' : loadError || dirty ? 'warning' : 'muted'}>
+  return <ContextChip className={cn('max-w-32 px-2 max-sm:max-w-24',
+    saveError ? 'border-red-200 bg-red-50 text-red-800 hover:bg-red-100' :
+      dirty || loadError ? 'border-amber-200 bg-amber-50 text-amber-900 hover:bg-amber-100' :
+        'border-transparent bg-transparent text-slate-600 hover:bg-slate-200')} label={saveError ? 'Save failed' : loadError ? 'Refresh paused' : dirty ? 'Unsaved changes' : 'Saved'} title="Settings / Current status" tone={saveError ? 'danger' : loadError || dirty ? 'warning' : 'muted'}>
     <p>{saveError ? `${saveError} Your edits are still here. Use Save changes to retry.` : dirty ? 'Your edits have not been saved yet.' : 'Settings are saved.'}</p>
     {loadError && <><p>{loadError}</p><Button onClick={onRefresh} size="sm" type="button">Refresh settings</Button></>}
   </ContextChip>;
@@ -260,77 +256,51 @@ function SettingsWorkbench({
   saveError: string | null;
   saving: boolean;
 }) {
-  const ActiveGroupIcon = groupIcons[activeGroupId];
-
   return (
-    <section aria-label="Autark-OS settings" className="flex min-h-0 flex-1 overflow-hidden bg-app-panel text-slate-50">
-      <aside className="hidden w-52 shrink-0 flex-col border-r border-sky-300/15 bg-slate-950/30 p-3 sm:flex">
-        <div className="flex items-center gap-2 px-2 py-2">
-          <span className="grid size-7 place-items-center rounded-lg bg-cyan-300 text-slate-950"><Settings className="size-4" /></span>
-          <span className="text-sm font-semibold text-white">Settings</span>
+    <section aria-label="Autark-OS settings" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <header className="shrink-0 px-4 pt-4 sm:px-6 sm:pt-5">
+        <div className="flex items-center gap-1 sm:gap-2">
+          <h1 className="mr-auto text-xl font-bold tracking-tight sm:text-2xl"><span className="sr-only">Appliance </span>Settings</h1>
+          <SettingsFeedback dirty={dirty} loadError={loadError} saveError={saveError} onRefresh={onRequestRefresh} />
+          <DisabledAction disabled={refreshing || saving} reason={saving ? 'Wait for the current save to finish.' : 'Settings are already refreshing.'}>
+            <Button aria-label="Refresh settings" className="rounded-full hover:bg-slate-200 hover:text-slate-950" disabled={refreshing || saving} onClick={onRequestRefresh} size="icon-sm" variant="ghost">
+              <RefreshCw className={cn('size-4', refreshing && 'animate-spin')} />
+            </Button>
+          </DisabledAction>
+          <Button aria-label="Close settings" className="rounded-full bg-slate-200 hover:bg-slate-300 hover:text-slate-950" onClick={onRequestClose} size="icon-sm" variant="ghost">
+            <X className="size-4" />
+          </Button>
         </div>
-        <p className="px-2 pb-2 pt-5 text-[0.65rem] font-semibold uppercase tracking-[0.12em] text-sky-100/60">Appliance controls</p>
-        <nav aria-label="Settings categories" className="grid gap-1">
-          {topLevelSettingsGroups.map((group) => {
-            const groupId = group.id as SettingsGroupId;
-            const Icon = groupIcons[groupId];
-            const active = groupId === activeGroupId;
+        <nav aria-label="Settings categories" className="mt-3 flex flex-wrap gap-1 sm:gap-1.5">
+          {topLevelSettingsGroups.map(group => {
+            const active = group.id === activeGroupId;
             return (
-              <button
-                aria-current={active ? 'page' : undefined}
-                className={cn(
-                  'flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors',
-                  active ? 'bg-cyan-300/15 text-cyan-100 ring-1 ring-cyan-300/25' : 'text-sky-100/70 hover:bg-slate-800 hover:text-white',
-                )}
-                key={groupId}
-                onClick={() => onSelectGroup(groupId)}
-                type="button"
-              >
-                <Icon className={cn('size-4 shrink-0', active ? 'text-cyan-200' : 'text-sky-100/60')} />
-                <span className="min-w-0"><span className="block text-sm font-medium">{group.label}</span><span className="block truncate text-[0.68rem] text-sky-100/60">{group.description}</span></span>
+              <button key={group.id} type="button" aria-current={active ? 'page' : undefined} onClick={() => onSelectGroup(group.id)}
+                className={cn('rounded-full px-2 py-2 text-xs font-semibold focus-visible:outline-cyan-800 sm:px-3 sm:text-sm',
+                  active ? 'bg-cyan-800 text-white' : 'bg-slate-200/70 text-slate-700 hover:bg-slate-200')}>
+                {group.label}<span className="sr-only"> {group.description}</span>
               </button>
             );
           })}
         </nav>
-      </aside>
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-sky-300/15 bg-app-header-surface/90 px-4 py-3 sm:px-5">
-          <div className="min-w-0"><ApplicationStateNotice className="max-w-40 [&>span]:max-sm:hidden [&>svg:last-child]:max-sm:hidden" /><h1 className="mt-1 text-lg font-semibold text-white">Appliance settings</h1></div>
-          <div className="flex shrink-0 items-center gap-2">
-            <SettingsFeedback dirty={dirty} loadError={loadError} saveError={saveError} onRefresh={onRequestRefresh} />
-            <DisabledAction disabled={refreshing || saving} reason={saving ? 'Wait for the current save to finish.' : 'Settings are already refreshing.'}>
-              <ProjectDarkControlButton aria-label="Refresh settings" className="size-8 px-0" disabled={refreshing || saving} onClick={onRequestRefresh} size="icon-sm" type="button"><RefreshCw className={cn('size-4', refreshing && 'animate-spin')} /></ProjectDarkControlButton>
-            </DisabledAction>
-            <ProjectDarkControlButton aria-label="Close settings" className="size-8 px-0" onClick={onRequestClose} size="icon-sm" type="button"><X className="size-4" /></ProjectDarkControlButton>
-          </div>
-        </header>
-
-        <nav aria-label="Settings categories" className="flex shrink-0 gap-1 overflow-x-auto border-b border-sky-300/15 bg-slate-950/25 p-2 sm:hidden">
-          {topLevelSettingsGroups.map((group) => {
-            const groupId = group.id as SettingsGroupId;
-            const Icon = groupIcons[groupId];
-            const active = groupId === activeGroupId;
-            return <button aria-current={active ? 'page' : undefined} className={cn('flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs transition-colors', active ? 'bg-cyan-300/15 text-cyan-100' : 'text-sky-100/55 hover:bg-slate-800 hover:text-white')} key={groupId} onClick={() => onSelectGroup(groupId)} type="button"><Icon className="size-3.5" />{group.label}</button>;
-          })}
-        </nav>
-
-        <div aria-label="Settings workspace" className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="settings-workspace-scroll-area" role="region" tabIndex={0}>
-          <div className="mx-auto grid max-w-3xl gap-4 p-4 sm:p-5">
-            <ProjectInset>
-              <div className="flex items-start gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-xl border border-cyan-300/25 bg-cyan-400/10 text-cyan-200"><ActiveGroupIcon className="size-4" /></span><div><p className="text-xs text-sky-100/55">Settings / {activeGroupMeta.label}</p><h2 className="mt-1 text-lg font-semibold text-white">{activeGroupMeta.label}</h2><p className="mt-1 text-sm leading-5 text-sky-100/65">{activeGroupMeta.description}</p></div></div>
-            </ProjectInset>
-            {activePanelContent}
-          </div>
-        </div>
-
-        <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-sky-300/15 bg-slate-950/30 px-4 py-3 sm:px-5">
-          <p className="text-xs text-sky-100/55">{saveError ? 'Save failed. Your edits are still here.' : dirty ? 'Unsaved settings edits' : 'No unsaved settings'}</p>
-          <DisabledAction disabled={!dirty || saving} reason={saving ? 'Autark-OS is already saving these settings.' : 'Make a change before saving settings.'}>
-            <ProjectPrimaryButton disabled={!dirty || saving} onClick={onSave} size="sm" type="button">{saving ? <Loader2 className="size-3.5 animate-spin" /> : <Save className="size-3.5" />}{saving ? 'Saving' : 'Save changes'}</ProjectPrimaryButton>
-          </DisabledAction>
-        </footer>
+      </header>
+      <div key={activeGroupId} aria-label="Settings workspace" role="region" tabIndex={0}
+        className="project-scroll min-h-0 flex-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-cyan-700"
+        data-testid="settings-workspace-scroll-area">
+        <h2 className="sr-only">{activeGroupMeta.label}</h2>
+        {activePanelContent}
       </div>
+      <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 bg-white px-4 py-3 sm:px-6 sm:py-4">
+        <div className="mr-auto min-w-0">
+          <ApplicationStateNotice compact className="border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200" />
+        </div>
+        <ProjectLightControlButton onClick={onRequestClose} type="button">Cancel</ProjectLightControlButton>
+        <DisabledAction disabled={!dirty || saving} reason={saving ? 'Autark-OS is already saving these settings.' : 'Make a change before saving settings.'}>
+          <ProjectPrimaryButton className="project-primary" disabled={!dirty || saving} onClick={onSave} type="button">
+            {saving && <Loader2 className="size-4 animate-spin" />}{saving ? 'Saving' : 'Save changes'}
+          </ProjectPrimaryButton>
+        </DisabledAction>
+      </footer>
     </section>
   );
 }

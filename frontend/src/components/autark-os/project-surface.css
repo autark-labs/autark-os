@@ -53,7 +53,8 @@
   color: var(--color-slate-100);
   border-radius: 50%;
 }
-.project-dialog.project-light {
+.project-dialog.project-light,
+.project-light {
   color-scheme: light;
   color: var(--color-slate-900);
   border-color: var(--color-slate-200);
@@ -94,6 +95,11 @@
 }
 .project-light .project-primary:hover {
   background: var(--color-cyan-900);
+}
+.project-light .project-primary:disabled {
+  background: var(--color-slate-200);
+  border-color: var(--color-slate-300);
+  color: var(--color-slate-600);
 }
 .project-scroll [data-slot='button'] {
   white-space: normal;

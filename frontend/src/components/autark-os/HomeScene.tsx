@@ -1,6 +1,6 @@
-export function HomeScene() {
+export function HomeScene({ className }: { className: string }) {
   return (
-    <svg className="home-scene" aria-hidden="true" viewBox="0 0 940 242" preserveAspectRatio="xMaxYMid slice">
+    <svg className={className} aria-hidden="true" viewBox="0 0 940 242" preserveAspectRatio="xMaxYMid slice">
       <defs>
         <linearGradient id="sky" x2=".22" y2="1">
           <stop stopColor="#202265" />

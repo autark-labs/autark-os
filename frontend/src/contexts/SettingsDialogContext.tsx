@@ -37,7 +37,7 @@ export function SettingsDialogProvider({ children }: { children: ReactNode }) {
       requestDismissRef.current = closeSettings;
       setOpen(true);
     }
-  }, [closeSettings, location.search]);
+  }, [closeSettings, location.pathname, location.search]);
 
   const value = useMemo(() => ({ openSettings }), [openSettings]);
 
@@ -47,7 +47,7 @@ export function SettingsDialogProvider({ children }: { children: ReactNode }) {
       <Dialog onOpenChange={(nextOpen) => (nextOpen ? setOpen(true) : requestDismiss())} open={open}>
         <DialogContent
           aria-describedby={undefined}
-          className="flex h-[calc(100dvh-1rem)] max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden border-sky-400/30 bg-app-panel p-0 text-slate-50 sm:h-[min(90dvh,48rem)] sm:max-w-5xl"
+          className="project-light flex h-[min(38rem,calc(100dvh-1.5rem))] max-w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden rounded-3xl p-0 sm:max-w-[35rem]"
           onOpenAutoFocus={() => { returnFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();

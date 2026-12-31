@@ -27,7 +27,7 @@ async function expectNoSeriousAccessibilityViolations(page: Page, include?: stri
 
 test('setup flow has no serious or critical axe violations', async ({ page }) => {
   await openRoute(page, '/setup', 'onboarding');
-  await expect(page.getByRole('heading', { name: /Set up Autark-OS/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Name your server/i })).toBeVisible();
   await expectNoSeriousAccessibilityViolations(page);
 });
 
@@ -55,7 +55,7 @@ test('Discover, Access, and Settings have no serious or critical axe violations'
   await expectNoSeriousAccessibilityViolations(page);
 
   await page.goto('/access', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByText(/Reachability matrix/i)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Access', exact: true })).toBeVisible();
   await expectNoSeriousAccessibilityViolations(page);
 
   await page.goto('/settings', { waitUntil: 'domcontentloaded' });
@@ -82,3 +82,16 @@ test('canonical app-state failure notices have no serious or critical axe violat
   await expect(page.getByText(/App information may be out of date/)).toBeVisible();
   await expectNoSeriousAccessibilityViolations(page, '[role="dialog"]');
 });
+
+for (const [scenario, path, title] of [
+  ['auth-unclaimed', '/home', 'Protect your server'],
+  ['auth-claimed', '/home', 'Welcome back'],
+  ['idle', '/pro', 'Autark Pro is paused'],
+  ['idle', '/missing-page', 'Page not found'],
+] as const) {
+  test(`${title} has no serious or critical axe violations`, async ({ page }) => {
+    await openRoute(page, path, scenario);
+    await expect(page.getByRole('heading', { name: title })).toBeVisible();
+    await expectNoSeriousAccessibilityViolations(page);
+  });
+}

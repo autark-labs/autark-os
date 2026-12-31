@@ -5,7 +5,7 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, CheckCircle2, Copy, HelpCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, HelpCircle, Server } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -26,8 +26,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { ProjectDarkControlButton } from '@/components/primitives/ProjectButtons';
-import { ProjectInset, ProjectPanel } from '@/components/primitives/Surface';
+import { ProjectLightControlButton } from '@/components/primitives/ProjectButtons';
 import { cn } from '@/lib/utils';
 import { showActionNotification } from '@/lib/actionNotifications';
 import type { ManagedProject } from '@/repositories/applicationStateRepository.logic';
@@ -107,7 +106,7 @@ export function SettingsPanelBySection({ advancedChecks, apps, copied, doctor, d
     case 'network':
       return <NetworkPanel setup={setup} />;
     case 'remote-access':
-      return <RemoteAccessPanel apps={apps} setup={setup} />;
+      return <RemoteAccessPanel apps={apps} />;
     case 'security':
       return <SecurityPanel setup={setup} />;
     case 'advanced':
@@ -120,12 +119,19 @@ export function SettingsPanelBySection({ advancedChecks, apps, copied, doctor, d
 function GeneralPanel({ draft, onUpdate }: PanelProps) {
   return (
     <SettingsGroup description="Name your server and set its time zone." title="General">
-      <SettingRow controlId="settings-device-name" helpId="deviceName" label="Device name" note="This name is used to identify your device on the network.">
-        <Input className="max-w-md border-sky-400/30 bg-slate-950 text-slate-100" id="settings-device-name" onChange={(event) => onUpdate({ deviceName: event.target.value })} value={draft.deviceName} />
+      <SettingRow controlId="settings-device-name" helpId="deviceName" label="Device name" note="Shown in the sidebar and dashboard.">
+        <Input className="h-11" id="settings-device-name" onChange={(event) => onUpdate({ deviceName: event.target.value })} value={draft.deviceName} />
       </SettingRow>
-      <SettingRow controlId="settings-time-zone" helpId="timeZone" label="Time zone" note="Used for timestamps in Activity.">
+      <SettingRow controlId="settings-time-zone" helpId="timeZone" label="Time zone" note="Used for times in Activity Log.">
         <SettingsSelect id="settings-time-zone" value={draft.timeZone} onChange={(value) => onUpdate({ timeZone: value })} options={[['America/Chicago', '(UTC-06:00) Central Time'], ['America/New_York', '(UTC-05:00) Eastern Time'], ['America/Denver', '(UTC-07:00) Mountain Time'], ['America/Los_Angeles', '(UTC-08:00) Pacific Time'], ['UTC', 'UTC']]} />
       </SettingRow>
+      <div className="project-decision rounded-xl p-4">
+        <h3 className="text-xs font-semibold">Preview</h3>
+        <div className="mt-3 flex items-center gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-cyan-800/10 text-cyan-900"><Server className="size-5" /></span>
+          <div className="min-w-0"><p className="font-semibold">{draft.deviceName.trim() || 'Enter a name'}</p><p className="text-xs text-slate-600">{draft.timeZone}</p></div>
+        </div>
+      </div>
     </SettingsGroup>
   );
 }
@@ -136,9 +142,9 @@ function SystemPanel({ checks, copied, doctor, metrics, onCopy, setup, version }
       <ReadOnlyRow label="Run mode" note={`Active profiles: ${setup?.activeProfiles || 'default'}`} value={setup?.devMode ? 'Development' : 'Production'} />
       <ReadOnlyRow label="Autark-OS version" note={version?.buildSha ? `Build ${shortSha(version.buildSha)}` : 'Build metadata'} value={version?.version || 'Unknown'} />
       <ReadOnlyRow label="Readiness" note={doctor?.readiness.summary || 'First-boot readiness status.'} value={doctor?.readiness.headline || setup?.headline || 'Unknown'} />
-      <ReadOnlyRow label="Backend API" note="Frontend API origin." value={apiOrigin(setup)} />
+      <ReadOnlyRow label="Backend API" note="Frontend API origin." value={window.location.origin} />
       <ReadOnlyRow label="Runtime folder" note="Where Autark-OS keeps its settings and local backups." value={metrics?.runtimeRoot || 'Unknown'} />
-      <div className="mt-5 grid gap-3">
+      <div className="grid gap-3">
         {checks.map((check) => <SetupCheckRow check={check} copied={copied} key={check.id} onCopy={onCopy} />)}
       </div>
     </SettingsGroup>
@@ -149,7 +155,7 @@ function NetworkPanel({ setup }: { setup: SystemSetupStatus | null }) {
   return (
     <SettingsGroup description="Review local and private-network availability." title="Network">
       <ReadOnlyRow label="Tailscale" note="Used for private app links." value={setup?.tailscaleVersion || 'Not detected'} />
-      <ReadOnlyRow label="Local access URL" note="Base URL used for local web access." value={apiOrigin(setup)} />
+      <ReadOnlyRow label="Dashboard address" note="The address this browser is using." value={window.location.origin} />
     </SettingsGroup>
   );
 }
@@ -157,7 +163,7 @@ function NetworkPanel({ setup }: { setup: SystemSetupStatus | null }) {
 function StoragePanel() {
   return (
     <SettingsGroup description="Docker stores saved folders on the server. Check the Docker drive for available space." title="Storage">
-      <div className="p-4">
+      <div className="pt-1">
         <Button asChild variant="outline"><Link to="/storage" target="_blank" rel="noopener noreferrer">Open Storage in a new tab</Link></Button>
       </div>
     </SettingsGroup>
@@ -167,7 +173,7 @@ function StoragePanel() {
 function BackupsPanel() {
   return (
     <SettingsGroup description="Save a copy now or schedule regular backups in Backups." title="Backups">
-      <div className="space-y-3 p-4 text-sm leading-6">
+      <div className="space-y-3 text-sm leading-6 text-slate-600">
         <p>Each backup keeps the app’s settings, keys and saved folders on your backup drive. Removing an app keeps its backups.</p>
         <p>Keep a separate copy on another drive in case this one fails.</p>
         <Button asChild variant="outline"><Link to="/backups">Open Backups</Link></Button>
@@ -180,8 +186,8 @@ function ApplicationsPanel({ apps, draft, onUpdate }: PanelProps & { apps: Manag
   const autoRepairApps = apps?.filter((app) => app.autoRepairEnabled).length;
   return (
     <SettingsGroup description="Configure app defaults and automatic management." title="Applications">
-      <SettingRow controlId="settings-automatic-repair" helpId="automaticRepairEnabled" label="Automatic fixes" note="Enable automatic restarts for apps that allow them and turn them on by default for new apps. Existing app preferences stay unchanged.">
-        <Switch checked={draft.automaticRepairEnabled} id="settings-automatic-repair" onCheckedChange={(checked) => onUpdate({ automaticRepairEnabled: checked })} />
+      <SettingRow controlId="settings-automatic-repair" helpId="automaticRepairEnabled" label="Automatic fixes" note="Allow restarts for unhealthy apps that have opted in. Turn this on by default for new apps. Existing app preferences stay unchanged.">
+        <Switch className="data-checked:border-cyan-800 data-checked:bg-cyan-800 data-unchecked:bg-slate-400 [&_[data-slot=switch-thumb]]:bg-white" checked={draft.automaticRepairEnabled} id="settings-automatic-repair" onCheckedChange={(checked) => onUpdate({ automaticRepairEnabled: checked })} />
       </SettingRow>
       <ReadOnlyRow label="Repair coverage" note="Installed apps that allow automatic restarts." value={apps ? `${autoRepairApps}/${apps.length}` : 'App information unavailable'} />
       <ReadOnlyRow label="Startup grace" note="Newly started apps get time to boot before warnings appear." value="Enabled" />
@@ -207,7 +213,7 @@ function SecurityPanel({ setup }: { setup: SystemSetupStatus | null }) {
 
   return (
     <SettingsGroup description="Configure security and access options." title="Security">
-      <ReadOnlyRow label="Runtime user" note="The appliance backend runs as root." value={setup?.expectedUser || 'root'} />
+      <ReadOnlyRow label="Runtime user" note="Account running the backend." value={setup?.runAsUser || 'Unknown'} />
       <ReadOnlyRow label="Docker socket access" note="Required for Autark-OS to manage containers." value={setup?.dockerVersion ? 'Available' : 'Not detected'} />
       {protectedSession && <>
         <ReadOnlyRow label="Administrator sessions" note="Browser sessions expire after inactivity and end whenever the backend restarts." value="Protected cookie" />
@@ -235,12 +241,11 @@ function SecurityPanel({ setup }: { setup: SystemSetupStatus | null }) {
   );
 }
 
-function RemoteAccessPanel({ apps, setup }: { apps: ManagedProject[] | null; setup: SystemSetupStatus | null }) {
+function RemoteAccessPanel({ apps }: { apps: ManagedProject[] | null }) {
   const privateApps = apps?.filter((app) => app.audience === 'private' || app.audience === 'both').length;
   return (
-    <SettingsGroup description="Configure secure access from your private devices." title="Remote Access">
+    <SettingsGroup description="Private links require a connected Tailscale device." title="Remote Access">
       <Button asChild variant="outline"><Link to="/access?tab=advanced">Review private access</Link></Button>
-      <ReadOnlyRow label="Tailscale version" note="Private links require a connected Tailscale device." value={setup?.tailscaleVersion || 'Not detected'} />
       <ReadOnlyRow label="Private apps" note="Apps currently marked for private access." value={apps ? `${privateApps}` : 'App information unavailable'} />
     </SettingsGroup>
   );
@@ -248,18 +253,15 @@ function RemoteAccessPanel({ apps, setup }: { apps: ManagedProject[] | null; set
 
 function AdvancedPanel({ checks, copied, metrics, onCopy, setup, version }: SystemPanelProps) {
   return (
-    <SettingsGroup description="Low-level Autark-OS values for power users." title="Advanced">
-      <div className="rounded-lg border border-cyan-300/25 bg-cyan-400/10 p-4 text-sm leading-6 text-cyan-100">
-        Advanced details expose host checks, raw paths, and runtime facts for troubleshooting.
-      </div>
+    <SettingsGroup description="Build and runtime details for troubleshooting." title="Advanced">
       <ReadOnlyRow label="Installed version" note={version?.buildDate ? `Built ${version.buildDate}` : 'Current Autark-OS build.'} value={version?.version || 'Unknown'} />
       <ReadOnlyRow label="Build" note="Used when sharing support details." value={version?.buildSha || 'Unknown'} />
-      <ReadOnlyRow label="Backend port" note="Local API port." value={setup?.backendPort || '8082'} />
+      <ReadOnlyRow label="Backend port" note="Local API port." value={setup?.backendPort || 'Unknown'} />
       <ReadOnlyRow label="Install path" note="Where Autark-OS binaries are installed." value={version?.installPath || 'Unknown'} />
       <ReadOnlyRow label="Backend jar" note="Active backend artifact path." value={version?.backendJar || 'Unknown'} />
       <ReadOnlyRow label="Java" note="Backend runtime version." value={metrics?.javaVersion || 'Unknown'} />
-      <ReadOnlyRow label="Processors" note="CPU processors visible to Autark-OS." value={`${metrics?.availableProcessors ?? 0}`} />
-      <div className="mt-5 grid gap-3">
+      <ReadOnlyRow label="Processors" note="CPU processors visible to Autark-OS." value={metrics?.availableProcessors ?? 'Unknown'} />
+      <div className="grid gap-3">
         {checks.map((check) => <SetupCheckRow check={check} copied={copied} key={check.id} onCopy={onCopy} />)}
       </div>
     </SettingsGroup>
@@ -268,58 +270,54 @@ function AdvancedPanel({ checks, copied, metrics, onCopy, setup, version }: Syst
 
 function SettingsGroup({ children, description, title }: { children: ReactNode; description: string; title: string }) {
   return (
-    <ProjectPanel>
-      <div className="mb-6">
-        <h2 className="text-xl font-black text-white">{title}</h2>
-        <p className="mt-2 text-sm text-slate-400">{description}</p>
-      </div>
-      <ProjectInset className="divide-y divide-sky-400/15 overflow-hidden p-0">
-        {children}
-      </ProjectInset>
-    </ProjectPanel>
+    <section className="grid min-w-0 gap-4">
+      {title !== 'General' && (
+        <header>
+          <h3 className="text-lg font-semibold tracking-tight">{title}</h3>
+          <p className="mt-1 text-sm text-slate-600">{description}</p>
+        </header>
+      )}
+      {children}
+    </section>
   );
 }
 
 function SettingRow({ children, controlId, helpId, label, note }: { children: ReactNode; controlId: string; helpId: string; label: string; note: string }) {
   const help = settingHelp[helpId] || settingHelp.deviceName;
   return (
-    <div className="grid gap-3 px-4 py-4 md:grid-cols-[minmax(0,1fr)_minmax(260px,360px)_32px] md:items-center">
-      <label htmlFor={controlId}>
-        <span className="block text-sm font-bold text-white">{label}</span>
-        <span className="mt-1 block text-xs leading-5 text-slate-400">{note}</span>
-      </label>
-      <div>{children}</div>
-      <Popover>
-        <PopoverTrigger asChild>
-          <button aria-label={`About ${label}`} className="grid size-8 place-items-center rounded-lg border border-sky-400/25 bg-slate-900 text-sky-100/70 transition hover:border-cyan-300/45 hover:text-cyan-100" type="button">
-            <HelpCircle data-icon="inline-start" />
-          </button>
-        </PopoverTrigger>
-        <PopoverContent align="end" className="w-80 border-sky-400/30 bg-slate-900 p-3 text-slate-100 shadow-xl shadow-slate-950/30">
-          <PopoverHeader>
-            <PopoverTitle className="text-sm">{help.title}</PopoverTitle>
-            <PopoverDescription className="text-xs leading-5 text-slate-400">{help.body}</PopoverDescription>
-          </PopoverHeader>
-          <div className="mt-3 rounded-lg border border-sky-400/25 bg-slate-800 p-3 text-xs text-slate-300">
-            <p className="font-bold text-white">Used for</p>
-            <ul className="mt-2 list-disc space-y-1 pl-4">{help.usedFor.map((item) => <li key={item}>{item}</li>)}</ul>
-            <p className="mt-3 text-slate-400"><span className="font-bold text-slate-200">Tip:</span> {help.tip}</p>
-          </div>
-        </PopoverContent>
-      </Popover>
+    <div className="grid min-w-0 gap-1.5">
+      <div className="flex items-center gap-1">
+        <label className="font-semibold" htmlFor={controlId}>{label}</label>
+        <Popover>
+          <PopoverTrigger asChild>
+            <button aria-label={`About ${label}`} className="grid size-6 place-items-center rounded-full text-slate-600 hover:bg-slate-200" type="button">
+              <HelpCircle className="size-4" />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="max-w-[calc(100vw-2rem)] gap-3">
+            <PopoverHeader>
+              <PopoverTitle>{help.title}</PopoverTitle>
+              <PopoverDescription>{help.body}</PopoverDescription>
+            </PopoverHeader>
+            <ul className="ml-4 list-disc text-xs">{help.usedFor.map(item => <li key={item}>{item}</li>)}</ul>
+            <p className="text-xs text-muted-foreground">{help.tip}</p>
+          </PopoverContent>
+        </Popover>
+      </div>
+      {children}
+      <p className="text-xs leading-5 text-slate-600">{note}</p>
     </div>
   );
 }
 
 function ReadOnlyRow({ label, note, value }: { label: string; note: string; value: ReactNode }) {
   return (
-    <div className="grid gap-3 px-4 py-4 md:grid-cols-[minmax(0,1fr)_minmax(260px,360px)_32px] md:items-center">
+    <div className="grid min-w-0 items-start gap-1.5 border-b border-slate-200 pb-3 sm:grid-cols-2 sm:gap-4">
       <div>
-        <p className="text-sm font-bold text-white">{label}</p>
-        <p className="mt-1 text-xs leading-5 text-slate-400">{note}</p>
+        <p className="font-semibold">{label}</p>
+        <p className="mt-1 text-xs leading-5 text-slate-600">{note}</p>
       </div>
-      <code className="block overflow-hidden text-ellipsis whitespace-nowrap rounded-lg border border-sky-400/25 bg-slate-950 px-3 py-2 text-sm text-slate-300">{value}</code>
-      <span />
+      <code className="min-w-0 select-all rounded-lg bg-slate-200/70 px-3 py-2 text-xs leading-5 wrap-anywhere">{value}</code>
     </div>
   );
 }
@@ -327,9 +325,9 @@ function ReadOnlyRow({ label, note, value }: { label: string; note: string; valu
 function SettingsSelect({ id, onChange, options, value }: { id: string; onChange: (value: string) => void; options: Array<[string, string]>; value: string }) {
   return (
     <UiSelect onValueChange={onChange} value={value}>
-      <SelectTrigger className="h-10 w-full border-sky-400/30 bg-slate-950 text-slate-100" id={id}><SelectValue /></SelectTrigger>
-      <SelectContent className="border-sky-400/30 bg-slate-950 text-slate-100 shadow-xl shadow-slate-950/30">
-        <SelectGroup>{options.map(([optionValue, label]) => <SelectItem className="focus:bg-slate-800 focus:text-white" key={optionValue} value={optionValue}>{label}</SelectItem>)}</SelectGroup>
+      <SelectTrigger className="min-h-11 w-full border-slate-300 bg-white text-slate-900 dark:bg-white dark:hover:bg-slate-50" id={id}><SelectValue /></SelectTrigger>
+      <SelectContent className="border-slate-200 bg-white text-slate-900">
+        <SelectGroup>{options.map(([optionValue, label]) => <SelectItem className="focus:bg-sky-100 focus:text-slate-950" key={optionValue} value={optionValue}>{label}</SelectItem>)}</SelectGroup>
       </SelectContent>
     </UiSelect>
   );
@@ -338,25 +336,19 @@ function SettingsSelect({ id, onChange, options, value }: { id: string; onChange
 function SetupCheckRow({ check, copied, onCopy }: { check: SystemSetupCheck; copied: string | null; onCopy: (value: string, id: string) => void }) {
   const Icon = check.status === 'ok' ? CheckCircle2 : AlertTriangle;
   return (
-    <div className={cn('rounded-lg border p-4', check.status === 'ok' ? 'border-emerald-300/20 bg-emerald-500/10 text-emerald-100' : 'border-orange-300/30 bg-orange-500/10 text-orange-100')}>
+    <div className={cn('rounded-lg border p-4', check.status === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-amber-200 bg-amber-50 text-amber-900')}>
       <div className="flex items-start gap-3">
         <Icon className="mt-0.5 size-5 shrink-0" />
         <div className="min-w-0 flex-1">
-          <p className="font-bold text-white">{check.label}</p>
-          <p className="mt-1 text-sm text-slate-300">{check.message}</p>
-          {check.detail && <p className="mt-2 break-words text-xs text-slate-500">{check.detail}</p>}
+          <p className="font-bold text-slate-900">{check.label}</p>
+          <p className="mt-1 text-sm text-slate-700">{check.message}</p>
+          {check.detail && <p className="mt-2 break-words text-xs text-slate-600">{check.detail}</p>}
           {check.id === 'tailscale' && check.status !== 'ok' && <Button asChild variant="outline"><Link to="/access?tab=advanced">Review private access</Link></Button>}
-          {check.id !== 'tailscale' && check.actionCommand && <ProjectDarkControlButton className="mt-3 w-fit" onClick={() => onCopy(check.actionCommand || '', check.id)} size="sm" type="button"><Copy className="size-3.5" />{copied === check.id ? 'Copied' : check.actionLabel || 'Copy command'}</ProjectDarkControlButton>}
+          {check.id !== 'tailscale' && check.actionCommand && <ProjectLightControlButton className="mt-3 w-fit" onClick={() => onCopy(check.actionCommand || '', check.id)} size="sm" type="button"><Copy className="size-3.5" />{copied === check.id ? 'Copied' : check.actionLabel || 'Copy command'}</ProjectLightControlButton>}
         </div>
       </div>
     </div>
   );
-}
-
-function apiOrigin(setup: SystemSetupStatus | null) {
-  const configured = import.meta.env.VITE_AUTARK_OS_BACKEND_URL as string | undefined;
-  if (configured) return configured;
-  return `${window.location.protocol}//${window.location.hostname}:${setup?.backendPort || '8082'}`;
 }
 
 function shortSha(value: string) {

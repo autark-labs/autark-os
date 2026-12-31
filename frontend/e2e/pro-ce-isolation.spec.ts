@@ -75,7 +75,7 @@ test('onboarding survives a broken agent', async ({ page }) => {
   await installProFailure(page, 'unavailable');
 
   await page.goto('/setup', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('heading', { name: /Set up Autark-OS/i })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Name your server/i })).toBeVisible();
 });
 
 test('the Pro workspace keeps the CE shell available when local Pro status fails', async ({ page }) => {

@@ -203,15 +203,15 @@ test('reload resumes job observation and a failed candidate leaves existing guid
   const job: AutarkOsJob = { ...jobFixture(), status: 'running' };
   await openPro(page, true, { moduleJob: job, status, recommendedAction: 'review_guardian' });
   await page.getByRole('button', { name: 'Pro operation in progress', exact: true }).click();
-  await expect(page.getByRole('region', { name: /for Private extension: running/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Pro extension change started' }).getByRole('progressbar', { name: 'Pro extension change progress' })).toBeVisible();
   await page.reload();
   await page.getByRole('button', { name: 'Pro operation in progress', exact: true }).click();
-  await expect(page.getByRole('region', { name: /for Private extension: running/ })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Pro extension change started' }).getByRole('progressbar', { name: 'Pro extension change progress' })).toBeVisible();
 
   status.module.state = 'ACTIVE';
   job.status = 'failed';
   job.error = { code: 'candidate_unhealthy', message: 'The candidate failed its health check. Your previous extension is still running.', advancedDetails: {} };
-  await expect(page.getByRole('region', { name: /for Private extension: failed/ })).toContainText('Your previous extension is still running.');
+  await expect(page.getByRole('region', { name: 'Pro extension change failed' })).toContainText('Your previous extension is still running.');
   await page.getByRole('button', { name: 'Review guidance', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Private extension surface' })).toBeVisible();
   await expect(page.getByRole('link', { name: /Home/i }).first()).toBeVisible();

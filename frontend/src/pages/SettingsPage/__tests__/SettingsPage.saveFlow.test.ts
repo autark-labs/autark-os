@@ -11,7 +11,7 @@ test('settings preserves a dirty draft until the user confirms refresh or naviga
   const controller = readFileSync(resolve(here, '../useSettingsPageController.ts'), 'utf8');
 
   assert.match(controller, /beforeunload/);
-  assert.match(controller, /guardNavigation/);
+  assert.match(page, /onClickCapture=\{guardNavigation\}/);
   assert.match(page, /Discard unsaved changes\?/);
   assert.match(page, /Leave without saving\?/);
   assert.match(page, /Discard and refresh/);

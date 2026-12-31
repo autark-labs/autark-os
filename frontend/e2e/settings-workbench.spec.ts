@@ -102,7 +102,7 @@ test('Settings workbench keeps a fixed dialog while only its workspace scrolls',
   const initialBounds = await dialog.boundingBox();
 
   expect(initialBounds, 'settings dialog should be rendered').not.toBeNull();
-  expect(initialBounds!.height, 'desktop settings workbench should use its fixed height').toBeCloseTo(768, 0);
+  expect(initialBounds!.height, 'desktop settings workbench should use its fixed height').toBeCloseTo(608, 0);
   await expect(workspace).toBeVisible();
 
   await dialog.getByRole('button', { name: /Advanced.*Host details/i }).click();
@@ -167,4 +167,47 @@ test('Settings directs owners to Backups and Storage without offering schedules 
   await expect(dialog.getByRole('link', { name: /Open Storage/ })).toHaveAttribute('href', '/storage');
   await expect(dialog.getByText(/Backup frequency|Automatic backups|Manage location|App drive|Backup location/)).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+});
+
+test('Settings keeps drafts until leaving for Backups is confirmed', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  await page.goto('/settings');
+  const dialog = page.getByRole('dialog', { name: 'Autark-OS settings' });
+  const name = dialog.getByRole('textbox', { name: /^Device name/ });
+  await name.fill('Kitchen server');
+  await expect(dialog.getByText('Kitchen server', { exact: true })).toBeVisible();
+  const openBackups = async () => {
+    await dialog.getByRole('button', { name: /^Backups/ }).click();
+    await dialog.getByRole('link', { name: 'Open Backups' }).click();
+  };
+  await openBackups();
+  const confirmation = page.getByRole('alertdialog');
+  await confirmation.getByRole('button', { name: 'Keep editing' }).click();
+  await dialog.getByRole('button', { name: /^General/ }).click();
+  await expect(name).toHaveValue('Kitchen server');
+  await openBackups();
+  await confirmation.getByRole('button', { name: 'Discard and leave' }).click();
+  await expect(page).toHaveURL(/\/backups$/);
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Backup explorer' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Open settings' }).click();
+  await openBackups();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Backup explorer' })).toBeVisible();
+});
+
+test('Settings keeps all categories and actions within a narrow screen', async ({ page }) => {
+  await installMockApi(page, 'idle');
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/settings');
+  const dialog = page.getByRole('dialog', { name: 'Autark-OS settings' });
+  const workspace = dialog.getByRole('region', { name: 'Settings workspace' });
+  for (const label of ['General', 'Apps', 'Network', 'Backups', 'Advanced']) {
+    await dialog.getByRole('button', { name: new RegExp(`^${label}`) }).click();
+    await expect(workspace.getByRole('heading', { name: label, exact: true }).first()).toBeVisible();
+    expect(await workspace.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(dialog.getByRole('button', { name: 'Save changes' })).toBeInViewport();
+    await expect(dialog.getByRole('button', { name: 'Close settings' })).toBeInViewport();
+  }
 });

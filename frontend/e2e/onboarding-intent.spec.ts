@@ -91,8 +91,7 @@ test('fresh server blocker replaces stale ready state after Finish', async ({ pa
   await expect(page.getByRole('alert')).toContainText('Runtime storage is not writable');
   await expect(page.getByRole('button', { name: 'Finish setup', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
-  await page.getByText('Access options').click();
-  await expect(page.getByRole('button', { name: /^Use local-only/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByLabel('Access after setup')).toHaveValue('local-only');
 });
 
 test('mobile keyboard finish acknowledges optional work and opens actual private-access guide', async ({ page }) => {
@@ -144,7 +143,7 @@ test('mobile setup hides legacy destinations and keeps existing apps separate', 
   let installs = 0;
   page.on('request', request => { if (request.url().endsWith('/install')) installs++; });
   await page.reload();
-  await expect(page.getByText('Server', { exact: true })).toHaveAttribute('aria-current', 'step');
+  await expect(page.getByRole('list', { name: 'Setup progress' }).getByText('Server')).toHaveAttribute('aria-current', 'step');
   await expect(page.getByText(/Previous library/)).toBeVisible();
   await expect(page.getByText(/Maple SSD|River USB/)).toHaveCount(0);
   await page.getByLabel('Device name').fill('Lake House');
@@ -157,4 +156,18 @@ test('mobile setup hides legacy destinations and keeps existing apps separate', 
     deviceName: 'Lake House' })]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(installs).toBe(0);
+});
+
+test('private access choice survives setup review and going back', async ({ page }) => {
+  const { state, writes } = await setupState(page, 0);
+  state.tailscaleConnected = false;
+  await page.reload();
+  const access = page.getByLabel('Access after setup');
+  await access.selectOption('setup-now');
+  await expect(page.getByText(/Access will guide you/)).toBeVisible();
+  await page.getByRole('button', { name: 'Review setup' }).click();
+  await expect(page.getByText('Set up Tailscale next', { exact: true })).toBeVisible();
+  expect(writes.at(-1)).toMatchObject({ privateAccessChoice: 'setup-now' });
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(access).toHaveValue('setup-now');
 });
