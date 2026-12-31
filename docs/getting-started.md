@@ -48,7 +48,7 @@ local backups, and the database is the default. You can choose to purge the
 runtime folder instead; this also deletes local recovery checkpoints, identity,
 config, and logs. The command requires you to type `DELETE-AUTARK-OS-DATA`
 before applying that choice. External Docker volumes and backup drives remain.
-Compose apps block the purge even if stopped. Download backups you want to keep,
+Compose apps block the purge even if stopped. Save any data you need on an independent drive,
 then use **My Apps → Manage → Delete app permanently** for each Compose app.
 Unfinished or failed app-removal jobs block the final purge.
 
@@ -67,8 +67,7 @@ sessions but does not remove apps, backups, or data.
 
 Tailscale is optional for local use. Configure it later in **Access** after the
 base installation works. Create a backup before risky changes whenever one is
-available. Only restore points marked verified should be treated as ready for
-recovery. Autark-OS does not claim that backups are encrypted, and a backup on
+available. Check the result in **Activity** and verify a restored copy. Autark-OS does not claim that backups are encrypted, and a backup on
 the same device does not protect against loss of that device.
 
 ## More Help

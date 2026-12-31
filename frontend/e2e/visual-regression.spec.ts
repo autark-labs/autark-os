@@ -35,8 +35,8 @@ async function openVisualRoute(page: Page, visualCase: VisualCase) {
     await expect(page.getByText(/LAN \+ private: reachable/).filter({ visible: true })).toBeVisible();
   }
   if (visualCase.path === '/backups') {
-    await expect(page.getByRole('button', { name: 'Review full backup' })).toBeDisabled();
-    await expect(page.getByRole('button', { name: 'View verification' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'New backup' })).toBeDisabled();
+    await expect(page.getByRole('region', { name: 'Folder contents' })).toBeVisible();
   }
   await stabilizePage(page);
   await expectNoHorizontalOverflow(page);

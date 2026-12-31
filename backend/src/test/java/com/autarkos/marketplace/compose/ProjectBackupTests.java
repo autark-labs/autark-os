@@ -13,6 +13,22 @@ import com.autarkos.marketplace.runtime.RuntimeLayout;
 import com.autarkos.system.AutarkOsIdentity;
 import com.autarkos.system.SystemCommandRunner;
 import com.autarkos.system.SystemCommandRunner.CommandExecutionResult;
+import com.autarkos.apps.ApplicationState;
+import com.autarkos.apps.ApplicationStateService;
+import com.autarkos.backups.BackupDestinationService;
+import com.autarkos.backups.RecoveryOperationCoordinator;
+import com.autarkos.jobs.AutarkOsJobService;
+import com.autarkos.marketplace.runtime.AutarkOsRuntimeProperties;
+import com.autarkos.testsupport.JpaTestRepositories;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import com.autarkos.host.HostModels.HostDockerContainer;
+import com.autarkos.marketplace.install.DockerResourceOwnership;
+import com.autarkos.marketplace.install.models.RuntimeModels.DockerResourceClassification;
+import com.autarkos.marketplace.install.models.RuntimeModels.DockerComposeResult;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -22,7 +38,7 @@ import static org.mockito.Mockito.*;
 class ProjectBackupTests {
     @TempDir Path root;
     private static final String ID = "project-" + "a".repeat(32);
-    private static final char[] PASSWORD = "backup test password".toCharArray();
+    private static final String NEW = "project-" + "b".repeat(32);
     private static final String YAML = """
             services:
               app:
@@ -35,18 +51,50 @@ class ProjectBackupTests {
     private final ProjectVolumes volumes = mock(ProjectVolumes.class);
     private final DockerComposeExecutor docker = mock(DockerComposeExecutor.class);
 
-    private RuntimeLayout layout(String machine) {
-        var layout = mock(RuntimeLayout.class);
-        when(layout.runtimeRoot()).thenReturn(root.resolve(machine));
-        return layout;
-    }
+    private final DockerInventoryService inventory = mock(DockerInventoryService.class);
+    private final SystemCommandRunner commands = mock(SystemCommandRunner.class);
+    private final BackupDestinationService destination = mock(BackupDestinationService.class);
+    private ComposeProjects projects;
+    private ProjectBackups backups;
+    private Path item;
+    private Path env;
+    private boolean running;
+    private boolean failRestoreStart;
 
-    private ComposeProjects projects(String machine) {
-        var identity = new AutarkOsIdentity(machine, machine, root.toString(), "hash", Instant.now(), 1);
+    @BeforeEach
+    void setUp() throws IOException {
+        var layout = mock(RuntimeLayout.class);
+        when(layout.runtimeRoot()).thenReturn(root);
+        when(destination.readableRoot()).thenReturn(root.resolve("backups"));
+        when(destination.activeRoot()).thenReturn(root.resolve("backups"));
+        var identity = new AutarkOsIdentity("instance", "test", root.toString(), "hash", Instant.now(), 1);
         var owner = new DockerOwnershipService(() -> identity, () -> "test", false);
-        var inventory = mock(DockerInventoryService.class);
-        when(inventory.requireFresh()).thenReturn(DockerInventorySnapshot.available(Instant.now(), machine, List.of()));
-        return new ComposeProjects(layout(machine), owner, inventory, docker, mock(SystemCommandRunner.class), null, volumes);
+        var project = owner.composeProject(ID);
+        var labels = Map.of("com.docker.compose.project", project, "com.docker.compose.service", "app");
+        var app = new DockerInventorySnapshot.Container(
+                new HostDockerContainer("app", "example/app", "Up", labels, "", List.of()),
+                new DockerResourceClassification(DockerResourceOwnership.OWNED, ID, ID, project));
+        when(inventory.requireFresh()).thenAnswer(i -> DockerInventorySnapshot.available(Instant.now(), "instance",
+                running ? List.of(app) : List.of()));
+        when(docker.stop(any(), eq(project))).thenAnswer(i -> {
+            running = false;
+            return new DockerComposeResult(0, List.of());
+        });
+        when(commands.run(anyList(), any(), anyString(), anyString())).thenAnswer(i -> {
+            List<String> cmd = i.getArgument(0);
+            running = !(failRestoreStart && cmd.contains("--no-deps"));
+            failRestoreStart = false;
+            return new CommandExecutionResult(running ? 0 : 1, "");
+        });
+        projects = new ComposeProjects(layout, owner, inventory, docker, commands, null, volumes);
+        backups = new ProjectBackups(projects, volumes, layout, destination);
+        var plan = ComposePlan.build("Vaultwarden", YAML, Map.of(), null, "192.168.1.44", ignored -> 18080);
+        projects.create(ID, plan, "example");
+        env = root.resolve("projects/" + ID + "/.env");
+        var original = folders("original");
+        when(volumes.open(ID, plan.volumes(), null)).thenReturn(original);
+        item = Files.createDirectories(original.get("data").resolve("photos")).resolve("item");
+        Files.writeString(item, "old data");
     }
 
     private Map<String, Path> folders(String base) throws IOException {
@@ -55,69 +103,147 @@ class ProjectBackupTests {
     }
 
     @Test
-    void replacementNeedsOnlyFileAndPasswordAndCannotOverwriteAnExistingApp() throws Exception {
-        var source = projects("source");
-        var backup = new ProjectBackups(source, volumes, layout("source"));
-        var plan = ComposePlan.build("Test", YAML, Map.of(), null, "192.168.1.44", ignored -> 18080);
-        source.create(ID, plan, "example");
-        var original = folders("original");
-        when(volumes.open(ID, plan.volumes(), null)).thenReturn(original);
-        var data = Files.createDirectories(original.get("data").resolve("photos"));
-        Files.writeString(data.resolve("item"), "very-private-record");
-        String env = Files.readString(root.resolve("source/projects/" + ID + "/.env"));
-        assertThat(backup.export(ID)).contains("${KEY}", "<redacted>").doesNotContain("private-value", "192.168.", env);
-        backup.backup(ID, PASSWORD);
-        Path file = backup.latest(ID);
-        byte[] bytes = Files.readAllBytes(file);
-        assertThat(new String(bytes, java.nio.charset.StandardCharsets.ISO_8859_1))
-                .doesNotContain("very-private-record", "private-value", env.strip().split("=")[1]);
-
-        Files.createSymbolicLink(data.resolve("link"), root);
-        assertThatThrownBy(() -> backup.backup(ID, PASSWORD)).hasMessageContaining("links");
-        assertThat(Files.readAllBytes(file)).isEqualTo(bytes);
-
-        Files.delete(root.resolve("source/projects/" + ID + "/.env"));
-        assertThat(backup.latest(ID)).isEqualTo(file);
-        assertThatThrownBy(() -> backup.backup(ID, PASSWORD)).hasMessageContaining("missing");
-
-        var target = projects("target");
-        target.create(ID, plan, "example");
-        var existing = target.current(ID, null);
-        String restored = "project-" + "b".repeat(32);
-        var dest = folders("restored");
-        when(volumes.open(eq(restored), eq(plan.volumes()), anyString())).thenReturn(dest);
-        var recovery = new ProjectBackups(target, volumes, layout("target"));
-        recovery.restore(restored, file, PASSWORD, () -> 19080);
-        var result = target.current(restored, null);
-        assertThat(result.instance()).isEqualTo("target");
-        assertThat(result.plan().ownerManaged()).isTrue();
-        assertThat(result.plan().yaml()).contains("127.0.0.1:19080:80", "private-value");
-        assertThat(result.plan().privateUrl()).isNull();
-        assertThat(Files.readString(root.resolve("target/projects/" + restored + "/.env"))).isEqualTo(env);
-        assertThat(Files.readString(dest.get("data").resolve("photos/item"))).isEqualTo("very-private-record");
-        assertThat(dest.get("settings")).isEmptyDirectory();
-        assertThat(target.current(ID, null)).isEqualTo(existing);
-        verifyNoInteractions(docker);
+    void apiQueuesNativeWorkAndRequiresConfirmationForDestructiveActions() throws Exception {
+        var state = mock(ApplicationStateService.class);
+        var snapshot = new ApplicationState(List.of(), Instant.now(), "idle", null, null, false, "", null,
+                projects.views(inventory.requireFresh()));
+        when(state.snapshot()).thenReturn(snapshot);
+        var settings = new AutarkOsRuntimeProperties();
+        settings.setRuntimeRoot(root.toString());
+        var jobs = new AutarkOsJobService(JpaTestRepositories.jobRepository(new RuntimeLayout(settings)), Runnable::run, false);
+        var controller = new ProjectBackupController(backups, new RecoveryOperationCoordinator(), jobs, state, mock(ComposeController.class));
+        var mvc = MockMvcBuilders.standaloneSetup(controller).build();
+        mvc.perform(post("/api/backups/projects/" + ID).contentType("application/json").content("{}")).andExpect(status().isOk());
+        assertThat(backups.list()).isEmpty();
+        jobs.runQueuedJobsNow();
+        String json = mvc.perform(get("/api/backups")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(json).contains("Vaultwarden", ID, "\"created\":\"").doesNotContain("checksum", "env", "private-value", "AUTARK_GENERATED");
+        String path = "/api/backups/" + backups.list().getFirst().id();
+        mvc.perform(post(path + "/restore").contentType("application/json").content("{\"replace\":true}")).andExpect(status().isBadRequest());
+        mvc.perform(delete(path).param("confirmed", "false")).andExpect(status().isBadRequest());
+        assertThat(jobs.list()).hasSize(1);
+        Files.writeString(item, "newer data");
+        mvc.perform(post(path + "/restore").contentType("application/json")
+                .content("{\"replace\":true,\"confirmed\":true}")).andExpect(status().isOk());
+        jobs.runQueuedJobsNow();
+        assertThat(Files.readString(item)).isEqualTo("old data");
+        mvc.perform(delete(path).param("confirmed", "true")).andExpect(status().isOk());
+        jobs.runQueuedJobsNow();
+        assertThat(backups.list()).hasSize(1);
+        assertThat(jobs.list()).hasSize(3).allMatch(job -> "succeeded".equals(job.status()));
     }
 
     @Test
-    void rejectsMissingKeysVolumesDamagedBackupsAndWrongPasswordsBeforeWriting() throws Exception {
-        var recovery = new ProjectBackups(projects("target"), volumes, layout("target"));
-        var folders = folders("original");
-        Path file = root.resolve("file");
-        ProjectArchive.write(file, PASSWORD, new ProjectArchive.Contents("Demo", YAML, ""), folders);
-        assertThatThrownBy(() -> recovery.restore(ID, file, PASSWORD, () -> 18080)).hasMessageContaining("keys");
-        var contents = new ProjectArchive.Contents("Demo", YAML, "AUTARK_GENERATED_KEY=" + "a".repeat(64) + "\n");
-        ProjectArchive.write(file, PASSWORD, contents, Map.of("data", folders.get("data")));
-        assertThatThrownBy(() -> recovery.restore(ID, file, PASSWORD, () -> 18080)).hasMessageContaining("volume");
-        ProjectArchive.write(file, PASSWORD, contents, folders);
-        assertThatThrownBy(() -> recovery.restore(ID, file, "wrong password".toCharArray(), () -> 18080)).isInstanceOf(IOException.class);
-        var bytes = Files.readAllBytes(file);
-        bytes[bytes.length - 1] ^= 1;
-        Files.write(file, bytes);
-        assertThatThrownBy(() -> recovery.restore(ID, file, PASSWORD, () -> 18080)).isInstanceOf(IOException.class);
-        assertThat(root.resolve("target")).doesNotExist();
-        verifyNoInteractions(volumes, docker);
+    void thirtyDistinctCopiesSurviveUninstallAndRestoreAnyVersionWithoutLiveFiles() throws Exception {
+        String key = Files.readString(env);
+        for (int i = 0; i < 30; i++) {
+            Files.writeString(item, "record " + i);
+            backups.backup(ID);
+        }
+        var history = backups.list();
+        assertThat(history).hasSize(30).extracting(ProjectBackups.Copy::id).doesNotHaveDuplicates();
+        assertThat(history).isSortedAccordingTo(Comparator.comparing(ProjectBackups.Copy::created).reversed());
+        projects.delete(ID, projects.current(ID, null).revision());
+        assertThat(env).doesNotExist();
+        assertThat(backups.list()).hasSize(30);
+        backups.delete(history.getFirst().id());
+        assertThat(backups.list()).hasSize(29);
+        var target = folders("new");
+        when(volumes.open(eq(NEW), eq(target.keySet()), anyString())).thenReturn(target);
+        backups.restore(history.getLast().id(), NEW, false, () -> 19080);
+        assertThat(projects.current(NEW, null).plan().name()).isEqualTo("Vaultwarden (restored)");
+        assertThat(projects.current(NEW, null).plan().yaml()).contains("127.0.0.1:19080:80", "private-value");
+        assertThat(Files.readString(root.resolve("projects/" + NEW + "/.env"))).isEqualTo(key);
+        assertThat(Files.readString(target.get("data").resolve("photos/item"))).isEqualTo("record 0");
+        assertThat(target.get("settings")).isEmptyDirectory();
+        assertThatThrownBy(() -> backups.delete("../projects")).isInstanceOf(ComposePlan.Invalid.class);
+        verifyNoInteractions(docker, commands);
+    }
+
+    @Test
+    void inPlaceRestoresSettingsAndVolumesAndTakesIndependentSafetyCopy() throws Exception {
+        backups.backup(ID);
+        String point = backups.list().getFirst().id();
+        String key = Files.readString(env);
+        var before = projects.current(ID, null);
+        projects.delete(ID, before.revision());
+        var changed = ComposePlan.build("Edited", YAML.replace("private-value", "later"),
+                Map.of(), null, "127.0.0.1", ignored -> 19222);
+        projects.create(ID, changed, "example");
+        String nextKey = Files.readString(env);
+        Files.writeString(item, "new data");
+        Files.writeString(item.resolveSibling("new"), "after");
+        backups.restore(point, ID, true, () -> 0);
+        assertThat(Files.readString(item)).isEqualTo("old data");
+        assertThat(item.resolveSibling("new")).doesNotExist();
+        assertThat(Files.readString(env)).isEqualTo(key);
+        assertThat(projects.current(ID, null).plan().yaml()).contains("127.0.0.1:19222:80", "private-value");
+        assertThat(backups.list()).hasSize(2);
+        backups.restore(backups.list().getFirst().id(), ID, true, () -> 0);
+        assertThat(Files.readString(item)).isEqualTo("new data");
+        assertThat(Files.readString(env)).isEqualTo(nextKey);
+        assertThat(Files.readString(item.resolveSibling("new"))).isEqualTo("after");
+        verifyNoInteractions(docker, commands);
+    }
+
+    @Test
+    void corruptionBlocksReplacementBeforeDowntimeOrLiveChanges() throws Exception {
+        backups.backup(ID);
+        String point = backups.list().getFirst().id();
+        Files.writeString(item, "new data");
+        Path file = root.resolve("backups/projects/" + point + "/data.tar");
+        byte[] data = Files.readAllBytes(file);
+        data[data.length - 1] ^= 1;
+        Files.write(file, data);
+        running = true;
+        assertThatThrownBy(() -> backups.restore(point, ID, true, () -> 0)).hasMessageContaining("damaged");
+        assertThat(Files.readString(item)).isEqualTo("new data");
+        verifyNoInteractions(docker, commands);
+    }
+
+    @Test
+    void copyFailureResumesRunningAppWithoutOverwritingEarlierCopy() throws Exception {
+        running = true;
+        backups.backup(ID);
+        assertThat(running).isTrue();
+        var previous = backups.list();
+        Files.createSymbolicLink(item.resolveSibling("link"), root);
+        assertThatThrownBy(() -> backups.backup(ID)).hasMessageContaining("links");
+        assertThat(backups.list()).isEqualTo(previous);
+        assertThat(running).isTrue();
+        verify(docker, times(2)).stop(any(), any());
+    }
+
+    @Test
+    void savedCopyIsAvailableEvenIfServiceCannotResume() throws Exception {
+        running = true;
+        doReturn(new CommandExecutionResult(1, "private")).when(commands).run(anyList(), any(), anyString(), anyString());
+        assertThatThrownBy(() -> backups.backup(ID)).hasMessageContaining("Backup saved").hasMessageNotContaining("private");
+        assertThat(backups.list()).hasSize(1);
+    }
+
+    @Test
+    void destinationFailureLeavesServiceUntouched() {
+        when(destination.activeRoot()).thenThrow(new IllegalStateException("Low space"));
+        running = true;
+        assertThatThrownBy(() -> backups.backup(ID)).hasMessageContaining("Low space");
+        assertThat(running).isTrue();
+        verifyNoInteractions(docker, commands, volumes);
+    }
+
+    @Test
+    void restartFailureRollsBackAllChangesAndResumesOriginal() throws Exception {
+        running = true;
+        backups.backup(ID);
+        String point = backups.list().getFirst().id();
+        Files.writeString(item, "still current");
+        var before = projects.current(ID, null);
+        failRestoreStart = true;
+        assertThatThrownBy(() -> backups.restore(point, ID, true, () -> 0)).hasMessageContaining("restart");
+        assertThat(projects.current(ID, null)).isEqualTo(before);
+        assertThat(Files.readString(item)).isEqualTo("still current");
+        assertThat(running).isTrue();
+        assertThat(backups.list()).hasSize(2);
     }
 
     @Test

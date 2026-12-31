@@ -36,7 +36,7 @@ Home uses `PageShell`, `Surface`, `StatusPill`, and the same shared Autark-OS bu
 
 Access uses `PageShell`, `Surface`, `StatusPill`, shared Autark-OS button primitives, and `ProjectPanel`/`ProjectInset` underneath its feature-specific `NetworkPanel` wrapper. Use this pattern for operational pages that need slate panels, blue borders, and compact actionable sections without bringing back broad `po-*` styling helpers.
 
-Backups uses `PageShell`, `Surface`, shared Autark-OS button primitives, and `ProjectPanel`/`ProjectInset` aliases for `BackupPanel`/`BackupInset`. Keep backup-specific job, restore, and protection layout local unless another page needs the same exact component.
+Backups uses `PageShell`, shared project buttons, `ProjectDialogContent` and the shared job observer. Keep folder navigation and copy selection inside the backup explorer.
 
 Storage uses `PageShell`, `Surface`, shared Autark-OS button primitives, and `ProjectPanel`/`ProjectInset` aliases for `StoragePanel`/`StorageInset`. Keep cleanup confirmation, disk gauges, and storage-specific rows local while routing common surface and action styling through primitives.
 

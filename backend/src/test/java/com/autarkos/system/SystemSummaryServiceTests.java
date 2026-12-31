@@ -47,7 +47,7 @@ class SystemSummaryServiceTests {
         assertThat(summary.apps().installed()).isOne();
         assertThat(summary.apps().running()).isOne();
         assertThat(summary.backups().state()).isEqualTo("manual");
-        assertThat(summary.backups().summary()).contains("My Apps", "download");
+        assertThat(summary.backups().summary()).contains("Backups", "restore");
         assertThat(summary.access().mode()).isEqualTo("local_only");
     }
 
@@ -110,7 +110,7 @@ class SystemSummaryServiceTests {
     }
 
     @Test
-    void reportsBackupProtectionOnlyWhenAManagedAppHasARestorePoint() {
+    void doesNotClaimProtectionFromLegacyRuntimeStatus() {
         ApplicationView protectedApp = app(
                 "appinst_vaultwarden",
                 "vaultwarden",
@@ -129,7 +129,7 @@ class SystemSummaryServiceTests {
 
         SystemSummaryModels.SystemSummary summary = service.summary();
 
-        assertThat(summary.backups().state()).isEqualTo("protected_by_restore_point");
+        assertThat(summary.backups().state()).isEqualTo("manual");
     }
 
     @Test

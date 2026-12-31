@@ -10,7 +10,7 @@ for (const width of [320, 390, 640, 768, 1024, 1280, 1440]) {
       for (const [route, title, metrics] of [
         ['/apps', 'My Apps', ['Managed apps', 'Needs review']],
         ['/access', 'Access', ['Reachable services', 'Needs review']],
-        ['/backups', 'Backups', ['Apps with verified copies']],
+        ['/backups', 'Backups', ['This server']],
         ['/storage', 'Storage', ['Used', 'Free']],
         ['/activity', 'Activity Log', []],
         ['/diagnostics', 'Diagnostics', []],
@@ -243,18 +243,4 @@ test('Settings save failure preserves the draft and workspace dimensions', async
   await expect(settings.getByRole('button', { name: 'Save failed', exact: true })).toBeVisible();
   await settings.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(settings.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
-});
-
-test('an immediately failed backup response leaves the action available to retry', async ({ page }) => {
-  await installMockApi(page, 'idle');
-  await page.route('**/api/backups/full/run', route => route.fulfill({ json: {
-    jobId: 'failed-backup', type: 'full_backup', subjectId: '__full__', status: 'failed', steps: [],
-    createdAt: '2025-01-15T12:00:00Z', updatedAt: '2025-01-15T12:00:00Z',
-    error: { code: 'fixture', message: 'Backup destination is unavailable.', details: {} },
-  } }));
-  await page.goto('/backups');
-  await page.getByRole('button', { name: 'Review full backup', exact: true }).click();
-    await page.getByRole('dialog', { name: 'Review backup' }).getByRole('button', { name: 'Start backup', exact: true }).click();
-  await expect(page.locator('[data-sonner-toast]')).toContainText('Backup destination is unavailable.');
-  await expect(page.getByRole('button', { name: 'Review full backup', exact: true })).toBeEnabled();
 });

@@ -18,11 +18,9 @@ import org.junit.jupiter.api.io.TempDir;
 import com.autarkos.activity.ActivityLogRepository;
 import com.autarkos.activity.ActivityLogService;
 import com.autarkos.backups.BackupDestinationService;
-import com.autarkos.backups.BackupRepository;
 import com.autarkos.backups.RecoveryOperationCoordinator;
 import com.autarkos.fileops.AutarkOsFileOpsService;
 import com.autarkos.fileops.LocalAutarkOsFileOperations;
-import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
 import com.autarkos.marketplace.install.InstalledApp;
 import com.autarkos.marketplace.install.InstalledAppRepository;
 import com.autarkos.marketplace.install.ManagedAppAttestationService;
@@ -139,7 +137,7 @@ class StorageServiceTests {
         assertThat(overview.apps()).extracting(InstalledApp::appId).containsExactly("homepage");
         assertThat(overview.orphanPaths()).containsExactly(layout.appRoot("vaultwarden"));
         assertThat(report.apps()).extracting(StorageModels.AppStorageUsage::appId).containsExactly("homepage");
-        assertThat(report.apps().getFirst().backupFrequency()).isEqualTo("daily");
+        assertThat(report.apps().getFirst().backupEnabled()).isFalse();
         assertThat(repository.settingsFor("homepage").orElseThrow().backup().frequency()).isEqualTo("hourly");
         assertThat(report.orphanedData()).extracting(StorageModels.OrphanedStorage::name).contains("vaultwarden");
     }
@@ -187,12 +185,9 @@ class StorageServiceTests {
                 });
         when(docker.snapshot()).thenReturn(new DockerStorage.Snapshot(tempDir, false, List.of()));
         return new StorageService(layout,
-                repository,
                 new ActivityLogService(mock(ActivityLogRepository.class)),
                 mock(StorageSampleRepository.class),
                 managedApps,
-                mock(BackupRepository.class),
-                mock(MarketplaceCatalogService.class),
                 files,
                 new BackupDestinationService(
                         layout,
@@ -200,7 +195,7 @@ class StorageServiceTests {
                 new RecoveryOperationCoordinator(),
                 storageContracts,
                 fileOps,
-                com.autarkos.testsupport.JpaTestRepositories.defaultProjectSettings(), docker);
+                docker);
     }
 
     @Test

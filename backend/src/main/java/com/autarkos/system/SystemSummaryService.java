@@ -7,7 +7,6 @@ import java.util.function.Supplier;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import com.autarkos.api.AutarkOsStates;
 import com.autarkos.apps.ApplicationStateService;
 import com.autarkos.apps.ApplicationState;
 import com.autarkos.apps.ApplicationRuntimeState;
@@ -32,7 +31,6 @@ public class SystemSummaryService implements SystemSummaryProvider {
     private final Supplier<String> lanUrl;
     private final Supplier<Instant> clock;
     private final Supplier<BackupModels.BackupDestination> backupDestination;
-    private java.util.function.BooleanSupplier inventoryStale = () -> false;
 
     @Autowired
     public SystemSummaryService(
@@ -45,10 +43,6 @@ public class SystemSummaryService implements SystemSummaryProvider {
             @org.springframework.beans.factory.annotation.Value("${server.port:8082}") String port) {
         this(() -> ApplicationViews.managed(applicationStateService.snapshot()), settingsService::current, identityService::current, setupService::status, setupProgressService::status, () -> "http://" + com.autarkos.network.HostAddress.lanAddress() + ":" + port, Instant::now, backupDestinationService::current);
         applicationState = applicationStateService;
-        inventoryStale = () -> {
-            var state = applicationStateService.snapshot();
-            return state.stale() && !"running".equals(state.refreshStatus());
-        };
     }
 
     public SystemSummaryService(
@@ -107,8 +101,7 @@ public class SystemSummaryService implements SystemSummaryProvider {
                 docker(setup),
                 access(apps, installed),
                 apps(apps, installed),
-                installed.isEmpty() ? backups(apps)
-                        : new SystemSummaryModels.BackupSummary("manual", "Stop an app in My Apps, then use Backup & export and download the copy."),
+                backups(),
                 storage(),
                 issues,
                 clock.get());
@@ -164,21 +157,12 @@ public class SystemSummaryService implements SystemSummaryProvider {
                 readyToOpen);
     }
 
-    private SystemSummaryModels.BackupSummary backups(List<ApplicationView> apps) {
+    private SystemSummaryModels.BackupSummary backups() {
         BackupModels.BackupDestination destination = backupDestination.get();
         if (destination != null && !destination.ready()) {
             return new SystemSummaryModels.BackupSummary("destination_unavailable", destination.message());
         }
-        if (inventoryStale.getAsBoolean() || apps.stream().anyMatch(app -> app.runtime() != null && AutarkOsStates.BackupState.UNKNOWN.equals(app.runtime().backupProtection()))) {
-            return new SystemSummaryModels.BackupSummary("backup_unknown", "A previous backup could not be confirmed. Review Backups.");
-        }
-        boolean needsFirstRestorePoint = apps.stream().anyMatch(app -> app.runtime() != null && AutarkOsStates.BackupState.ENABLED_NO_RESTORE_POINT.equals(app.runtime().backupProtection()));
-        boolean protectedByRestorePoint = apps.stream().anyMatch(app -> app.runtime() != null && AutarkOsStates.BackupState.PROTECTED_BY_RESTORE_POINT.equals(app.runtime().backupProtection()));
-        return needsFirstRestorePoint
-                ? new SystemSummaryModels.BackupSummary("needs_restore_point", "At least one app has backups enabled but no restore point yet.")
-                : protectedByRestorePoint
-                    ? new SystemSummaryModels.BackupSummary("protected_by_restore_point", "Verified copies cover the saved versions only. Back up later changes separately.")
-                    : new SystemSummaryModels.BackupSummary("not_configured", "No restore point is required yet.");
+        return new SystemSummaryModels.BackupSummary("manual", "Open Backups to save an app or restore a previous copy.");
     }
 
     private SystemSummaryModels.StorageSummary storage() {

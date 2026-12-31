@@ -6,7 +6,6 @@ import java.nio.file.FileStore;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -29,7 +28,6 @@ public class BackupDestinationService {
     static final String DESTINATION_IDENTITY = "backupDestinationIdentity";
     static final String DESTINATION_MOUNT_POINT = "backupDestinationMountPoint";
     static final String DESTINATION_FILESYSTEM = "backupDestinationFilesystem";
-    static final String DESTINATION_HISTORY = "backupDestinationHistory";
     private static final long MINIMUM_USABLE_SPACE_BYTES = 512L * 1024L * 1024L;
     private static final Set<String> UNSUPPORTED_EXTERNAL_FILESYSTEMS = Set.of(
             "proc", "procfs", "sysfs", "devtmpfs", "tmpfs", "devpts", "cgroup", "cgroup2", "squashfs", "overlay", "ramfs");
@@ -119,53 +117,29 @@ public class BackupDestinationService {
             throw new InstallationException(candidate.message());
         }
 
-        Map<String, String> previousValues = settingsRepository.readAll();
-        Path previousPath = configuredRoot(previousValues);
-        settingsRepository.saveValues(destinationValues(candidate, previousPath, internal, previousValues));
+        settingsRepository.saveValues(Map.of(
+                DESTINATION_PATH, candidate.configuredPath(),
+                DESTINATION_IDENTITY, candidate.deviceIdentity(),
+                DESTINATION_MOUNT_POINT, candidate.mountPoint(),
+                DESTINATION_FILESYSTEM, candidate.filesystemType()));
         return candidate;
     }
 
+    /** Listing, restoring and deleting saved copies remain possible below the write reserve. */
+    public Path readableRoot() {
+        return root(true);
+    }
+
     public Path activeRoot() {
-        BackupModels.BackupDestination destination = current();
-        if (!destination.ready()) {
+        return root(false);
+    }
+
+    private Path root(boolean allowLowSpace) {
+        var destination = current();
+        if (!destination.ready() && !(allowLowSpace && "insufficient_space".equals(destination.status()))) {
             throw new InstallationException(destination.message());
         }
         return Path.of(destination.configuredPath()).toAbsolutePath().normalize();
-    }
-
-    /**
-     * Existing restore points retain their original path. A previous approved
-     * drive may still be read when it is reconnected; otherwise callers get a
-     * clear unavailable result instead of silently redirecting to the new root.
-     */
-    public Path approvedRootForArchive(Path archive) {
-        Path normalized = archive.toAbsolutePath().normalize();
-        BackupModels.BackupDestination active = current();
-        if (isInside(normalized, Path.of(active.configuredPath()))) {
-            if (!active.ready()) {
-                throw new InstallationException(active.message());
-            }
-            return Path.of(active.configuredPath()).toAbsolutePath().normalize();
-        }
-        Path internal = internalRoot();
-        if (isInside(normalized, internal)) {
-            return internal;
-        }
-        for (Path previous : approvedHistory(settingsRepository.readAll())) {
-            if (isInside(normalized, previous)) {
-                return previous;
-            }
-        }
-        throw new InstallationException("This restore point is not stored in an approved Autark-OS backup destination.");
-    }
-
-    public boolean archiveAvailable(Path archive) {
-        try {
-            approvedRootForArchive(archive);
-            return Files.isRegularFile(archive);
-        } catch (RuntimeException exception) {
-            return false;
-        }
     }
 
     private BackupModels.BackupDestination inspectInternal(Path root) {
@@ -177,10 +151,10 @@ public class BackupDestinationService {
             }
             if (inspection.usableBytes() < MINIMUM_USABLE_SPACE_BYTES) {
                 return destination("internal", "insufficient_space", root, inspection, false,
-                        "This device needs at least 512 MB of free space before Autark-OS can create archives.", "Free device space");
+                        "This device needs at least 512 MB of free space before Autark-OS can create backups.", "Free device space");
             }
             return destination("internal", "ready", root, inspection, false,
-                    "Backups are ready on this device. They help with app recovery but do not protect against a drive failure.", "Choose external drive");
+                    "Backups are ready on this device. They help with app recovery but do not protect against a drive failure.", "Open Backups");
         } catch (IOException exception) {
             return unavailable("internal", root, "unavailable", "Autark-OS cannot prepare its internal backup folder. " + concise(exception), "Review storage");
         }
@@ -209,7 +183,7 @@ public class BackupDestinationService {
             }
             if (sameIdentity(baseInspection.identity(), runtimeInspection().identity())) {
                 return destination("external", "same_device", requested, baseInspection, false,
-                        "This folder is on the same drive as Autark-OS. Choose a mounted external drive for drive-failure protection.", "Choose external drive");
+                        "This folder is on the same drive as Autark-OS. Choose a mounted external drive for drive-failure protection.", "Open Backups");
             }
             if (UNSUPPORTED_EXTERNAL_FILESYSTEMS.contains(baseInspection.filesystemType().toLowerCase())) {
                 return destination("external", "unsupported_filesystem", requested, baseInspection, false,
@@ -231,7 +205,7 @@ public class BackupDestinationService {
             }
             if (inspection.usableBytes() < MINIMUM_USABLE_SPACE_BYTES) {
                 return destination("external", "insufficient_space", requested, inspection, false,
-                        "The backup drive needs at least 512 MB of free space before Autark-OS can create archives.", "Free drive space");
+                        "The backup drive needs at least 512 MB of free space before Autark-OS can create backups.", "Free drive space");
             }
             String message = inspection.identity().startsWith("uuid:")
                     ? "External backup drive is connected and ready."
@@ -246,40 +220,6 @@ public class BackupDestinationService {
                     : "The approved backup drive is unavailable. Reconnect it; Autark-OS will not fall back to internal storage.";
             return unavailable("external", requested, status, message, expectedIdentity == null ? "Review drive" : "Reconnect drive");
         }
-    }
-
-    private Map<String, String> destinationValues(BackupModels.BackupDestination candidate, Path previousPath, Path internal, Map<String, String> previousValues) {
-        LinkedHashSet<Path> history = new LinkedHashSet<>(approvedHistory(previousValues));
-        if (!samePath(previousPath, internal) && !samePath(previousPath, Path.of(candidate.configuredPath()))) {
-            history.add(previousPath);
-        }
-        history.removeIf(path -> samePath(path, Path.of(candidate.configuredPath())) || samePath(path, internal));
-        return Map.of(
-                DESTINATION_PATH, candidate.configuredPath(),
-                DESTINATION_IDENTITY, candidate.deviceIdentity(),
-                DESTINATION_MOUNT_POINT, candidate.mountPoint(),
-                DESTINATION_FILESYSTEM, candidate.filesystemType(),
-                DESTINATION_HISTORY, history.stream().map(Path::toString).collect(java.util.stream.Collectors.joining("\n")));
-    }
-
-    private List<Path> approvedHistory(Map<String, String> values) {
-        String encoded = values.getOrDefault(DESTINATION_HISTORY, "");
-        if (encoded.isBlank()) {
-            return List.of();
-        }
-        return encoded.lines()
-                .map(String::trim)
-                .filter(value -> !value.isBlank())
-                .map(Path::of)
-                .map(path -> path.toAbsolutePath().normalize())
-                .filter(path -> !samePath(path, internalRoot()))
-                .distinct()
-                .toList();
-    }
-
-    private Path configuredRoot(Map<String, String> values) {
-        String configured = values.getOrDefault(DESTINATION_PATH, "");
-        return configured.isBlank() ? internalRoot() : Path.of(configured).toAbsolutePath().normalize();
     }
 
     private Path internalRoot() {

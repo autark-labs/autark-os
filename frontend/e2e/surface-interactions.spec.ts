@@ -471,20 +471,15 @@ test('narrow view keeps sheets and the backup dialog within the viewport', async
   await expectNoHorizontalOverflow(page);
 
   await openReadyRoute(page, '/backups', { width: 390, height: 844 }, 'idle');
-  await expect(page.getByText(/All backup files/i)).toBeVisible();
-  await page.getByRole('button', { name: /^Details$/i }).click();
+  await page.locator('.backup-item').first().click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText(/Restore point details/i);
+  await dialog.getByRole('button', { name: 'Restore app', exact: true }).click();
   const box = await dialog.boundingBox();
   expect(box, 'the restore dialog should be rendered').not.toBeNull();
   expect(box!.width, 'the restore dialog must leave a mobile gutter').toBeLessThanOrEqual(358);
   await expectNoHorizontalOverflow(page);
-  await expect(dialog).toContainText('If that checkpoint fails, restoration does not proceed.');
-  await expect(page).toHaveScreenshot('backup-restore-dialog-390.png', { fullPage: false });
-  const warning = dialog.getByText(/Current app data will be replaced/);
-  await warning.scrollIntoViewIfNeeded();
-  await expect(warning).toBeInViewport();
-  const restoreButton = dialog.getByRole('button', { name: /^Restore$/i });
+  await expect(dialog).toContainText('Autark saves a safety copy first.');
+  const restoreButton = dialog.getByRole('button', { name: 'Replace and restore' });
   await restoreButton.scrollIntoViewIfNeeded();
   await expect(restoreButton).toBeVisible();
 });

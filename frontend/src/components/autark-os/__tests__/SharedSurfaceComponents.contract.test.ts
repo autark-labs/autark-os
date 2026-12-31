@@ -93,7 +93,7 @@ test('shared surface components provide typed accessible primitives', () => {
 
 test('active pages delegate status and metadata badges to the shared semantic primitives', () => {
   const pages = [
-    'src/pages/BackupsPage/BackupsPage.components.tsx',
+    'src/pages/BackupsPage/BackupsPage.tsx',
     'src/pages/MonitoringPage/MonitoringActivitySections.tsx',
     'src/pages/NetworkPage/NetworkPage.tsx',
     'src/pages/SettingsPage/SettingsPage.tsx',

@@ -82,23 +82,3 @@ export function useProjectUsage(enabled: boolean) {
     gcTime: 0,
   });
 }
-
-export function useBackupInfo(id: string, enabled: boolean, version?: string) {
-  return useQuery({
-    queryKey: ['project-backup', id, version],
-    queryFn: () => DiscoverAPIClient.backupInfo(id),
-    enabled,
-    gcTime: 0,
-    retry: false,
-  });
-}
-
-export function useProjectTransfer() {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (request: () => ReturnType<typeof DiscoverAPIClient.restore>) => request(),
-    onSuccess: job => syncCanonicalAppMutationResult(client, job),
-    gcTime: 0,
-    retry: false,
-  });
-}

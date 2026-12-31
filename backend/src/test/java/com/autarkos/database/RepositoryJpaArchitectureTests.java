@@ -17,7 +17,6 @@ class RepositoryJpaArchitectureTests {
                 Path.of("src/main/java/com/autarkos/system/StorageSampleRepository.java"),
                 Path.of("src/main/java/com/autarkos/monitoring/HostMetricSampleRepository.java"),
                 Path.of("src/main/java/com/autarkos/monitoring/AppMetricSampleRepository.java"),
-                Path.of("src/main/java/com/autarkos/backups/BackupRepository.java"),
                 Path.of("src/main/java/com/autarkos/jobs/AutarkOsJobRepository.java"),
                 Path.of("src/main/java/com/autarkos/system/ProjectSettingsRepository.java"),
                 Path.of("src/main/java/com/autarkos/network/devices/DeviceTrustRepository.java"),

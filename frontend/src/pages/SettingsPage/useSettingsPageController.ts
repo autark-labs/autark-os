@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { apiErrorMessage } from '@/api/httpClient';
 import { SystemAPIClient } from '@/api/SystemAPIClient';
@@ -8,7 +7,6 @@ import { showActionErrorNotification, showActionNotification } from '@/lib/actio
 import { copyText } from '@/lib/copyText';
 import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
 import { useSystemDoctorQuery } from '@/repositories/systemRepository';
-import { invalidateBackupQueries } from '@/repositories/backupRepository';
 import type { ProjectSettings, ProjectVersionInfo, SystemDoctorStatus, SystemMetrics, SystemSetupStatus } from '@/types/system';
 import type { SettingsGroupId } from './SettingsPage.sections';
 
@@ -34,7 +32,6 @@ const initialSettingsState: SettingsState = {
  */
 export function useSettingsPageController() {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const { setProjectSettings } = useProjectSettings();
   const appState = useApplicationStateRepository();
   const doctorQuery = useSystemDoctorQuery();
@@ -134,7 +131,6 @@ export function useSettingsPageController() {
       setState((current) => ({ ...current, projectSettings: saved }));
       setDraft(saved);
       setProjectSettings(saved);
-      void invalidateBackupQueries(queryClient);
       if (result.appDefaults.updatedApps > 0) {
         try {
           await appState.refresh();
@@ -157,7 +153,7 @@ export function useSettingsPageController() {
     } finally {
       setSaving(false);
     }
-  }, [appState, draft, queryClient, setProjectSettings]);
+  }, [appState, draft, setProjectSettings]);
 
   const refreshDoctor = useCallback(() => {
     void doctorQuery.refetch();
@@ -165,10 +161,9 @@ export function useSettingsPageController() {
 
   const reload = useCallback(() => {
     void load(true);
-    void invalidateBackupQueries(queryClient);
     void appState.refresh().catch(() => {});
     refreshDoctor();
-  }, [appState, load, queryClient, refreshDoctor]);
+  }, [appState, load, refreshDoctor]);
 
   const requestRefresh = useCallback(() => {
     if (dirty) {

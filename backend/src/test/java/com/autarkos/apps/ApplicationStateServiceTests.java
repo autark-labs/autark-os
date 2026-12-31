@@ -442,7 +442,7 @@ class ApplicationStateServiceTests {
                 new ObservedServiceService(repository(), noScan()),
                 inventory(),
                 () -> Instant.parse("2026-06-21T12:00:00Z"),
-                () -> List.of(lifecycleJob("restore-1", "backup_restore", "42:vaultwarden", "running", "restore_data")));
+                () -> List.of(lifecycleJob("restore-1", "backup_restore", "vaultwarden", "running", "restore_data")));
 
         ApplicationState state = service.refreshNow();
 
@@ -453,107 +453,13 @@ class ApplicationStateServiceTests {
     }
 
     @Test
-    void snapshotOverlaysFullRestoreJobOnEveryManagedApp() {
-        ApplicationStateService service = createService(
-                () -> List.of(runtimeApp("homepage", "Homepage"), runtimeApp("vaultwarden", "Vaultwarden")),
-                new ObservedServiceService(repository(), noScan()),
-                inventory(),
-                () -> Instant.parse("2026-06-21T12:00:00Z"),
-                () -> List.of(lifecycleJob("restore-1", "backup_restore", "42:all", "running", "restore_data")));
-
-        ApplicationState state = service.refreshNow();
-
-        assertThat(applications(state))
-                .extracting(app -> app.operation().kind())
-                .containsExactly("restoring", "restoring");
-        assertThat(applications(state))
-                .extracting(app -> app.operation().label())
-                .containsExactly("Restoring", "Restoring");
-    }
-
-    @Test
-    void snapshotDoesNotPinFailedFullRestoreOnEveryManagedApp() {
-        ApplicationStateService service = createService(
-                () -> List.of(runtimeApp("homepage", "Homepage"), runtimeApp("vaultwarden", "Vaultwarden")),
-                new ObservedServiceService(repository(), noScan()),
-                inventory(),
-                () -> Instant.parse("2026-06-21T12:00:00Z"),
-                () -> List.of(lifecycleJob("restore-1", "backup_restore", "42:all", "failed", "restore_data")));
-
-        ApplicationState state = service.refreshNow();
-
-        assertThat(applications(state))
-                .extracting(app -> app.operation().kind())
-                .containsExactly("idle", "idle");
-        assertThat(applications(state).getFirst().availableActions())
-                .extracting(action -> action.id())
-                .contains("stop", "restart");
-        assertThat(applications(state).get(1).availableActions())
-                .extracting(action -> action.id())
-                .contains("stop", "restart");
-    }
-
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({"backup,__full__", "backup,__routine__", "backup_restore,42:all"})
-    void unresolvedSharedJobRecoveryAppearsOnlyOnItsAffectedApp(String type, String subject) {
-        var base = lifecycleJob("interrupted", type, subject, "failed", "copy_data");
-        var recovery = new AutarkOsJobStep("resume_app:vaultwarden", "Restore availability", "failed", "Review recovery",
-                base.createdAt(), base.updatedAt(), new AutarkOsJobStep.Recovery("vaultwarden", "appinst_vaultwarden", true));
-        var job = new AutarkOsJob(base.jobId(), type, subject, "failed", recovery.id(), List.of(recovery), base.createdAt(), base.updatedAt(), base.error());
-        ApplicationStateService service = createService(
-                () -> List.of(runtimeApp("homepage", "Homepage"), runtimeApp("vaultwarden", "Vaultwarden")),
-                new ObservedServiceService(repository(), noScan()), inventory(),
-                () -> Instant.parse("2026-06-21T12:00:00Z"), () -> List.of(job));
-        var apps = applications(service.refreshNow());
-        assertThat(apps.getFirst().operation().kind()).isEqualTo("idle");
-        assertThat(apps.get(1).operation().kind()).isEqualTo("failed");
-        assertThat(apps.get(1).operation().jobId()).isEqualTo("interrupted");
-    }
-
-    @Test
-    void failedFullRestoreRemainsVisibleOnlyOnFailedMemberAfterSuccessfulRollback() {
-        var base = lifecycleJob("restore-1", "backup_restore", "42:all", "failed", "restore_data:vaultwarden");
-        var steps = List.of(
-                AutarkOsJobStep.succeeded("restore_data:homepage", "Restoring", "Done"),
-                AutarkOsJobStep.failed("restore_data:vaultwarden", "Restoring", "Copy failed"),
-                AutarkOsJobStep.succeeded("rollback:vaultwarden", "Rolling back", "Previous data restored"));
-        var failed = new AutarkOsJob(base.jobId(), base.type(), base.subjectId(), base.status(), base.currentStep(),
-                steps, base.createdAt(), base.updatedAt(), base.error());
-        var jobs = new java.util.concurrent.atomic.AtomicReference<>(List.of(failed));
-        var service = createService(
-                () -> List.of(runtimeApp("homepage", "Homepage"), runtimeApp("vaultwarden", "Vaultwarden")),
-                new ObservedServiceService(repository(), noScan()), inventory(),
-                () -> Instant.parse("2026-06-21T12:00:00Z"), jobs::get);
-        var apps = applications(service.refreshNow());
-        assertThat(apps.getFirst().operation().kind()).isEqualTo("idle");
-        assertThat(apps.get(1).operation().label()).isEqualTo("Restore failed");
-        jobs.set(List.of(lifecycleJob("retry", "backup_restore", "42:vaultwarden", "succeeded",
-                "finish", "2026-06-21T12:10:00Z"), failed));
-        assertThat(applications(service.refreshNow()).get(1).operation().kind()).isEqualTo("idle");
-    }
-
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({"homepage,succeeded,failed", "vaultwarden,failed,idle"})
-    void laterFullRestoreClearsOnlyMembersItActuallyRestored(String member, String status, String expected) {
-        var original = lifecycleJob("original", "backup_restore", "42:vaultwarden", "failed", "restore_data");
-        var base = lifecycleJob("later", "backup_restore", "43:all", status, "finish", "2026-06-21T12:10:00Z");
-        var recorded = AutarkOsJobStep.succeeded("record_result:" + member, "Recording restore result", "Saved");
-        var later = new AutarkOsJob(base.jobId(), base.type(), base.subjectId(), base.status(), base.currentStep(),
-                List.of(recorded), base.createdAt(), base.updatedAt(), base.error());
-        var service = createService(() -> List.of(runtimeApp("vaultwarden", "Vaultwarden")),
-                new ObservedServiceService(repository(), noScan()), inventory(),
-                () -> Instant.parse("2026-06-21T12:00:00Z"), () -> List.of(later, original));
-        assertThat(applications(service.refreshNow()).getFirst().operation().kind()).isEqualTo(expected);
-    }
-
-    @Test
     void snapshotKeepsFailedTargetedRestoreVisibleOnTargetApp() {
         ApplicationStateService service = createService(
                 () -> List.of(runtimeApp("homepage", "Homepage"), runtimeApp("vaultwarden", "Vaultwarden")),
                 new ObservedServiceService(repository(), noScan()),
                 inventory(),
                 () -> Instant.parse("2026-06-21T12:00:00Z"),
-                () -> List.of(lifecycleJob("restore-1", "backup_restore", "42:vaultwarden", "failed", "restore_data")));
+                () -> List.of(lifecycleJob("restore-1", "backup_restore", "vaultwarden", "failed", "restore_data")));
 
         ApplicationState state = service.refreshNow();
 
@@ -687,7 +593,7 @@ class ApplicationStateServiceTests {
     }
 
     private ApplicationInventoryService inventory() {
-        return new ApplicationInventoryService(null, null, null, null, null, org.mockito.Mockito.mock(com.autarkos.system.ProjectSettingsRepository.class)) {
+        return new ApplicationInventoryService(null, null, null, null, org.mockito.Mockito.mock(com.autarkos.system.ProjectSettingsRepository.class)) {
             @Override
             public List<ApplicationView> apps(com.autarkos.host.DockerInventorySnapshot inventory, List<ObservedService> observed, List<AppRuntimeView> runtime, java.util.Map<String, com.autarkos.api.AppOperationView> operations) {
                 List<ApplicationView> applications = new ArrayList<>();

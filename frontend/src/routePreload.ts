@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { diagnosticsOptions } from './repositories/systemRepository';
 import { appRoutes } from './appRouteManifest';
 import { applicationStateQueryKey, applicationStateUpdatedAt } from './repositories/applicationStateRepository';
-import { backupReportOptions } from './repositories/backupRepository';
+import { backupOptions } from './repositories/backupRepository';
 import { discoverAppsOptions } from './repositories/discoverRepository';
 import { prefetchAccess } from './repositories/networkRepository';
 import { queryClient } from './repositories/queryClient';
@@ -38,7 +38,7 @@ export function preloadRoute(path: string) {
       prefetchAccess(queryClient);
       break;
     case appRoutes.backups:
-      void queryClient.prefetchQuery(backupReportOptions);
+      void queryClient.prefetchQuery(backupOptions);
       break;
     case appRoutes.storage:
       void queryClient.prefetchQuery(storageReportOptions);

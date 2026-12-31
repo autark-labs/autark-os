@@ -71,15 +71,76 @@ public class ComposeProjects {
     Registration stopped(String id) throws IOException {
         var saved = current(id, null);
         require(containers(id, inventory.requireFresh()).stream().allMatch(c -> "exited".equals(c.runtimeStatus().state())),
-                "Stop this app before creating a backup.");
+                "Could not confirm that all services stopped. Check My Apps.");
         return saved;
+    }
+
+    // A short local pause keeps the app's private route and avoids a registry pull.
+    final class Pause implements AutoCloseable {
+        private final String id;
+        private final Path compose;
+        private final List<String> running;
+        private boolean resumed;
+        private boolean redeploy;
+
+        Pause(String id) throws IOException {
+            this.id = id;
+            compose = root.resolve(id).resolve("compose.yaml");
+            current(id, null);
+            var services = containers(id, inventory.requireFresh()).stream()
+                    .map(DockerInventorySnapshot.Container::runtimeStatus).toList();
+            require(services.stream().allMatch(s -> Set.of("exited", "running").contains(s.state())),
+                    "Wait for the app to finish changing state and retry.");
+            running = services.stream().filter(s -> "running".equals(s.state())).map(s -> s.service()).toList();
+            require(running.stream().allMatch(s -> s.matches("[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}")),
+                    "Could not identify the running services.");
+        }
+
+        Registration stop() throws IOException {
+            if (!running.isEmpty()) {
+                require(docker.stop(compose, owner.composeProject(id)).successful(), "Could not stop the app for copying.");
+            }
+            return stopped(id);
+        }
+
+        void resumeRestored() {
+            redeploy = true;
+            resume();
+        }
+
+        void resume() {
+            if (running.isEmpty() || resumed) return;
+            containers(id, inventory.requireFresh());
+            var command = new ArrayList<>(List.of("docker", "compose", "-p", owner.composeProject(id), "-f", compose.toString()));
+            if (redeploy) command.addAll(List.of("up", "-d", "--no-deps"));
+            else command.add("start");
+            command.addAll(running);
+            var result = commands.run(command, SystemCommandRunner.COMPOSE_TIMEOUT, "Restart timed out.", "Restart interrupted.");
+            require(result.successful() && containers(id, inventory.requireFresh()).stream()
+                    .map(DockerInventorySnapshot.Container::runtimeStatus)
+                    .filter(s -> "running".equals(s.state())).map(s -> s.service()).toList().containsAll(running),
+                    "The app did not restart. Check its services in My Apps.");
+            resumed = true;
+        }
+
+        void leaveForReview() {
+            resumed = true;
+        }
+
+        @Override public void close() {
+            resume();
+        }
     }
 
     void register(String id, ComposePlan plan, String template, String env) throws IOException {
         access.check(plan, false);
         Files.createDirectories(root, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
         require(root.toRealPath().equals(root), "Check the project storage directory.");
-        Path dir = Files.createDirectory(root.resolve(id), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        writeRegistration(root.resolve(id), id, plan, template, env);
+    }
+
+    void writeRegistration(Path dir, String id, ComposePlan plan, String template, String env) throws IOException {
+        Files.createDirectory(dir, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
         var labels = owner.labels(id, id, owner.composeProject(id));
         String yaml = plan.runtimeYaml(labels);
         var file = Files.createFile(dir.resolve(".env"), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
@@ -372,7 +433,7 @@ public class ComposeProjects {
         else apply(id, "remove");
         require(containers(id, inventory.requireFresh()).isEmpty(), "Containers remain. Refresh My Apps and retry deletion.");
         current(id, revision);
-        var files = List.of("backup.autark", "compose.yaml", ".env", "project.json");
+        var files = List.of("compose.yaml", ".env", "project.json");
         try (var contents = Files.list(dir)) {
             require(contents.allMatch(path -> files.contains(path.getFileName().toString()) && Files.isRegularFile(path, NOFOLLOW_LINKS)),
                     "Unexpected files in the project folder. Check the folder before deleting this app.");

@@ -9,7 +9,7 @@ import org.springframework.stereotype.Service;
  * Owns the single backend-wide slot for operations that read or replace live
  * app data or mutate recovery archives.
  *
- * Autark-OS runs one backend process per appliance. Jobs, scheduled work, and
+ * Autark-OS runs one backend process per appliance. Jobs and
  * direct API mutations all share this singleton, so frontend state cannot be
  * used as a safety boundary.
  */
@@ -44,35 +44,6 @@ public class RecoveryOperationCoordinator {
         }
     }
 
-    /** Durable scheduled jobs wait here instead of consuming a due window while busy. */
-    public <T> T runExclusiveWaiting(Operation operation, Supplier<T> action) {
-        Lease lease;
-        synchronized (this) {
-            while (activeOperation != null && activeOperation.ownerThread() != Thread.currentThread()) {
-                try {
-                    wait();
-                } catch (InterruptedException exception) {
-                    Thread.currentThread().interrupt();
-                    throw new IllegalStateException("Scheduled backup was interrupted while waiting for another recovery operation.", exception);
-                }
-            }
-            lease = acquire(operation);
-        }
-        try (lease) {
-            return action.get();
-        }
-    }
-
-    public <T> Optional<T> tryRunExclusive(Operation operation, Supplier<T> action) {
-        Optional<Lease> lease = tryAcquire(operation);
-        if (lease.isEmpty()) {
-            return Optional.empty();
-        }
-        try (Lease ignored = lease.get()) {
-            return Optional.ofNullable(action.get());
-        }
-    }
-
     public synchronized Optional<Operation> activeOperation() {
         return Optional.ofNullable(activeOperation).map(ActiveOperation::operation);
     }
@@ -87,16 +58,8 @@ public class RecoveryOperationCoordinator {
         return reserve(operation);
     }
 
-    private synchronized Optional<Lease> tryAcquire(Operation operation) {
-        if (activeOperation != null) {
-            return Optional.empty();
-        }
-        return Optional.of(reserve(operation));
-    }
-
     private Lease reserve(Operation operation) {
-        if (layout != null && operation != Operation.APP_DRIVE && operation != Operation.BACKUP_DESTINATION_CHANGE
-                && operation != Operation.RESTORE_VERIFICATION && operation != Operation.BACKUP_RETENTION) {
+        if (layout != null && operation != Operation.APP_DRIVE && operation != Operation.BACKUP_RETENTION) {
             layout.drives().requireConnected();
         }
         long leaseId = ++nextLeaseId;
@@ -108,25 +71,18 @@ public class RecoveryOperationCoordinator {
         if (activeOperation != null && activeOperation.leaseId() == leaseId) {
             checkpointApps.clear();
             activeOperation = null;
-            notifyAll();
         }
     }
 
     public enum Operation {
         APP_DRIVE("an app drive change", "changing the app drive"),
         APP_BACKUP("an app backup", "creating an app backup"),
-        FULL_BACKUP("a full backup", "creating a full backup"),
-        ROUTINE_BACKUP("a routine backup", "creating a routine backup"),
-        RESTORE_PLAN("restore review", "preparing a restore plan"),
-        RESTORE_VERIFICATION("restore-point verification", "verifying a restore point"),
         RESTORE("a restore", "restoring app data"),
-        BACKUP_RETENTION("backup cleanup", "cleaning up older restore points"),
+        BACKUP_RETENTION("backup deletion", "deleting a backup"),
         STORAGE_CLEANUP("storage cleanup", "cleaning up unused app data"),
-        BACKUP_DESTINATION_CHANGE("a backup destination change", "changing the backup destination"),
         APP_LIFECYCLE("an app lifecycle action", "changing an app's running state"),
-        APP_INSTALL("an app install", "installing an app"),
         APP_RECOVERY("an app recovery", "recovering an app"),
-        UNINSTALL_CHECKPOINT("an app uninstall", "creating an uninstall safety checkpoint");
+        UNINSTALL("an app uninstall", "removing app containers");
 
         private final String actionLabel;
         private final String inProgressLabel;

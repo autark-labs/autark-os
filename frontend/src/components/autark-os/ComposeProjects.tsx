@@ -35,7 +35,7 @@ const confirmations = {
   stop: 'The app will be unavailable until you start it again. Your saved files will stay here.',
   restart: 'Anyone using the app will be disconnected briefly.',
   delete:
-    'This stops the app and permanently deletes its containers, saved folders, settings, keys and the backup on this server. Download a backup first if you want to keep your data. This cannot be undone.',
+    'This stops the app and permanently deletes its containers, saved folders, settings and keys. Existing backups stay available. This cannot be undone.',
   remove:
     'Container-only files will be lost. Autark keeps settings, keys and saved folders for the next start. Permanently deleting volumes or keys separately can make recovery impossible.',
 };
@@ -220,7 +220,7 @@ export function ProjectControls({
           <p>{project.volumes.length ? 'Saved folders · ' + project.volumes.join(', ') : 'No saved folders'}</p>
           <p>Keep separate backups of your data and private keys.</p>
         </ProjectDisclosure>
-        <ProjectBackup key={'backup-' + project.id} project={project} busy={!!active || mutation.isPending} job={recent} />
+        <ProjectBackup key={'backup-' + project.id} project={project} busy={!!active || mutation.isPending} />
         <ProjectLogs key={project.id} id={project.id} services={project.logServices ?? []} />
         <ProjectDisclosure icon={Code2} title="Technical details">
           {project.port > 0 && webAddress && !project.accessIssue && (

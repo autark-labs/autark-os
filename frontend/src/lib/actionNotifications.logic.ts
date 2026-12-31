@@ -62,7 +62,7 @@ export function actionNotificationFromError(error: unknown, fallbackTitle = 'Act
 // Project IDs are opaque. Compose supplies an owner-facing action label in its first step.
 export function projectJobName(job: ActionNotificationJob) {
   const label = job.steps?.[0]?.label ?? '';
-  return label.match(/^(?:Install|Redeploy|start|stop|restart|remove|Back up) (.+)$/i)?.[1];
+  return label.match(/^(?:Install|Redeploy|start|stop|restart|remove|Back up|Restore|Delete backup for) (.+)$/i)?.[1];
 }
 
 export function installationTemplate(job: ActionNotificationJob) {
@@ -83,6 +83,7 @@ const projectActions: Record<string, [string, string, string]> = {
 
 export function projectJobPhase(job: ActionNotificationJob) {
   if (job.status === 'queued') return 'Queued';
+  if (job.steps?.[0]?.id === 'delete-backup') return 'Deleting backup';
   if (job.type === 'uninstall_app') return 'Removing';
   return projectActions[job.type ?? '']?.[1] ?? 'Updating';
 }
@@ -90,7 +91,10 @@ export function projectJobPhase(job: ActionNotificationJob) {
 function projectFeedback(job: ActionNotificationJob, subject?: string) {
   const name = subject || projectJobName(job);
   const app = name || 'the app';
-  const [action, running, done] = projectActions[job.type ?? ''] ?? ['Update', 'Updating', 'updated'];
+  const deleting = job.steps?.[0]?.id === 'delete-backup';
+  const [action, running, done] = deleting
+    ? ['Delete backup for', 'Deleting backup for', 'backup deleted']
+    : projectActions[job.type ?? ''] ?? ['Update', 'Updating', 'updated'];
   const task = name ? action + ' ' + name : jobOperationLabel(job.type);
   switch (job.status) {
     case 'failed':
@@ -102,8 +106,7 @@ function projectFeedback(job: ActionNotificationJob, subject?: string) {
     case 'succeeded':
       return {
         title: (name || 'App') + ' ' + done,
-        message: job.type === 'backup' ? 'Download your encrypted copy in My Apps.'
-          : job.type === 'backup_restore' ? 'The restored app is stopped. Review it in My Apps.'
+        message: job.type === 'backup' || job.type === 'backup_restore' ? job.steps?.[0]?.message || ''
           : job.type === 'install_app' ? 'Check My Apps for status and setup.' : '',
         severity: 'success', sticky: false,
       };
@@ -179,7 +182,7 @@ function currentStep(job: ActionNotificationJob) {
 }
 
 function jobSubjectMessage(job: ActionNotificationJob) {
-  if (job?.subjectId && job.subjectId !== '__full__' && job.subjectId !== '__routine__') {
+  if (job?.subjectId) {
     return `${jobOperationLabel(job.type)} is running for ${job.subjectId}.`;
   }
   return `${jobOperationLabel(job.type)} is running.`;

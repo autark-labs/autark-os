@@ -83,7 +83,7 @@ export function ProjectReview({ review, editing, audience, pending, updating, se
       <p className="flex gap-2 text-[13px]">
         <Database aria-hidden className="mt-0.5 size-4 shrink-0" />
         {persistent
-          ? 'Updates keep your saved folders. You can make an encrypted backup in My Apps.'
+          ? 'Updates keep your saved folders. You can back up this app in My Apps.'
           : 'This app has no saved folders. Updating it can erase files stored inside the app.'}
       </p>
       <ProjectDisclosure icon={Code2} title="Technical details">

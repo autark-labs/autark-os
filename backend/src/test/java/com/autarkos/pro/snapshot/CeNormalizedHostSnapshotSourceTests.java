@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 import com.autarkos.access.AccessStatusService;
 import com.autarkos.activity.ActivityLogService;
 import com.autarkos.apps.ApplicationStateService;
-import com.autarkos.backups.BackupService;
+import com.autarkos.marketplace.compose.ProjectBackups;
 import com.autarkos.jobs.AutarkOsJobService;
 import com.autarkos.monitoring.MonitoringMetricsService;
 import com.autarkos.system.ProjectVersionService;
@@ -35,7 +35,7 @@ class CeNormalizedHostSnapshotSourceTests {
                         mock(SystemSetupService.class),
                         mock(ApplicationStateService.class),
                         mock(AccessStatusService.class),
-                        mock(BackupService.class),
+                        mock(ProjectBackups.class),
                         mock(StorageService.class),
                         metrics,
                         monitoring,

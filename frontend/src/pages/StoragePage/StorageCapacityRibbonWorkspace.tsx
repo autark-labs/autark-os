@@ -1,3 +1,4 @@
+import { useAppBackups } from '@/repositories/backupRepository';
 import { useMutation } from '@tanstack/react-query';
 import { appDrive } from '@/api/appDrive';
 import { showActionErrorNotification, showActionNotification } from '@/lib/actionNotifications';
@@ -378,10 +379,12 @@ function StorageAppSelectorRow({ active, app, artwork, onClick }: { active: bool
 }
 
 function BackupWorkspace() {
+  const copies = useAppBackups();
   return (
     <Surface className="p-4" tone="inset">
-      <WorkspaceHeading description="Stop the app in My Apps, then choose Backup & export. Download the encrypted copy and keep it somewhere safe off this server." icon={Archive} title="Back up a Compose app" />
-      <Link className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-cyan-200 hover:text-cyan-100" to={appRoutes.apps}>Open My Apps <ArrowUpRight aria-hidden="true" className="size-3.5" /></Link>
+      <WorkspaceHeading description="Each backup keeps a separate copy of an app’s settings, keys and saved folders on this server." icon={Archive} title="App backups" />
+      <p className="mt-3 text-sm">{copies.isError ? 'Backup sizes unavailable' : copies.data ? formatStorageBytes(copies.data.reduce((sum, copy) => sum + copy.bytes, 0)) + ' in local backups' : 'Checking backups…'}</p>
+      <Link className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-cyan-200 hover:text-cyan-100" to={appRoutes.backups}>Open Backups <ArrowUpRight aria-hidden="true" className="size-3.5" /></Link>
     </Surface>
   );
 }
@@ -399,7 +402,7 @@ function CleanupWorkspace({ onReviewOrphan, orphans }: { onReviewOrphan: (orphan
 }
 
 function AdvancedStorageWorkspace({ report }: { report: StorageReport }) {
-  return <section className="min-h-full"><Surface className="p-4" tone="inset"><WorkspaceHeading description="Exact paths and filesystem totals for troubleshooting." icon={Database} title="Advanced filesystem details" /><div className="mt-4 grid gap-2">{[report.dockerDisk, report.hostDisk, report.runtimeDisk, { ...report.backupStorage, label: "Legacy backup folder" }].map((usage) => <UsageDetail key={usage.label} usage={usage} />)}</div></Surface></section>;
+  return <section className="min-h-full"><Surface className="p-4" tone="inset"><WorkspaceHeading description="Exact paths and filesystem totals for troubleshooting." icon={Database} title="Advanced filesystem details" /><div className="mt-4 grid gap-2">{[report.dockerDisk, report.hostDisk, report.runtimeDisk, { ...report.backupStorage, label: "Backup folder" }].map((usage) => <UsageDetail key={usage.label} usage={usage} />)}</div></Surface></section>;
 }
 
 function WorkspaceHeading({ description, icon: Icon, title }: { description: string; icon: LucideIcon; title: string }) {

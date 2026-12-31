@@ -4,10 +4,13 @@ import { DialogContent } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import './project-surface.css';
 
-export function ProjectDialogContent({ children, light = false, compact = false }: { children: ReactNode; light?: boolean; compact?: boolean }) {
+export function ProjectDialogContent({ children, light = false, compact = false, onCloseAutoFocus }: {
+  children: ReactNode; light?: boolean; compact?: boolean; onCloseAutoFocus?: (event: Event) => void;
+}) {
   return (
     <DialogContent
       className={cn('project-dialog', light && 'project-light', compact && 'project-install')}
+      onCloseAutoFocus={onCloseAutoFocus}
       onOpenAutoFocus={event => {
         if (!(event.target instanceof HTMLElement)) return;
         event.preventDefault();

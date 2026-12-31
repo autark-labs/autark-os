@@ -4,7 +4,7 @@ CE helps an owner run a homelab. A contributor describes a project once. An owne
 
 This is the CE development plan. [The beta manual](first-run.md) describes the released product. Its catalog formats, counts and limits are release facts only. Discover reads [packaged templates](../backend/src/main/resources/projects) and accepts images and pasted YAML through one review. My Apps and Home use the projects in the shared application snapshot. Community projects ship as a bundled snapshot. An operator can also supply a reviewed snapshot independently of the Core build.
 
-The development build supports up to eight services, one optional HTTP endpoint, named volumes and generated credentials. Removing containers retains project files, named volumes and secrets. For each directory that must survive removal, declare a named volume. Docker can replace anonymous volumes when the app starts again. Use [Backup & export](backups-and-recovery.md#compose-apps-in-my-apps) in My Apps to save an encrypted copy off the server and restore it as a separate, stopped project. Server-only access is the default. Only enable LAN access on a trusted network after reviewing upstream authentication needs.
+The development build supports up to eight services, one optional HTTP endpoint, named volumes and generated credentials. Removing containers retains project files, named volumes and secrets. For each directory that must survive removal, declare a named volume. Docker can replace anonymous volumes when the app starts again. Use [Backups](backups-and-recovery.md) for local copies of app settings, keys and named volumes. Server-only access is the default. Only enable LAN access on a trusted network after reviewing upstream authentication needs.
 
 ## Community publishing
 
@@ -40,9 +40,9 @@ Redeploy starts the app, even if it was stopped. It keeps the same project, name
 
 ## Storage and removal
 
-**Storage** shows the capacity of the drive that holds Docker volumes. Other files and images can also occupy this drive. Each app’s saved folder total covers its named volumes. An unavailable measurement means Autark could not verify the folders or read their contents. App backups are manual in **My Apps → Manage → Backup & export**.
+**Storage** shows the capacity of the drive that holds Docker volumes. Other files and images can also occupy this drive. Each app’s saved folder total covers its named volumes. An unavailable measurement means Autark could not verify the folders or read their contents. Create manual backups from **Backups** or **My Apps**.
 
-**Remove containers** keeps the app in My Apps with its saved folders, keys and port reserved. **Delete app permanently** also removes its saved folders, settings, generated keys and server backup. Download a backup first. After deletion you can install a fresh copy from Discover. This action is available even if the initial download failed.
+**Remove containers** keeps the app in My Apps with its saved folders, keys and port reserved. **Delete app permanently** also removes its saved folders, settings, and generated keys. Native backups stay available until explicitly deleted. After deletion you can install a fresh copy from Discover. This action is available even if the initial download failed.
 
 ## Troubleshooting a project
 
@@ -54,7 +54,7 @@ Logs come from the app. Autark filters common credential patterns and generated 
 
 - **Compose** defines images, services, networks, dependencies, ports and volumes. A multi-service project is one app with per-service logs.
 - **Contributors** supply standard `compose.yaml` plus optional `autark.yaml` and an optional icon. Metadata describes labels, types, defaults, required and advanced fields, generated secrets, the main endpoint and upstream guidance. No code in Core should name a contributed app.
-- **CE** owns input validation, protected settings, port and storage allocation, access choices, review, queued deployment, status, logs, lifecycle, export, backup and manual recovery. Use a single generic form. Skip empty forms. Running, reachable and usable are distinct claims.
+- **CE** owns input validation, protected settings, port and storage allocation, access choices, review, queued deployment, status, logs, lifecycle, backup and recovery. Use a single generic form. Skip empty forms. Running, reachable and usable are distinct claims.
 - **Owners** choose who can reach the project and handle accounts and workflows inside the upstream app. Advanced control includes environment, volumes, ports, restart behavior and resource limits. Show changes and preserve data across edits.
 - **Pro** owns curated application combinations, household identity, bespoke onboarding, coordinated maintenance and guided recovery.
 
@@ -76,9 +76,20 @@ An image reference never grants host permissions. Review storage and access befo
 | CE-D | Image entry | Create an editable project from an image reference, including a headless service. |
 | CE-E | Advanced Compose and lifecycle | Review a diff, validate, approve and manage a stack as one app. Keep per-service logs and retained data. |
 | CE-F | Community publishing | Prove one independent contribution through a test channel without a Core change. Migrate compatible projects and report exceptions. |
-| CE-H | Backup and recovery | Export a redacted project and restore its configuration, secrets and named volumes on a replacement server. Verify a saved item and existing key. Explain retention versus deletion. |
+| CE-H | Backup and recovery | Historical portable export experiment. Superseded by CE-R1. |
 | CE-G | Pilot decision | [Five-project results](ce-pilot.md) are ready for owner review. Stop expanding the generic workflow unless a shared blocker or safety issue emerges. |
 | CE-I | Release stabilization | Show manual backup guidance and Docker storage. Block unsafe server removal, allow confirmed permanent app deletion, and let private apps stop offline. |
+
+## CE recovery milestones
+
+Use one native copy operation for every backup. The development reset drops old backup records and formats. There is no compatibility layer. A new backup always adds a restore point. Removing an app leaves its backups available.
+
+| Story | Outcome | Acceptance |
+| --- | --- | --- |
+| [CE-R1](https://app.notion.com/p/447c8a020daf81548a04d59e7b856a25) | Native application backups | Each manual backup creates a new local copy of settings, generated secrets and named volumes outside the app. Use one engine from My Apps and the Backups explorer. Retire both old systems without backward compatibility. Save Vaultwarden 30 times, restore an older copy in place and as a separate app, then delete a single copy. Keep history after app deletion. No local password or manual stop. Resume only running apps even on failure. Verify desktop and mobile flows. |
+| [CE-R2](https://app.notion.com/p/447c8a020daf81cda22ac7cdca884cd3) | Scheduled backups | Use the native engine on an hourly, daily or weekly schedule for selected apps. Support a configured backup destination, show the next run and record each result. Test due windows across a restart. Keep manual copies until explicitly deleted. Apply user-selected age, count or unlimited retention only to scheduled copies. Report unavailable storage. |
+| [CE-R3](https://app.notion.com/p/447c8a020daf81c7acd9fb2092d0cd15) | Complete Autark-OS backup and restore | Run complete backup manually or on a schedule. Save Autark configuration and the app inventory with one group of individually restorable copies. Process apps sequentially. Restore one member or the whole set on a clean Autark installation. Reuse the exact copies in each app folder. Flag incomplete sets and keep successes when any app fails. Check restored access and settings. |
+| [CE-R4](https://app.notion.com/p/447c8a020daf819881bcf0af6c7f38ad) | Prove complete recovery on clean Debian | Recover a real multi-app Autark installation from a complete backup on clean Debian. Document the recovery steps and any external prerequisites. Verify settings, running state, app records, existing secrets, usable endpoints, schedules and persisted data after a reboot. Record recovery evidence and any remaining gaps. |
 
 ## Five-project stopping rule
 

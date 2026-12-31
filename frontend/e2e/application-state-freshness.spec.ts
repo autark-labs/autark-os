@@ -194,7 +194,7 @@ test('one inventory keeps foreign evidence separate from managed controls, prote
   await dialog.getByRole('button', { name: /^Backups/ }).click();
   await expect(dialog.getByText(/App backups are manual/)).toBeVisible();
   await page.goto('/backups');
-  await expect(page.getByText('1/1', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Backup explorer' })).toBeVisible();
   await page.goto('/storage?tab=apps&app=vaultwarden');
   await expect(page.getByText('Legacy app folder', { exact: true })).toBeVisible();
   await page.goto('/activity');

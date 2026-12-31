@@ -68,19 +68,15 @@ class AutarkOsJobServiceTests {
     }
 
     @Test
-    void cleanupConflictsWithSameFolderLifecycleAndSharedBackups() {
+    void cleanupConflictsWithSameFolderLifecycleAndBackups() {
         var service = service();
         var steps = List.of(AutarkOsJobStep.pending("archive", "Create recovery archive"));
         var cleanup = service.start("storage_cleanup", "old-app", steps, () -> AutarkOsJobOutcome.succeeded("Removed"));
         assertThat(service.start("storage_cleanup", "old-app", steps, () -> { throw new AssertionError("Duplicate"); }).jobId()).isEqualTo(cleanup.jobId());
-        for (String type : List.of("install_app", "recover_app", "backup", "uninstall_app")) {
+        for (String type : List.of("install_app", "recover_app", "backup", "backup_restore", "uninstall_app")) {
             assertThatThrownBy(() -> service.start(type, "old-app", steps, () -> AutarkOsJobOutcome.succeeded("Wrong")))
                     .isInstanceOf(JobConflictException.class);
         }
-        assertThatThrownBy(() -> service.start("backup", "__full__", steps, () -> AutarkOsJobOutcome.succeeded("Wrong")))
-                .isInstanceOf(JobConflictException.class);
-        assertThatThrownBy(() -> service.start("backup_restore", "42:all", steps, () -> AutarkOsJobOutcome.succeeded("Wrong")))
-                .isInstanceOf(JobConflictException.class);
         service.cancel(cleanup.jobId());
         service.start("install_app", "old-app", steps, () -> AutarkOsJobOutcome.succeeded("Installed"));
         assertThatThrownBy(() -> service.start("storage_cleanup", "old-app", steps, () -> AutarkOsJobOutcome.succeeded("Wrong")))
@@ -108,7 +104,7 @@ class AutarkOsJobServiceTests {
     }
 
     @Test
-    void allowsIndependentAppMutationsButFullRestoreLocksTheAppLane() {
+    void allowsIndependentBackupsButRestoreBlocksChangesToThatApp() {
         AutarkOsJobService service = service();
         AutarkOsJob firstBackup = service.start(
                 AutarkOsStates.JobType.BACKUP,
@@ -125,19 +121,19 @@ class AutarkOsJobServiceTests {
 
         service.runQueuedJobsNow();
 
-        AutarkOsJobService fullRestoreService = service();
-        AutarkOsJob restore = fullRestoreService.start(
+        AutarkOsJobService restoreService = service();
+        AutarkOsJob restore = restoreService.start(
                 AutarkOsStates.JobType.BACKUP_RESTORE,
-                "42:all",
+                "vaultwarden",
                 List.of(AutarkOsJobStep.pending("restore", "Restoring app data")),
                 () -> AutarkOsJobOutcome.succeeded("Restored."));
-        assertThatThrownBy(() -> fullRestoreService.start(
+        assertThatThrownBy(() -> restoreService.start(
                 AutarkOsStates.JobType.INSTALL_APP,
                 "vaultwarden",
                 List.of(AutarkOsJobStep.pending("install", "Installing Vaultwarden")),
                 () -> AutarkOsJobOutcome.succeeded("Installed.")))
                 .isInstanceOf(RuntimeException.class);
-        assertThat(fullRestoreService.list()).filteredOn(job -> "queued".equals(job.status()))
+        assertThat(restoreService.list()).filteredOn(job -> "queued".equals(job.status()))
                 .extracting(AutarkOsJob::jobId).containsExactly(restore.jobId());
     }
 
@@ -343,7 +339,7 @@ class AutarkOsJobServiceTests {
     @Test
     void failedOutcomePreservesOutcomeSteps() {
         AutarkOsJobService service = service();
-        AutarkOsJob job = service.start("backup_restore", "42:vaultwarden", List.of(
+        AutarkOsJob job = service.start("backup_restore", "vaultwarden", List.of(
                 AutarkOsJobStep.pending("validate_restore_point", "Validating restore point"),
                 AutarkOsJobStep.pending("restore_data", "Restoring app data"),
                 AutarkOsJobStep.pending("finish", "Finishing restore")), () -> AutarkOsJobOutcome.failed(

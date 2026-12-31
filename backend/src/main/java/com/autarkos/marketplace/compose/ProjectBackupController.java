@@ -1,25 +1,22 @@
 package com.autarkos.marketplace.compose;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.Instant;
-import java.util.*;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 import com.autarkos.api.AutarkOsStates.JobType;
 import com.autarkos.apps.ApplicationStateService;
 import com.autarkos.backups.RecoveryOperationCoordinator;
 import com.autarkos.backups.RecoveryOperationCoordinator.Operation;
 import com.autarkos.jobs.*;
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.multipart.MultipartFile;
 
 import static com.autarkos.marketplace.compose.ComposePlan.require;
 
 @RestController
-@RequestMapping("/api/discover/projects")
+@RequestMapping("/api/backups")
 class ProjectBackupController {
     private final ProjectBackups backups;
     private final RecoveryOperationCoordinator recovery;
@@ -36,94 +33,68 @@ class ProjectBackupController {
         this.compose = compose;
     }
 
-    record BackupInfo(Instant created, long bytes) {}
-
-    @GetMapping("/{id}/export")
-    ResponseEntity<String> export(@PathVariable String id) throws IOException {
-        return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=compose.yaml")
-                .contentType(org.springframework.http.MediaType.TEXT_PLAIN).body(backups.export(id));
+    @GetMapping
+    List<ProjectBackups.Copy> list() throws IOException {
+        return backups.list();
     }
 
-    @GetMapping("/{id}/backup")
-    BackupInfo info(@PathVariable String id) throws IOException {
-        Path file = backups.latest(id);
-        return file == null ? new BackupInfo(null, 0) : new BackupInfo(Files.getLastModifiedTime(file).toInstant(), Files.size(file));
-    }
-
-    @GetMapping("/{id}/backup/download")
-    ResponseEntity<FileSystemResource> download(@PathVariable String id) throws IOException {
-        Path file = backups.latest(id);
-        require(file != null, "Create a backup first.");
-        return ResponseEntity.ok().header("Content-Disposition", "attachment; filename=" + id + ".autark")
-                .contentType(org.springframework.http.MediaType.APPLICATION_OCTET_STREAM).body(new FileSystemResource(file));
-    }
-
-    @PostMapping(value = "/{id}/backup", consumes = "application/json")
-    AutarkOsJob backup(@PathVariable String id, @RequestBody Map<String, String> request) {
-        char[] password = password(request.get("password"));
+    @PostMapping(value = "/projects/{projectId}", consumes = "application/json")
+    AutarkOsJob backup(@PathVariable String projectId) {
         var snapshot = state.snapshot();
         require(!snapshot.stale(), "Refresh My Apps first.");
-        var app = snapshot.projects().stream().filter(p -> p.id().equals(id)).findFirst()
+        var app = snapshot.projects().stream().filter(p -> p.id().equals(projectId)).findFirst()
                 .orElseThrow(() -> new ComposePlan.Invalid("Refresh My Apps first."));
-        require(Set.of("Stopped", "Not started").contains(app.status()), "Stop the app before backing up.");
-        return jobs.startWithJob(JobType.BACKUP, id, List.of(AutarkOsJobStep.pending("backup", "Back up " + app.name())),
-                UUID.randomUUID().toString(), job -> execute(id, password, null));
+        return submit(projectId, "backup", "Back up " + app.name(), Operation.APP_BACKUP, () -> {
+            backups.backup(projectId);
+            return app.name() + " backed up and verified.";
+        });
     }
 
-    @PostMapping(value = "/restore", consumes = "multipart/form-data", headers = "X-Autark-Restore=copy")
-    AutarkOsJob restore(@RequestPart("backup") MultipartFile file, @RequestParam("password") String passphrase) throws IOException {
-        char[] password = password(passphrase);
-        require(!file.isEmpty() && file.getSize() <= ProjectArchive.LIMIT, "Select an encrypted backup up to 4 GiB.");
-        String id = "project-" + UUID.randomUUID().toString().replace("-", "");
-        Path upload = Files.createTempFile("autark-restore-", ".autark");
-        try {
-            file.transferTo(upload.toFile());
-            return jobs.start(JobType.BACKUP_RESTORE, id,
-                    List.of(AutarkOsJobStep.pending("restore", "Restore a separate, stopped app")),
-                    () -> execute(id, password, upload));
-        } catch (IOException | RuntimeException failed) {
-            Files.deleteIfExists(upload);
-            throw failed;
-        }
+    record Restore(boolean replace, boolean confirmed) {}
+
+    @PostMapping(value = "/{id}/restore", consumes = "application/json")
+    AutarkOsJob restore(@PathVariable String id, @RequestBody Restore request) throws IOException {
+        var copy = backups.info(id);
+        require(!request.replace() || request.confirmed(), "Confirm replacement of the app’s data and settings.");
+        String target = request.replace() ? copy.projectId() : "project-" + UUID.randomUUID().toString().replace("-", "");
+        return submit(target, "restore", "Restore " + copy.name(), Operation.RESTORE, () -> {
+            backups.restore(id, target, request.replace(), () -> compose.allocate(0));
+            return request.replace() ? "App restored. The previous version is saved in Backups."
+                    : "Restored as a stopped app. Review it in My Apps before starting it.";
+        });
     }
 
-    private char[] password(String value) {
-        require(value != null && value.strip().length() >= 12 && value.length() <= 256,
-                "Use a backup password of 12 to 256 characters.");
-        return value.toCharArray();
+    @DeleteMapping("/{id}")
+    AutarkOsJob delete(@PathVariable String id, @RequestParam boolean confirmed) throws IOException {
+        require(confirmed, "Confirm deletion of this backup.");
+        var copy = backups.info(id);
+        return submit(copy.projectId(), "delete-backup", "Delete backup for " + copy.name(), Operation.BACKUP_RETENTION, () -> {
+            backups.delete(id);
+            return "Backup deleted.";
+        });
     }
 
-    private AutarkOsJobOutcome execute(String id, char[] password, Path upload) {
-        boolean restore = upload != null;
-        try {
-            return recovery.runExclusive(restore ? Operation.RESTORE : Operation.APP_BACKUP, () -> {
-                String step = restore ? "restore" : "backup";
-                String label = restore ? "Restore app" : "Back up app";
-                String message;
-                try {
-                    if (restore) {
-                        backups.restore(id, upload, password, () -> compose.allocate(0));
-                        message = "Review the stopped app in My Apps, then start it and verify your data.";
-                    } else {
-                        backups.backup(id, password);
-                        message = "Download the encrypted copy from My Apps and keep it off this server.";
+    private interface Action {
+        String run() throws IOException;
+    }
+
+    private AutarkOsJob submit(String project, String step, String label, Operation operation, Action action) {
+        String type = operation == Operation.RESTORE ? JobType.BACKUP_RESTORE : JobType.BACKUP;
+        return jobs.startWithJob(type, project, List.of(AutarkOsJobStep.pending(step, label)), UUID.randomUUID().toString(),
+                job -> recovery.runExclusive(operation, () -> {
+                    if (operation != Operation.BACKUP_RETENTION) recovery.expectCheckpointDowntime(project);
+                    try {
+                        String result = action.run();
+                        return AutarkOsJobOutcome.succeeded(result, List.of(AutarkOsJobStep.succeeded(step, label, result)));
+                    } catch (IOException | RuntimeException failure) {
+                        String message = failure instanceof ComposePlan.Invalid ? failure.getMessage()
+                                : "Could not finish this operation. Check storage and app status before retrying.";
+                        if (failure.getSuppressed().length > 0) message += " Check the app in My Apps before resuming use.";
+                        return AutarkOsJobOutcome.failed(message, List.of(AutarkOsJobStep.failed(step, label, message)));
+                    } finally {
+                        if (operation != Operation.BACKUP_RETENTION) state.refreshNowExclusively();
                     }
-                    return AutarkOsJobOutcome.succeeded(message, List.of(AutarkOsJobStep.succeeded(step, label, message)));
-                } catch (ComposePlan.Invalid invalid) {
-                    message = invalid.getMessage();
-                } catch (Exception failure) {
-                    message = restore ? "Restore failed. Check the password, backup file and free space."
-                            : "Backup failed. Check the saved folders and free space.";
-                }
-                return AutarkOsJobOutcome.failed(message, List.of(AutarkOsJobStep.failed(step, label, message)));
-            });
-        } finally {
-            Arrays.fill(password, '\0');
-            if (restore) {
-                try { Files.deleteIfExists(upload); } catch (IOException ignored) { /* encrypted temporary file */ }
-                state.refreshNowExclusively();
-            }
-        }
+                }));
     }
 
     @ExceptionHandler(ComposePlan.Invalid.class)

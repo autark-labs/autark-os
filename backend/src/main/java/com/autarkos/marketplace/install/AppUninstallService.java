@@ -1,19 +1,13 @@
 package com.autarkos.marketplace.install;
 
-import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 
 import com.autarkos.activity.ActivityLogService;
-import com.autarkos.backups.BackupArchiveService;
-import com.autarkos.backups.RecoveryOperationCoordinator;
 import com.autarkos.host.DockerInventoryService;
 import com.autarkos.marketplace.install.models.InstallModels;
 import com.autarkos.marketplace.install.models.RuntimeModels;
-import com.autarkos.marketplace.runtime.RuntimeLayout;
 import com.autarkos.network.tailscale.TailscaleServeResult;
 import com.autarkos.network.tailscale.TailscaleService;
 
@@ -21,72 +15,36 @@ class AppUninstallService {
 
     private final InstalledAppRepository repository;
     private final DockerComposeExecutor composeExecutor;
-    private final RuntimeLayout runtimeLayout;
     private final TailscaleService tailscaleService;
     private final PrivateAccessStateResolver privateAccessStateResolver;
     private final ActivityLogService activityLogService;
-    private final RecoveryOperationCoordinator recoveryOperations;
-    private final BackupArchiveService archives;
     private final DockerInventoryService dockerInventory;
 
     AppUninstallService(
             InstalledAppRepository repository,
             DockerComposeExecutor composeExecutor,
-            RuntimeLayout runtimeLayout,
             TailscaleService tailscaleService,
             ActivityLogService activityLogService,
-            RecoveryOperationCoordinator recoveryOperations,
-            DockerInventoryService dockerInventory,
-            BackupArchiveService archives) {
+            DockerInventoryService dockerInventory) {
         this.repository = repository;
         this.composeExecutor = composeExecutor;
-        this.runtimeLayout = runtimeLayout;
         this.tailscaleService = tailscaleService;
         this.privateAccessStateResolver = new PrivateAccessStateResolver(repository, tailscaleService);
         this.activityLogService = activityLogService;
-        this.recoveryOperations = recoveryOperations;
-        this.archives = archives;
         this.dockerInventory = dockerInventory;
     }
 
-    InstallModels.UninstallPlan uninstallPlan(InstalledApp app, boolean community) {
-        if (community) {
-            return new InstallModels.UninstallPlan(app.appId(), app.appName(),
-                    "Remove the app and keep its managed folders on disk.", false,
-                    "No automatic checkpoint is available. Export any data you need before removing containers.",
-                    List.of("Stop and remove the app containers"), List.of("Managed folders in " + app.runtimePath()),
-                    List.of("Data stored only inside the container will be lost."));
-        }
-        boolean runtimeCheckpointPlanned = hasCheckpointableData(app);
-        String checkpointMessage = runtimeCheckpointPlanned
-                    ? "Autark-OS will stop the app, create and verify a safety checkpoint, then remove its containers. If the checkpoint fails, the app stays installed and Autark-OS will try to resume it if it was running. Your app data is kept on disk."
-                    : "Autark-OS did not find app data to checkpoint. The remove step will still keep the app folder if it exists.";
-        List<String> willStop = List.of("Stop the app containers and confirm they are stopped", "Create and verify a safety checkpoint before removing containers", "Remove the Compose project", "Hide the app from the managed Applications list");
-        List<String> willKeep = List.of("Protected application data in " + app.runtimePath(), "Backups and files created outside Docker", "Historical activity events");
-        return new InstallModels.UninstallPlan(
-                app.appId(),
-                app.appName(),
-                "Autark-OS can remove the running app while keeping its declared data on disk.",
-                runtimeCheckpointPlanned,
-                checkpointMessage,
-                willStop,
-                willKeep,
-                List.of("Confirm you understand that containers will be removed", "Delete data manually later if you no longer need it"));
+    InstallModels.UninstallPlan uninstallPlan(InstalledApp app) {
+        return new InstallModels.UninstallPlan(app.appId(), app.appName(),
+                "Remove the containers and keep the app’s folders on disk.", false,
+                "No automatic checkpoint is created. Data stored only inside containers will be lost.",
+                List.of("Stop the app containers", "Remove the Compose project"),
+                List.of("App folders in " + app.runtimePath(), "Historical activity events"),
+                List.of("Save any files you need from inside the containers before removing them."));
     }
 
-    AppActionResult uninstall(InstalledApp app, InstallModels.InstallSettings settings, Path composeFile, ManagedStorageContractService.Contract storage) {
-        return recoveryOperations.runExclusive(
-                RecoveryOperationCoordinator.Operation.UNINSTALL_CHECKPOINT,
-                () -> uninstallUnlocked(app, settings, composeFile, storage));
-    }
-
-    private AppActionResult uninstallUnlocked(InstalledApp app, InstallModels.InstallSettings settings, Path composeFile, ManagedStorageContractService.Contract storage) {
+    AppActionResult uninstall(InstalledApp app, InstallModels.InstallSettings settings, Path composeFile) {
         List<String> logs = new java.util.ArrayList<>();
-        if (storage.community()) {
-            logs.add("Managed folders are retained without a checkpoint.");
-        } else {
-            logs.add(createPreUninstallCheckpoint(app, storage.protectedPaths()));
-        }
         dockerInventory.requireFresh().requireMutationOwnership(app.appId());
         if (settings.tailscaleEnabled() || settings.privateAccessUrl() != null) {
             TailscaleServeResult disableResult = disablePrivateAccessMapping(app, settings);
@@ -136,28 +94,6 @@ class AppUninstallService {
             throw new InstallationException(result.message());
         }
         return result;
-    }
-
-    private String createPreUninstallCheckpoint(InstalledApp app, Map<String, Path> protectedPaths) {
-        try {
-            var point = archives.createCheckpoint(app, protectedPaths, "pre_uninstall");
-            repository.recordEvent(app.appId(), "safety_checkpoint_created", "Saved a safety checkpoint before removing " + app.appName() + ".");
-            activitySuccess("safety_checkpoint_created", "Saved safety checkpoint", "Autark-OS saved a checkpoint before removing " + app.appName() + ".", app.appId());
-            return "Created and verified safety checkpoint #" + point.id();
-        } catch (IOException | RuntimeException exception) {
-            String reason = exception.getMessage() == null || exception.getMessage().isBlank()
-                    ? "No detailed reason was returned."
-                    : exception.getMessage();
-            String message = "Autark-OS could not create a safety checkpoint before uninstall: " + reason;
-            repository.recordEvent(app.appId(), "safety_checkpoint_failed", message);
-            activityWarning("safety_checkpoint_failed", "Safety checkpoint failed", message, app.appId());
-            throw new InstallationException(message, exception);
-        }
-    }
-
-    private boolean hasCheckpointableData(InstalledApp app) {
-        Path source = runtimeLayout.appRoot(app.appId()).toAbsolutePath().normalize();
-        return Files.isDirectory(source);
     }
 
     private String failureReason(List<String> output) {

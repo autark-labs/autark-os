@@ -2,82 +2,208 @@ package com.autarkos.marketplace.compose;
 
 import java.io.IOException;
 import java.nio.file.*;
-import java.security.GeneralSecurityException;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Instant;
 import java.util.*;
 import java.util.function.IntSupplier;
 
+import com.autarkos.backups.BackupDestinationService;
+import com.autarkos.fileops.AtomicAppRestore;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.util.FileSystemUtils;
 
 import static com.autarkos.marketplace.compose.ComposePlan.require;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
+import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 
+/** Each committed directory is one independent restore point. No live project is required to list it. */
 @Service
-class ProjectBackups {
+public class ProjectBackups {
+    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
+    private static final String ID = "[a-f0-9]{32}";
     private final ComposeProjects projects;
     private final ProjectVolumes volumes;
+    private final BackupDestinationService destination;
     private final Path root;
 
-    ProjectBackups(ComposeProjects projects, ProjectVolumes volumes, RuntimeLayout layout) {
+    public record Copy(String id, String projectId, String name, Instant created, long bytes) {}
+    private record Index(Copy copy, String checksum) {}
+
+    ProjectBackups(ComposeProjects projects, ProjectVolumes volumes, RuntimeLayout layout, BackupDestinationService destination) {
         this.projects = projects;
         this.volumes = volumes;
+        this.destination = destination;
         root = layout.runtimeRoot().resolve("projects");
     }
 
-    String export(String id) throws IOException {
-        var plan = projects.current(id, null).plan();
-        var document = ComposePlan.parse(plan.editableYaml());
-        for (var service : ComposePlan.mapping(document.get("services")).values()) {
-            var config = ComposePlan.mapping(service);
-            if (config.containsKey("environment")) {
-                ComposePlan.mapping(config.get("environment")).replaceAll((key, value) ->
-                        value.toString().startsWith("${") ? value : "<redacted>");
+    private Path folder(boolean writing) throws IOException {
+        Path path = (writing ? destination.activeRoot() : destination.readableRoot()).resolve("projects");
+        if (writing) Files.createDirectories(path, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+        if (Files.exists(path, NOFOLLOW_LINKS)) require(path.toRealPath().equals(path), "Check the backup directory.");
+        return path;
+    }
+
+    public List<Copy> list() throws IOException {
+        Path base = folder(false);
+        if (Files.notExists(base)) return List.of();
+        var copies = new ArrayList<Copy>();
+        try (var entries = Files.newDirectoryStream(base)) {
+            for (Path path : entries) {
+                if (!path.getFileName().toString().matches(ID)) continue;
+                try {
+                    copies.add(index(path).copy());
+                } catch (NoSuchFileException removed) {
+                    if (Files.exists(path, NOFOLLOW_LINKS)) throw removed;
+                }
             }
         }
-        return ComposePlan.dump(document);
+        copies.sort(Comparator.comparing(Copy::created).reversed());
+        return copies;
     }
 
-    Path latest(String id) throws IOException {
-        // A damaged live Compose file or missing .env must not strand the last backup.
-        projects.read(id);
-        Path file = root.resolve(id).resolve("backup.autark");
-        return Files.isRegularFile(file, NOFOLLOW_LINKS) ? file : null;
+    private Path path(String id) throws IOException {
+        require(id.matches(ID), "Select a backup.");
+        return folder(false).resolve(id);
     }
 
-    void backup(String id, char[] password) throws IOException, GeneralSecurityException {
-        var saved = projects.stopped(id);
-        Path dir = root.resolve(id);
-        var plan = saved.plan();
-        var contents = new ProjectArchive.Contents(plan.name(), plan.editableYaml(), Files.readString(dir.resolve(".env")));
-        contents.checkKeys(plan.secrets());
-        var sources = volumes.open(id, plan.volumes(), null);
-        Path staged = Files.createTempFile(dir, "backup-", ".part");
-        try {
-            ProjectArchive.write(staged, password, contents, sources);
-            ProjectArchive.read(staged, password, null);
-            require(saved.revision().equals(projects.stopped(id).revision()), "The app changed. Create a fresh backup.");
-            Files.move(staged, dir.resolve("backup.autark"), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } finally {
-            Files.deleteIfExists(staged);
+    private Index index(Path path) throws IOException {
+        Path file = path.resolve("index.json");
+        require(Files.isDirectory(path, NOFOLLOW_LINKS) && Files.isRegularFile(file, NOFOLLOW_LINKS),
+                "Backup not found. Refresh Backups.");
+        var index = JSON.readValue(file.toFile(), Index.class);
+        require(path.getFileName().toString().equals(index.copy().id()) && index.copy().projectId().matches("project-" + ID),
+                "Invalid backup record.");
+        return index;
+    }
+
+    Copy info(String id) throws IOException {
+        return index(path(id)).copy();
+    }
+
+    void delete(String id) throws IOException {
+        Path dir = path(id);
+        index(dir);
+        Path trash = Files.move(dir, dir.resolveSibling(".delete-" + id), ATOMIC_MOVE);
+        FileSystemUtils.deleteRecursively(trash);
+    }
+
+    void backup(String id) throws IOException {
+        Path base = folder(true);
+        try (var pause = projects.new Pause(id)) {
+            save(base, pause.stop(), pause);
         }
     }
 
-    void restore(String id, Path file, char[] password, IntSupplier port) throws IOException, GeneralSecurityException {
-        var contents = ProjectArchive.read(file, password, null);
-        var plan = ComposePlan.build(contents.name(), contents.yaml(), Map.of(), null, "127.0.0.1", ignored -> port.getAsInt()).ownerYaml();
+    private void save(Path base, ComposeProjects.Registration saved, ComposeProjects.Pause resumeAfterCopy) throws IOException {
+        String id = saved.id();
+        var plan = saved.plan();
+        var contents = new ProjectArchive.Contents(id, plan.name(), plan.editableYaml(),
+                Files.readString(root.resolve(id).resolve(".env")), plan.ownerManaged());
+        contents.checkKeys(plan.secrets());
+        var sources = volumes.open(id, plan.volumes(), null);
+        for (Path source : sources.values()) AtomicAppRestore.checkMounts(source);
+        String key = UUID.randomUUID().toString().replace("-", "");
+        Path staged = Files.createTempDirectory(base, ".create-");
+        try {
+            Path file = staged.resolve("data.tar");
+            String checksum = ProjectArchive.write(file, contents, sources);
+            require(saved.revision().equals(projects.stopped(id).revision()), "App settings changed. Retry the backup.");
+            RuntimeException restartFailure = null;
+            if (resumeAfterCopy != null) {
+                try {
+                    resumeAfterCopy.resume();
+                } catch (RuntimeException failed) {
+                    restartFailure = failed;
+                }
+            }
+            require(contents.equals(ProjectArchive.read(file, checksum, null)), "Backup verification failed.");
+            var copy = new Copy(key, id, plan.name(), Instant.now(), Files.size(file));
+            JSON.writeValue(staged.resolve("index.json").toFile(), new Index(copy, checksum));
+            Files.move(staged, base.resolve(key), ATOMIC_MOVE);
+            if (restartFailure != null) {
+                resumeAfterCopy.leaveForReview();
+                throw new ComposePlan.Invalid("Backup saved, but the app did not restart. Check My Apps.");
+            }
+        } finally {
+            FileSystemUtils.deleteRecursively(staged);
+        }
+    }
+
+    void restore(String key, String target, boolean replace, IntSupplier port) throws IOException {
+        Path dir = path(key);
+        var index = index(dir);
+        Path file = dir.resolve("data.tar");
+        require(Files.isRegularFile(file, NOFOLLOW_LINKS) && Files.size(file) == index.copy().bytes(),
+                "Missing or incomplete backup. Choose another copy.");
+        var contents = ProjectArchive.read(file, index.checksum(), null);
+        require(contents.projectId().equals(index.copy().projectId()) && contents.name().equals(index.copy().name()),
+                "Backup details changed. Choose another copy.");
+        if (replace) {
+            require(target.equals(contents.projectId()), "Select the original app.");
+            replace(file, index, contents);
+            return;
+        }
+        String name = contents.name().substring(0, Math.min(contents.name().length(), 59)).stripTrailing() + " (restored)";
+        var plan = ComposePlan.build(name, contents.yaml(), Map.of(), null, "127.0.0.1", ignored -> port.getAsInt()).ownerYaml();
         String token = UUID.randomUUID().toString();
         boolean registered = false;
         try {
-            var targets = volumes.open(id, plan.volumes(), token);
-            if (!targets.isEmpty()) {
-                var store = Files.getFileStore(targets.values().iterator().next());
-                require(store.getUsableSpace() > Files.size(file) + (512L << 20), "Free space on the Docker drive before restoring.");
-            }
-            require(contents.equals(ProjectArchive.read(file, password, targets)), "The backup changed. Try again.");
-            projects.register(id, plan, null, contents.env());
+            var targets = volumes.open(target, plan.volumes(), token);
+            extract(file, index, targets);
+            projects.register(target, plan, null, contents.env());
             registered = true;
         } finally {
-            if (!registered) volumes.discardNew(id, plan.volumes(), token);
+            if (!registered) volumes.discardNew(target, plan.volumes(), token);
+        }
+    }
+
+    private void extract(Path file, Index index, Map<String, Path> targets) throws IOException {
+        if (!targets.isEmpty()) {
+            var store = Files.getFileStore(targets.values().iterator().next());
+            require(store.getUsableSpace() > index.copy().bytes() + (512L << 20), "Free space on the Docker drive before restoring.");
+        }
+        ProjectArchive.read(file, index.checksum(), targets);
+    }
+
+    private void replace(Path file, Index index, ProjectArchive.Contents contents) throws IOException {
+        String id = contents.projectId();
+        var saved = projects.current(id, null);
+        var current = saved.plan();
+        var plan = ComposePlan.build(contents.name(), contents.yaml(), Map.of(), null,
+                current.address(), ignored -> current.port()).withPrivateUrl(current.privateUrl());
+        if (contents.ownerManaged()) plan = plan.ownerYaml();
+        require(current.volumes().equals(plan.volumes()) && current.web().equals(plan.web()),
+                "Storage or the web service changed. Restore as a new app instead.");
+        Path base = folder(true);
+        try (var pause = projects.new Pause(id); var change = new RestoreFolders()) {
+            require(saved.revision().equals(pause.stop().revision()), "App settings changed. Review the restore again.");
+            var live = volumes.open(id, plan.volumes(), null);
+            var targets = new LinkedHashMap<String, Path>();
+            for (var entry : live.entrySet()) targets.put(entry.getKey(), Files.createDirectory(change.stage(entry.getValue())));
+            extract(file, index, targets);
+            Path project = root.resolve(id);
+            Path staged = change.stage(project);
+            projects.writeRegistration(staged, id, plan, saved.template(), contents.env());
+            Path link = project.resolve("private-link");
+            if (Files.isRegularFile(link, NOFOLLOW_LINKS)) Files.copy(link, staged.resolve("private-link"));
+            save(base, saved, null);
+            change.publish();
+            try {
+                pause.resumeRestored();
+            } catch (RuntimeException failed) {
+                try {
+                    pause.stop();
+                } catch (IOException | RuntimeException stillActive) {
+                    // Never switch folders underneath a service that may still be writing.
+                    change.commit();
+                    pause.leaveForReview();
+                    throw new ComposePlan.Invalid("Could not stop the restored app to roll back. Check My Apps. The previous version is saved in Backups.");
+                }
+                throw new ComposePlan.Invalid("The restored app did not restart. Autark is reverting to the safety copy.");
+            }
+            change.commit();
         }
     }
 }

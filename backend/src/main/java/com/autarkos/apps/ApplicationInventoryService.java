@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
@@ -38,20 +37,18 @@ public class ApplicationInventoryService {
     private final InstalledAppRepository installedAppRepository;
     private final ManagedAppAttestationService managedApps;
     private final AppRecoveryService recovery;
-    private final com.autarkos.backups.BackupService backups;
 
     public ApplicationInventoryService(
             MarketplaceCatalogService catalogService,
             InstalledAppRepository installedAppRepository,
             ManagedAppAttestationService managedApps,
-            AppRecoveryService recovery, com.autarkos.backups.BackupService backups,
+            AppRecoveryService recovery,
             ProjectSettingsRepository settings) {
         this.settings = settings;
         this.catalogService = catalogService;
         this.installedAppRepository = installedAppRepository;
         this.managedApps = managedApps;
         this.recovery = recovery;
-        this.backups = backups;
     }
 
     public List<ApplicationView> apps(
@@ -59,7 +56,6 @@ public class ApplicationInventoryService {
             List<ObservedService> evidence,
             List<AppRuntimeView> runtimes,
             Map<String, AppOperationView> operations) {
-        var backupCheck = backups.inventoryBackupCheck(inventory);
         var registered = installedAppRepository.findAllApps().stream()
                 .collect(Collectors.toMap(InstalledApp::appId, Function.identity()));
         Map<String, AppRuntimeView> runtimeByAppId = runtimes.stream()
@@ -77,7 +73,7 @@ public class ApplicationInventoryService {
         });
         return java.util.stream.Stream.concat(versions, withdrawn)
                 .map(manifest -> appView(manifest, preferences, evidence, registered.get(manifest.id()),
-                        backupCheck, runtimeByAppId.get(manifest.id()), launchers.getOrDefault(manifest.id(), List.of()),
+                        runtimeByAppId.get(manifest.id()), launchers.getOrDefault(manifest.id(), List.of()),
                         operations.getOrDefault(manifest.id(), AppOperationView.idle())))
                 .sorted(Comparator.comparing(ApplicationView::name, String.CASE_INSENSITIVE_ORDER))
                 .toList();
@@ -88,7 +84,6 @@ public class ApplicationInventoryService {
             Map<String, String> preferences,
             List<ObservedService> evidence,
             InstalledApp registered,
-            Function<ManagedAppAttestationService.Result, String> backupCheck,
             AppRuntimeView runtime,
             List<InstalledAppRepository.LauncherRow> bindings,
             AppOperationView operation) {
@@ -143,7 +138,7 @@ public class ApplicationInventoryService {
                 statusTone(relationship),
                 cardTone(relationship),
                 primaryAction,
-                installing || missingDrive ? List.of(primaryAction) : availableActions(manifest.id(), relationship, () -> backupCheck.apply(attestation),
+                installing || missingDrive ? List.of(primaryAction) : availableActions(manifest.id(), relationship,
                         runtime, operation, observedService, reviewExistingHref, !launchers.isEmpty()),
                 relationship == ApplicationRelationship.MANAGED ? runtime : null,
                 applicationEvidence, launchers,
@@ -212,20 +207,19 @@ public class ApplicationInventoryService {
     private List<ApplicationAction> availableActions(
             String appId,
             ApplicationRelationship relationship,
-            Supplier<String> backupCheck,
             AppRuntimeView runtime,
             AppOperationView operation,
             ObservedService observedService,
             String reviewExistingHref, boolean shared) {
         return switch (relationship) {
-            case MANAGED -> managedActions(backupCheck, runtime, operation, shared);
+            case MANAGED -> managedActions(runtime, operation, shared);
             case RECOVERY_REQUIRED -> recoveryActions(observedService, reviewExistingHref);
             case BLOCKED -> existingServiceActions(observedService, reviewExistingHref);
             case AVAILABLE -> List.of(reviewSetup(appId));
         };
     }
 
-    private List<ApplicationAction> managedActions(Supplier<String> backupCheck, AppRuntimeView runtime, AppOperationView operation, boolean shared) {
+    private List<ApplicationAction> managedActions(AppRuntimeView runtime, AppOperationView operation, boolean shared) {
         if (operation != null && !AutarkOsStates.OperationKind.IDLE.equals(operation.kind())
                 && !AutarkOsStates.OperationKind.FAILED.equals(operation.kind())) {
             return List.of();
@@ -251,8 +245,6 @@ public class ApplicationInventoryService {
         if (shared) {
             actions.add(new ApplicationAction("uninstall", "Uninstall", "disabled", null, null, true, AppLifecycleService.SHARED_SERVICE_REASON));
         }
-        String backupReason = backupCheck.get();
-        actions.add(post("backup", "Create backup", "/api/backups/apps/" + runtime.appId() + "/run", !backupReason.isBlank(), backupReason));
         if (runtime.state() == ApplicationRuntimeState.DEGRADED || runtime.state() == ApplicationRuntimeState.MISSING) {
             actions.add(post("repair", "Repair", "/api/apps/" + runtime.appId() + "/repair", !composeAvailable, composeAvailable ? "" : missingCompose));
         }
@@ -286,14 +278,6 @@ public class ApplicationInventoryService {
                     "app-needs-attention-" + runtime.appId(), runtime.appId(), "warning", "app_needs_attention",
                     runtime.appName() + " needs attention", healthDetail(runtime),
                     AutarkOsAction.post("repair-" + runtime.appId(), "Repair", "/api/apps/" + runtime.appId() + "/repair", false, false)));
-        }
-        if (AutarkOsStates.BackupState.ENABLED_NO_RESTORE_POINT.equals(runtime.backupProtection())) {
-            issues.add(AutarkOsIssueFactory.backupIssue(
-                    "backup-not-protected-" + runtime.appId(), runtime.appId(), "info",
-                    AutarkOsStates.BackupState.ENABLED_NO_RESTORE_POINT,
-                    runtime.appName() + " is not backed up yet",
-                    "Backup protection is enabled, but Autark-OS has not created a successful restore point for this app.",
-                    AutarkOsAction.route("open-backups-" + runtime.appId(), "Open backups", "/backups")));
         }
         if (runtime.observedAccess() != null && runtime.desiredAccess() != null
                 && (runtime.desiredAccess().privateAccessRequired() || List.of("private", "local-and-private").contains(runtime.desiredAccess().mode()))

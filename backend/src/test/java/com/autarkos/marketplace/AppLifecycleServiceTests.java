@@ -23,14 +23,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 import com.autarkos.apps.ApplicationRuntimeState;
 import com.autarkos.apps.ApplicationState;
-import com.autarkos.backups.BackupRepository;
-import com.autarkos.backups.BackupDestinationService;
 import com.autarkos.backups.RecoveryOperationConflictException;
 import com.autarkos.backups.RecoveryOperationCoordinator;
-import com.autarkos.backups.RestorePoint;
-import com.autarkos.backups.RestorePoints;
-import com.autarkos.fileops.AutarkOsFileOpsService;
-import com.autarkos.fileops.LocalAutarkOsFileOperations;
 import com.autarkos.marketplace.catalog.ManifestValidator;
 import com.autarkos.marketplace.catalog.ManifestYamlReader;
 import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
@@ -63,7 +57,6 @@ import com.autarkos.network.tailscale.TailscaleStatus;
 import com.autarkos.system.AutarkOsIdentity;
 import com.autarkos.testsupport.JpaTestRepositories;
 import com.autarkos.testsupport.ManagedAppTestContract;
-import com.autarkos.testsupport.RestorePointTestRecords;
 
 class AppLifecycleServiceTests {
 
@@ -76,9 +69,7 @@ class AppLifecycleServiceTests {
     com.autarkos.jobs.AutarkOsJobService checkpointJobs;
     FakeTailscaleService tailscaleService;
     RuntimeLayout runtimeLayout;
-    BackupRepository backupRepository;
     RecoveryOperationCoordinator recoveryOperations;
-    BackupDestinationService backupDestinationService;
     FakeAppAccessChecker accessChecker;
     AutarkOsIdentity identity;
     MarketplaceCatalogService lifecycleCatalog;
@@ -109,10 +100,7 @@ class AppLifecycleServiceTests {
         properties.setRuntimeRoot(runtimeRoot.toString());
         runtimeLayout = new RuntimeLayout(properties);
         repository = JpaTestRepositories.installedAppRepository(runtimeLayout);
-        backupRepository = JpaTestRepositories.backupRepository(runtimeLayout);
         recoveryOperations = new RecoveryOperationCoordinator();
-        backupDestinationService = mock(BackupDestinationService.class);
-        when(backupDestinationService.activeRoot()).thenReturn(runtimeRoot.resolve("backups"));
         composeExecutor = new FakeLifecycleDockerComposeExecutor();
         tailscaleService = new FakeTailscaleService();
         accessChecker = new FakeAppAccessChecker();
@@ -128,11 +116,8 @@ class AppLifecycleServiceTests {
                 new PostInstallGuideBuilder(),
                 tailscaleService,
                 mock(com.autarkos.activity.ActivityLogService.class),
-                backupRepository,
                 new com.autarkos.marketplace.install.AppTelemetryService(composeExecutor),
-                backupDestinationService,
                 recoveryOperations,
-                new AutarkOsFileOpsService(runtimeLayout, new LocalAutarkOsFileOperations()),
                 managedApps(),
                 accessChecker,
                 dockerInventory(), checkpointJobs);
@@ -729,7 +714,7 @@ class AppLifecycleServiceTests {
     }
 
     @Test
-    void runtimeViewDoesNotRecommendRestoreForIncompatibleBackupContract() {
+    void runtimeViewDoesNotRecommendNativeRestoreForLegacyApps() {
         repository.saveSettings("vaultwarden", new InstallModels.InstallSettings(
                 "http://localhost:8090",
                 null,
@@ -758,15 +743,7 @@ class AppLifecycleServiceTests {
         assertThat(withoutRestorePoint.remediation().state()).isEqualTo("repair_failed");
         assertThat(withoutRestorePoint.remediation().summary()).doesNotContain("restore point");
 
-        var incompatible = RestorePoints.create("vaultwarden", "Vaultwarden", "app", "manual", "vaultwarden",
-                "/backups/vaultwarden.zip", "completed", 128, "Backup completed.", "a".repeat(64), "sqlite_aware", 1);
-        incompatible.updateVerification("verified", "Checksum matched.", "high", "2026-06-20T12:00:00Z");
-        backupRepository.save(incompatible);
-
-        AppRuntimeView withRestorePoint = service.getApp("vaultwarden");
-
-        assertThat(withRestorePoint.remediation().state()).isEqualTo("repair_failed");
-        assertThat(withRestorePoint.remediation().nextActionLabel()).isEqualTo("Review repair");
+        assertThat(withoutRestorePoint.remediation().nextActionLabel()).isEqualTo("Review repair");
     }
 
     @Test
@@ -868,11 +845,8 @@ class AppLifecycleServiceTests {
                 new PostInstallGuideBuilder(),
                 new com.autarkos.network.tailscale.DevTailscaleService(),
                 mock(com.autarkos.activity.ActivityLogService.class),
-                backupRepository,
                 new com.autarkos.marketplace.install.AppTelemetryService(composeExecutor),
-                backupDestinationService,
                 new RecoveryOperationCoordinator(),
-                new AutarkOsFileOpsService(runtimeLayout, new LocalAutarkOsFileOperations()),
                 managedApps(),
                 new AppAccessChecker(),
                 dockerInventory(), new com.autarkos.jobs.AutarkOsJobService(com.autarkos.testsupport.JpaTestRepositories.jobRepository(runtimeLayout), Runnable::run, false));
@@ -953,11 +927,8 @@ class AppLifecycleServiceTests {
                 new PostInstallGuideBuilder(),
                 tailscaleService,
                 mock(com.autarkos.activity.ActivityLogService.class),
-                backupRepository,
                 new com.autarkos.marketplace.install.AppTelemetryService(composeExecutor),
-                backupDestinationService,
                 new RecoveryOperationCoordinator(),
-                new AutarkOsFileOpsService(runtimeLayout, new LocalAutarkOsFileOperations()),
                 managedApps(),
                 new AppAccessChecker(),
                 dockerInventory(), new com.autarkos.jobs.AutarkOsJobService(com.autarkos.testsupport.JpaTestRepositories.jobRepository(runtimeLayout), Runnable::run, false));
@@ -984,11 +955,8 @@ class AppLifecycleServiceTests {
                 new PostInstallGuideBuilder(),
                 new FakeTailscaleService(),
                 mock(com.autarkos.activity.ActivityLogService.class),
-                backupRepository,
                 new com.autarkos.marketplace.install.AppTelemetryService(composeExecutor),
-                backupDestinationService,
                 new RecoveryOperationCoordinator(),
-                new AutarkOsFileOpsService(runtimeLayout, new LocalAutarkOsFileOperations()),
                 managedApps(),
                 new AppAccessChecker(),
                 dockerInventory(), new com.autarkos.jobs.AutarkOsJobService(com.autarkos.testsupport.JpaTestRepositories.jobRepository(runtimeLayout), Runnable::run, false));
@@ -1007,8 +975,8 @@ class AppLifecycleServiceTests {
 
         assertThat(plan.willStop()).contains("Remove the Compose project");
         assertThat(plan.willKeep()).anySatisfy(item -> assertThat(item).contains("apps/vaultwarden"));
-        assertThat(plan.safetyCheckpointPlanned()).isTrue();
-        assertThat(plan.safetyCheckpointMessage()).contains("safety checkpoint");
+        assertThat(plan.safetyCheckpointPlanned()).isFalse();
+        assertThat(plan.safetyCheckpointMessage()).contains("No automatic checkpoint");
     }
 
     @org.junit.jupiter.params.ParameterizedTest
@@ -1022,7 +990,6 @@ class AppLifecycleServiceTests {
         var result = service.uninstall("vaultwarden");
 
         assertThat(result.status()).isEqualTo("removed");
-        assertThat(result.logs()).anyMatch(line -> line.contains("Created and verified safety checkpoint"));
         assertThat(composeExecutor.downCalled).isTrue();
         assertThat(tailscaleService.disableCalled).isFalse();
     }
@@ -1060,73 +1027,12 @@ class AppLifecycleServiceTests {
     }
 
     @Test
-    void uninstallCreatesSafetyCheckpointBeforeRemovingContainers() {
-        AppActionResult result = service.uninstall("vaultwarden");
-
-        assertThat(result.status()).isEqualTo("removed");
-        assertThat(result.logs()).anySatisfy(log -> assertThat(log).contains("Created and verified safety checkpoint"));
-        List<RestorePoint> restorePoints = backupRepository.forApp("vaultwarden", 5).stream()
-                .map(RestorePoints::toDomain)
-                .toList();
-        assertThat(restorePoints)
-                .anySatisfy(point -> {
-                    assertThat(point.source()).isEqualTo("pre_uninstall");
-                    assertThat(point.status()).isEqualTo("completed");
-                    assertThat(point.path()).contains("pre-uninstall");
-                    assertThat(point.integrityBaselineSha256()).matches("[a-f0-9]{64}");
-                    assertThat(point.backupContractStrategy()).isEqualTo("cold_file");
-                    assertThat(point.verificationStatus()).isEqualTo("verified");
-                });
-        assertThat(repository.eventsFor("vaultwarden", 10))
-                .extracting(event -> event.type())
-                .contains("safety_checkpoint_created");
-    }
-
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-    void uninstallDoesNotRemoveContainersWhenItsPlannedSafetyCheckpointCannotBeCreated(boolean corruptArchive) throws Exception {
-        repository.saveSettings("vaultwarden", new InstallModels.InstallSettings("http://localhost:8090", null, false,
-                java.util.Map.of(), new InstallModels.BackupPolicy(false, "daily", 7)));
-        Path marker = runtimeLayout.appRoot("vaultwarden").resolve("data/known-records.txt");
-        Files.createDirectories(marker.getParent());
-        Files.writeString(marker, "preserve records");
-        AutarkOsFileOpsService fileOpsService = mock(AutarkOsFileOpsService.class);
-        when(fileOpsService.createManagedArchive(eq("vaultwarden"), any(java.util.Map.class), any(Path.class), any(Path.class)))
-                .thenAnswer(invocation -> {
-                    assertThat(composeExecutor.containers).allMatch(container -> "exited".equals(container.state()));
-                    if (!corruptArchive) throw new java.io.IOException("Autark-OS cannot read app-data.sqlite");
-                    Path archive = invocation.getArgument(2);
-                    Files.writeString(archive, "invalid zip archive");
-                    return Files.size(archive);
-                });
-        AppLifecycleService checkpointFailureService = new AppLifecycleService(
-                repository,
-                composeExecutor,
-                lifecycleCatalog,
-                runtimeLayout,
-                new PostInstallGuideBuilder(),
-                tailscaleService,
-                mock(com.autarkos.activity.ActivityLogService.class),
-                backupRepository,
-                new com.autarkos.marketplace.install.AppTelemetryService(composeExecutor),
-                backupDestinationService,
-                recoveryOperations,
-                fileOpsService,
-                managedApps(),
-                new AppAccessChecker(),
-                dockerInventory(), new com.autarkos.jobs.AutarkOsJobService(com.autarkos.testsupport.JpaTestRepositories.jobRepository(runtimeLayout), Runnable::run, false));
-
-        assertThatThrownBy(() -> checkpointFailureService.uninstall("vaultwarden"))
-                .hasMessageContaining("could not create a safety checkpoint")
-                .hasMessageContaining(corruptArchive ? "could not verify" : "cannot read app-data.sqlite");
-        assertThat(marker).hasContent("preserve records");
-        assertThat(composeExecutor.containers).allMatch(container -> "running".equals(container.state()));
-
-        assertThat(composeExecutor.downCalled).isFalse();
-        assertThat(repository.findAppById("vaultwarden")).isPresent();
-        assertThat(repository.eventsFor("vaultwarden", 10))
-                .extracting(event -> event.type())
-                .contains("safety_checkpoint_failed");
+    void uninstallLeavesSavedFilesInPlaceWithoutCreatingAnArchive() throws Exception {
+        var data = Files.createDirectories(runtimeLayout.appRoot("vaultwarden").resolve("data"));
+        var file = Files.writeString(data.resolve("item"), "keep");
+        assertThat(service.uninstall("vaultwarden").status()).isEqualTo("removed");
+        assertThat(file).hasContent("keep");
+        assertThat(runtimeRoot.resolve("backups/pre-uninstall")).doesNotExist();
     }
 
     @Test
@@ -1143,7 +1049,7 @@ class AppLifecycleServiceTests {
             assertThat(composeExecutor.containers.getFirst().state()).isEqualTo("running");
             assertThat(data).hasContent("kept");
             assertThat(repository.eventsFor("vaultwarden", 10)).extracting(event -> event.type())
-                    .contains("safety_checkpoint_created").doesNotContain("uninstalled");
+                    .doesNotContain("uninstalled");
             statement.execute("drop trigger reject_remove");
         }
         assertThat(service.uninstall("vaultwarden").status()).isEqualTo("removed");
@@ -1847,48 +1753,12 @@ class AppLifecycleServiceTests {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-    void interruptedAtomicRestoreOnlyResumesWhenTheWorkspaceIsSafe(boolean unexpectedFiles) throws Exception {
-        var job = checkpointJobs.startReviewedOnce("reviewed", com.autarkos.api.AutarkOsStates.JobType.BACKUP_RESTORE,
-                "vaultwarden", List.of(com.autarkos.jobs.AutarkOsJobStep.pending("restore", "Restore data")), () -> {
-                    var state = service.prepareCheckpoint("vaultwarden");
-                    service.stopForCheckpoint(state);
-                    service.checkpointAtomicRestore(state);
-                    throw new AssertionError("Simulated interruption during publication");
-                });
-        assertThatThrownBy(checkpointJobs::runQueuedJobsNow).isInstanceOf(AssertionError.class);
-        var work = runtimeLayout.appRoot("vaultwarden").resolveSibling(".autark-restore-vaultwarden-" + job.jobId());
-        Files.createDirectories(work.resolve("generation-" + job.jobId()));
-        if (unexpectedFiles) Files.writeString(work.resolve("unexpected"), "keep");
-        var reloaded = new com.autarkos.jobs.AutarkOsJobService(JpaTestRepositories.jobRepository(runtimeLayout), Runnable::run, false);
-        var savedHealth = repository.healthFor("vaultwarden");
-        service.recoverInterruptedCheckpoints();
-        assertThat(repository.healthFor("vaultwarden")).isEqualTo(savedHealth);
-        reloaded.reconcileInterruptedJobs();
-        service.recoverInterruptedCheckpoints();
-        var interrupted = reloaded.findById(job.jobId()).orElseThrow();
-        assertThat(interrupted.status()).isEqualTo("failed");
-        if (unexpectedFiles) {
-            assertThat(Files.readString(work.resolve("unexpected"))).isEqualTo("keep");
-            assertThat(composeExecutor.upCalls).isZero();
-            assertThat(interrupted.error().message()).contains("Backups");
-            assertThat(interrupted.steps()).anyMatch(step -> step.recovery() != null && !step.recovery().resumeAllowed());
-            return;
-        }
-        assertThat(work).doesNotExist();
-        assertThat(composeExecutor.upCalls).isOne();
-        assertThat(interrupted.error().message()).contains("Check your files", "Backups");
-        assertThat(interrupted.steps()).anyMatch(step -> step.recovery() != null && "succeeded".equals(step.status()));
-    }
-
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"resume", "data-changing", "start-fails", "ownership-changed", "app-removed"})
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"resume", "start-fails", "ownership-changed", "app-removed"})
     void interruptedCheckpointRetainsRecoveryAcrossJobReload(String mode) {
         var job = checkpointJobs.start("backup", "vaultwarden",
                 List.of(com.autarkos.jobs.AutarkOsJobStep.pending("backup", "Create backup")), () -> {
                     var state = service.prepareCheckpoint("vaultwarden");
                     service.stopForCheckpoint(state);
-                    if ("data-changing".equals(mode)) service.checkpointDataChanging(state);
                     if ("app-removed".equals(mode)) repository.deleteApp("vaultwarden");
                     if ("ownership-changed".equals(mode)) checkpointJobs.recordAppRecovery(state.jobId(), "Vaultwarden",
                             new com.autarkos.jobs.AutarkOsJobStep.Recovery("vaultwarden", "old-app-instance", true), "pending", "Resume previous app");
@@ -1908,7 +1778,7 @@ class AppLifecycleServiceTests {
         var obligation = recovered.steps().stream().filter(step -> step.recovery() != null).findFirst().orElseThrow();
         assertThat(obligation.status()).isEqualTo("resume".equals(mode) ? "succeeded" : "failed");
         assertThat(composeExecutor.upCalls).isEqualTo(List.of("resume", "start-fails").contains(mode) ? 1 : 0);
-        if (List.of("data-changing", "app-removed").contains(mode)) {
+        if ("app-removed".equals(mode)) {
             assertThat(obligation.recovery().resumeAllowed()).isFalse();
             assertThat(recovered.error().message()).contains("Backups");
         }

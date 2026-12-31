@@ -25,7 +25,6 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import com.autarkos.activity.ActivityLogService;
 import com.autarkos.apps.*;
 import com.autarkos.apps.recovery.AppRecoveryService;
-import com.autarkos.backups.BackupService;
 import com.autarkos.jobs.AutarkOsJobService;
 import com.autarkos.marketplace.api.MarketplaceExceptionHandler;
 import com.autarkos.marketplace.install.*;
@@ -233,10 +232,8 @@ class CommunityCatalogTests {
         var runtime = mock(AppRuntimeView.class);
         when(runtime.appId()).thenReturn(ID);
         when(runtime.state()).thenReturn(ApplicationRuntimeState.STOPPED);
-        var backups = mock(BackupService.class);
-        when(backups.inventoryBackupCheck(any())).thenReturn(ignored -> "Independent backups required");
         var inventory = new ApplicationInventoryService(catalog, repository, managed, mock(AppRecoveryService.class),
-                backups, mock(ProjectSettingsRepository.class));
+                mock(ProjectSettingsRepository.class));
         var view = inventory.apps(DockerInventoryTestData.empty(), List.of(), List.of(runtime), Map.of())
                 .stream().filter(item -> ID.equals(item.id())).findFirst().orElseThrow();
         assertThat(view.relationship()).isEqualTo(ApplicationRelationship.MANAGED);
@@ -246,7 +243,7 @@ class CommunityCatalogTests {
         var newer = approved(replace("IT-Tools", "Changed upstream title"));
         assertThat(newer.findById(ID).orElseThrow().name()).isEqualTo("Changed upstream title");
         var updated = new ApplicationInventoryService(newer, repository, managed, mock(AppRecoveryService.class),
-                backups, mock(ProjectSettingsRepository.class));
+                mock(ProjectSettingsRepository.class));
         var installed = updated.apps(DockerInventoryTestData.empty(), List.of(), List.of(runtime), Map.of())
                 .stream().filter(item -> ID.equals(item.id())).findFirst().orElseThrow();
         assertThat(installed.name()).isEqualTo(saved.name());

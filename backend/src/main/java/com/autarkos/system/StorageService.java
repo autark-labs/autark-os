@@ -20,17 +20,11 @@ import org.springframework.stereotype.Service;
 import com.autarkos.activity.ActivityLogService;
 import com.autarkos.backups.BackupDestinationService;
 import com.autarkos.backups.BackupModels;
-import com.autarkos.backups.BackupProtectionPolicy;
-import com.autarkos.backups.BackupRepository;
 import com.autarkos.backups.RecoveryOperationCoordinator;
-import com.autarkos.backups.RestorePoints;
-import com.autarkos.marketplace.catalog.MarketplaceCatalogService;
 import com.autarkos.marketplace.install.InstalledApp;
-import com.autarkos.marketplace.install.InstalledAppRepository;
 import com.autarkos.marketplace.install.ManagedAppAttestationService;
 import com.autarkos.marketplace.install.ManagedStorageContractService;
 import com.autarkos.fileops.AutarkOsFileOpsService;
-import com.autarkos.marketplace.install.models.InstallModels;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
 
 @Service
@@ -44,13 +38,9 @@ public class StorageService {
 
     private final DockerStorage dockerStorage;
     private final RuntimeLayout runtimeLayout;
-    private final ProjectSettingsService projectSettings;
-    private final InstalledAppRepository installedAppRepository;
     private final ActivityLogService activityLogService;
     private final StorageSampleRepository storageSampleRepository;
     private final ManagedAppAttestationService managedApps;
-    private final BackupRepository backupRepository;
-    private final MarketplaceCatalogService catalogService;
     private final RuntimeFileOperations fileOperations;
     private final BackupDestinationService backupDestinationService;
     private final RecoveryOperationCoordinator recoveryOperations;
@@ -60,16 +50,12 @@ public class StorageService {
     private Instant lastStorageSampleAt = Instant.EPOCH;
     private String lastWarningStatus = "";
 
-    public StorageService(RuntimeLayout runtimeLayout, InstalledAppRepository installedAppRepository, ActivityLogService activityLogService, StorageSampleRepository storageSampleRepository, ManagedAppAttestationService managedApps, BackupRepository backupRepository, MarketplaceCatalogService catalogService, RuntimeFileOperations fileOperations, BackupDestinationService backupDestinationService, RecoveryOperationCoordinator recoveryOperations, ManagedStorageContractService storageContracts, AutarkOsFileOpsService fileOpsService, ProjectSettingsService projectSettings, DockerStorage dockerStorage) {
+    public StorageService(RuntimeLayout runtimeLayout, ActivityLogService activityLogService, StorageSampleRepository storageSampleRepository, ManagedAppAttestationService managedApps, RuntimeFileOperations fileOperations, BackupDestinationService backupDestinationService, RecoveryOperationCoordinator recoveryOperations, ManagedStorageContractService storageContracts, AutarkOsFileOpsService fileOpsService, DockerStorage dockerStorage) {
         this.dockerStorage = dockerStorage;
         this.runtimeLayout = runtimeLayout;
-        this.projectSettings = projectSettings;
-        this.installedAppRepository = installedAppRepository;
         this.activityLogService = activityLogService;
         this.storageSampleRepository = storageSampleRepository;
         this.managedApps = managedApps;
-        this.backupRepository = backupRepository;
-        this.catalogService = catalogService;
         this.fileOperations = fileOperations;
         this.backupDestinationService = backupDestinationService;
         this.recoveryOperations = recoveryOperations;
@@ -106,7 +92,6 @@ public class StorageService {
                 : runtimeLayout.runtimeRoot().resolve("backups").normalize();
         var overview = overview();
         var hostDisk = overview.hostDisk();
-        ProjectSettings routineSettings = projectSettings.current();
         StorageModels.StorageUsage backupStorage = backupDestination != null && !backupDestination.ready()
                 ? new StorageModels.StorageUsage("Backup destination unavailable", backupDestination.configuredPath(), -1, -1, -1, -1)
                 : backupDirectoryUsage(backupsRoot);
@@ -114,7 +99,7 @@ public class StorageService {
         var dockerDisk = docker.root() == null
                 ? new StorageModels.StorageUsage("Docker volume drive", "", -1, -1, -1, -1)
                 : diskUsage("Docker volume drive", docker.root());
-        var legacy = overview.apps().stream().map(app -> appStorage(app, backupState(app, backupDestination), routineSettings));
+        var legacy = overview.apps().stream().map(this::appStorage);
         List<StorageModels.AppStorageUsage> apps = Stream.concat(legacy, docker.apps().stream().map(this::projectStorage))
                 .sorted(Comparator.comparingLong(StorageModels.AppStorageUsage::usedBytes).reversed())
                 .toList();
@@ -201,15 +186,13 @@ public class StorageService {
                 : backupDestinationService.activeRoot();
     }
 
-    private StorageModels.AppStorageUsage appStorage(InstalledApp app, String backupState, ProjectSettings routineSettings) {
+    private StorageModels.AppStorageUsage appStorage(InstalledApp app) {
         Path path = Path.of(app.runtimePath()).toAbsolutePath().normalize();
-        InstallModels.InstallSettings settings = installedAppRepository.settingsFor(app.appId()).orElse(null);
         long usedBytes = fileOperations.directorySize(path);
         var trend = trend(app.appId());
         return new StorageModels.AppStorageUsage(app.appId(), app.appName(), app.status(), path.toString(), usedBytes,
                 trend.isEmpty() ? 0 : usedBytes - trend.getFirst().usedBytes(), trend,
-                routineSettings.automaticBackupsEnabled() && (settings == null || settings.backup().enabled()),
-                routineSettings.backupFrequency(), backupState, null);
+                false, "", "backup_disabled", null);
     }
 
     private StorageModels.AppStorageUsage projectStorage(DockerStorage.Usage usage) {
@@ -271,14 +254,6 @@ public class StorageService {
 
     private List<InstalledApp> managedInstalledApps() {
         return managedApps.managedApps();
-    }
-
-    private String backupState(InstalledApp app, BackupModels.BackupDestination destination) {
-        String appId = app.appId();
-        InstallModels.InstallSettings settings = installedAppRepository.settingsFor(appId).orElse(null);
-        return BackupProtectionPolicy.facts(app, settings != null && settings.backup() != null && settings.backup().enabled(),
-                BackupProtectionPolicy.profile(app, catalogService),
-                backupRepository.containingApp(app.appId()).stream().map(RestorePoints::toDomain).toList(), destination).state();
     }
 
     private StorageModels.StorageUsage diskUsage(String label, Path path) {

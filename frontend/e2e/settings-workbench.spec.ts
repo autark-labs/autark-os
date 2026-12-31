@@ -36,7 +36,6 @@ async function expectActionsWithinDialog(dialog: Locator) {
 for (const entry of [
   { path: '/settings', section: 'General' },
   { path: '/home?settings=open', section: 'General' },
-  { path: '/backups', button: 'Backup settings', section: 'Backups' },
   { path: '/diagnostics', button: 'Settings Host setup checks and appliance runtime checks.', section: 'Advanced' },
 ]) {
   test(`Settings opens one workbench at ${entry.section} from ${entry.path}`, async ({ page }) => {
@@ -158,13 +157,13 @@ test('Settings does not expose appliance update controls', async ({ page }) => {
   await expect(dialog.getByText(/INSTALL-AUTARK-OS/)).toHaveCount(0);
 });
 
-test('Settings directs owners to My Apps and Storage without offering schedules or drive changes', async ({ page }) => {
+test('Settings directs owners to Backups and Storage without offering schedules or drive changes', async ({ page }) => {
   await openSettings(page);
   const dialog = page.getByRole('dialog', { name: 'Autark-OS settings' });
   await dialog.getByRole('button', { name: /^Backups/ }).click();
   await expect(dialog.getByText(/App backups are manual/)).toBeVisible();
-  await expect(dialog.getByText(/Backup & export/)).toBeVisible();
-  await expect(dialog.getByRole('link', { name: /Open My Apps/ })).toHaveAttribute('href', '/apps');
+  await expect(dialog.getByText(/Each backup keeps/)).toBeVisible();
+  await expect(dialog.getByRole('link', { name: /Open Backups/ })).toHaveAttribute('href', '/backups');
   await expect(dialog.getByRole('link', { name: /Open Storage/ })).toHaveAttribute('href', '/storage');
   await expect(dialog.getByText(/Backup frequency|Automatic backups|Manage location|App drive|Backup location/)).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Save changes' })).toBeDisabled();

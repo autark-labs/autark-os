@@ -26,8 +26,8 @@ test('new server setup explains Docker and manual backups without offering drive
   await expect(page.getByText(/Run routine backups|External backup location|Choose another drive/)).toHaveCount(0);
   await page.getByLabel('Device name').fill('Lake House');
   await page.getByRole('button', { name: 'Review setup', exact: true }).click();
-  await expect(page.getByText('Manual in My Apps')).toBeVisible();
-  await expect(page.getByText(/Backup & export/)).toBeVisible();
+  await expect(page.getByText('Manual on this server')).toBeVisible();
+  await expect(page.getByText(/Open Backups/)).toBeVisible();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.reload();
   await expect(page.getByLabel('Device name')).toHaveValue('Lake House');

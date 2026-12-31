@@ -30,7 +30,7 @@ import com.autarkos.apps.ApplicationRelationship;
 import com.autarkos.apps.ApplicationView;
 import com.autarkos.apps.ApplicationState;
 import com.autarkos.backups.BackupModels;
-import com.autarkos.backups.RestorePoint;
+import com.autarkos.marketplace.compose.ProjectBackups;
 import com.autarkos.jobs.AutarkOsJob;
 import com.autarkos.marketplace.install.AppRuntimeView;
 import com.autarkos.pro.model.NormalizedHostSnapshot;
@@ -118,7 +118,7 @@ public final class NormalizedHostSnapshotAssembler {
         ApplicationState applications =
                 read(source::applications, null, partial);
         AccessStatus access = read(source::access, null, partial);
-        BackupModels.BackupReport backups =
+        List<ProjectBackups.Copy> backups =
                 read(source::backups, null, partial);
         StorageModels.StorageReport storage =
                 read(source::storage, null, partial);
@@ -155,6 +155,7 @@ public final class NormalizedHostSnapshotAssembler {
                 access(applications, access, resources, partial),
                 backups(
                         backups,
+                        storage == null ? null : storage.backupDestination(),
                         resources,
                         safeJobs,
                         safeActivity,
@@ -171,7 +172,7 @@ public final class NormalizedHostSnapshotAssembler {
                         agentVersion,
                         projectSettings,
                         applications,
-                        backups,
+                        storage == null ? null : storage.backupDestination(),
                         resources),
                 mutations(origins, generatedAt, partial),
                 events(
@@ -256,6 +257,21 @@ public final class NormalizedHostSnapshotAssembler {
                                     jobs,
                                     resources)));
         }
+        for (var project : nonNull(state.projects())) {
+            String ref = resources.resolve(project.id());
+            if (ref == null) continue;
+            String lifecycle = switch (project.status()) {
+                case "Running" -> "running";
+                case "Starting" -> "starting";
+                case "Stopped", "Not started" -> "stopped";
+                case "Check services" -> "failed";
+                default -> "unknown";
+            };
+            unique.putIfAbsent(ref, new NormalizedHostSnapshot.AppSnapshot(
+                    ref, resources.label(ref), lifecycle, "unknown", null,
+                    recentFailureCount(ref, jobs, activity, resources, cutoff),
+                    repairCount(ref, activity, resources, cutoff), jobConflict(ref, jobs, resources)));
+        }
         return bounded(
                 new ArrayList<>(unique.values()),
                 MAX_APPS,
@@ -339,56 +355,31 @@ public final class NormalizedHostSnapshotAssembler {
     }
 
     private NormalizedHostSnapshot.BackupSnapshot backups(
-            BackupModels.BackupReport report,
+            List<ProjectBackups.Copy> copies,
+            BackupModels.BackupDestination destination,
             ResourceIndex resources,
             List<AutarkOsJob> jobs,
             List<ActivityLog> activity,
             boolean activityAvailable,
             Instant generatedAt,
             PartialTracker partial) {
-        Map<String, BackupModels.AppBackupStatus> statusByReference =
-                new HashMap<>();
-        if (report != null && report.apps() != null) {
-            for (BackupModels.AppBackupStatus app : report.apps()) {
-                String ref = resources.resolve(app.appId());
-                if (ref != null) {
-                    statusByReference.put(ref, app);
-                }
-            }
+        Map<String, List<ProjectBackups.Copy>> byReference = new HashMap<>();
+        for (var copy : nonNull(copies)) {
+            String ref = resources.resolve(copy.projectId());
+            if (ref != null) byReference.computeIfAbsent(ref, ignored -> new ArrayList<>()).add(copy);
         }
-        List<NormalizedHostSnapshot.AppBackupSnapshot> apps =
-                new ArrayList<>();
+        List<NormalizedHostSnapshot.AppBackupSnapshot> apps = new ArrayList<>();
         for (String ref : resources.references()) {
-            BackupModels.AppBackupStatus app =
-                    statusByReference.get(ref);
-            if (app == null) {
+            if (copies == null) {
                 apps.add(unknownBackup(ref));
-                partial.mark();
                 continue;
             }
-            List<RestorePoint> restorePoints =
-                    nonNull(app.restorePoints());
-            Instant lastVerification = restorePoints.stream()
-                    .map(RestorePoint::verifiedAt)
-                    .filter(value -> value != null)
-                    .max(Comparator.naturalOrder())
-                    .orElse(null);
+            var saved = byReference.getOrDefault(ref, List.of());
+            Instant latest = saved.stream().map(ProjectBackups.Copy::created).max(Comparator.naturalOrder()).orElse(null);
             apps.add(new NormalizedHostSnapshot.AppBackupSnapshot(
-                    ref,
-                    backupCoverage(app.status()),
-                    scheduleState(app, report),
-                    scheduleFrequency(app),
-                    app.latestBackup() == null
-                            ? null
-                            : app.latestBackup().createdAt(),
-                    lastVerification,
-                    verificationResult(restorePoints),
-                    recentBackupFailures(
-                            restorePoints,
-                            jobs,
-                            ref,
-                            resources,
-                            generatedAt),
+                    ref, saved.isEmpty() ? "missing" : "included", "disabled", "unknown",
+                    latest, null, "unknown",
+                    recentBackupFailures(jobs, ref, resources, generatedAt),
                     backupOperationState(
                             jobs,
                             ref,
@@ -404,14 +395,10 @@ public final class NormalizedHostSnapshotAssembler {
                             ref,
                             resources,
                             generatedAt),
-                    app.retainedRestorePointCount()));
+                    saved.size()));
         }
-        BackupModels.BackupDestination destination =
-                report == null ? null : report.destination();
         return new NormalizedHostSnapshot.BackupSnapshot(
-                report == null
-                        ? "unknown"
-                        : availability(report.status()),
+                copies == null ? "unknown" : destinationAvailability(destination),
                 new NormalizedHostSnapshot.BackupDestinationSnapshot(
                         configuredDestination(destination)
                                 ? "backup-destination:primary"
@@ -573,7 +560,7 @@ public final class NormalizedHostSnapshotAssembler {
             String agentVersion,
             ProjectSettings settings,
             ApplicationState applications,
-            BackupModels.BackupReport backups,
+            BackupModels.BackupDestination destination,
             ResourceIndex resources) {
         List<NormalizedHostSnapshot.ConfigurationSnapshot> values =
                 new ArrayList<>();
@@ -595,28 +582,8 @@ public final class NormalizedHostSnapshotAssembler {
                     null,
                     Boolean.toString(
                             settings.automaticRepairEnabled())));
-            values.add(configuration(
-                    "backups.enabled",
-                    null,
-                    Boolean.toString(
-                            settings.automaticBackupsEnabled())));
-            values.add(configuration(
-                    "backups.frequency",
-                    null,
-                    tokenOrUnknown(settings.backupFrequency())));
-            values.add(configuration(
-                    "backups.retention",
-                    null,
-                    Integer.toString(
-                            settings.backupRetentionDays())));
         }
-        values.add(configuration(
-                "backups.destination",
-                null,
-                destinationIdentity(
-                        backups == null
-                                ? null
-                                : backups.destination())));
+        values.add(configuration("backups.destination", null, destinationIdentity(destination)));
 
         Map<String, AppRuntimeView> runtimeByReference =
                 new TreeMap<>();
@@ -702,22 +669,6 @@ public final class NormalizedHostSnapshotAssembler {
                     ref,
                     Boolean.toString(
                             appSettings.tailscaleEnabled())));
-            InstallModels.BackupPolicy policy =
-                    appSettings.backup();
-            if (policy != null) {
-                values.add(configuration(
-                        "backup.enabled",
-                        ref,
-                        Boolean.toString(policy.enabled())));
-                values.add(configuration(
-                        "backup.frequency",
-                        ref,
-                        tokenOrUnknown(settings == null ? null : settings.backupFrequency())));
-                values.add(configuration(
-                        "backup.retention",
-                        ref,
-                        Integer.toString(policy.retention())));
-            }
         }
         return List.copyOf(values);
     }
@@ -904,77 +855,12 @@ public final class NormalizedHostSnapshotAssembler {
                 null);
     }
 
-    private String backupCoverage(String status) {
-        return switch (cleanToken(status)) {
-            case "protected", "not_backed_up", "failed" -> "included";
-            case "unprotected" -> "excluded-intentionally";
-            case "recovery_limited" -> "missing";
-            default -> "unknown";
-        };
-    }
-
-    private String scheduleState(
-            BackupModels.AppBackupStatus app,
-            BackupModels.BackupReport report) {
-        if ("unprotected".equals(cleanToken(app.status()))) {
-            return "disabled";
-        }
-        if (report.settings() == null) {
-            return "unknown";
-        }
-        return report.settings().automaticBackupsEnabled()
-                ? "configured"
-                : "disabled";
-    }
-
-    private String scheduleFrequency(
-            BackupModels.AppBackupStatus app) {
-        String frequency = cleanToken(app.backupFrequency());
-        return Set.of("hourly", "daily", "weekly")
-                        .contains(frequency)
-                ? frequency
-                : "unknown";
-    }
-
-    private String verificationResult(
-            List<RestorePoint> restorePoints) {
-        if (restorePoints.isEmpty()) {
-            return "not-run";
-        }
-        return restorePoints.stream()
-                .filter(point -> point.verifiedAt() != null)
-                .max(Comparator.comparing(RestorePoint::verifiedAt))
-                .map(point -> {
-                    if (AutarkOsStates.RestorePointStatus.VERIFIED
-                            .equals(point.verificationStatus())) {
-                        return "passed";
-                    }
-                    if (AutarkOsStates.RestorePointStatus.FAILED
-                            .equals(point.verificationStatus())) {
-                        return "failed";
-                    }
-                    return "unknown";
-                })
-                .orElse("not-run");
-    }
-
     private int recentBackupFailures(
-            List<RestorePoint> restorePoints,
             List<AutarkOsJob> jobs,
             String resourceRef,
             ResourceIndex resources,
             Instant generatedAt) {
         Instant cutoff = generatedAt.minus(RECENT_WINDOW);
-        long restorePointFailures = restorePoints.stream()
-                .filter(point -> point.createdAt() != null
-                        && !point.createdAt().isBefore(cutoff))
-                .filter(point ->
-                        AutarkOsStates.RestorePointStatus.FAILED
-                                .equals(point.status())
-                                || AutarkOsStates.RestorePointStatus.FAILED
-                                        .equals(
-                                                point.verificationStatus()))
-                .count();
         long jobFailures = jobs.stream()
                 .filter(job -> backupJob(job)
                         && resources.jobAppliesTo(
@@ -989,9 +875,7 @@ public final class NormalizedHostSnapshotAssembler {
                                 || AutarkOsStates.JobStatus.CANCELED
                                         .equals(job.status())))
                 .count();
-        return boundedCount(Math.max(
-                restorePointFailures,
-                jobFailures));
+        return boundedCount(jobFailures);
     }
 
     private String backupOperationState(
@@ -1021,7 +905,6 @@ public final class NormalizedHostSnapshotAssembler {
         }
         return Set.of(
                         AutarkOsStates.JobType.BACKUP,
-                        AutarkOsStates.JobType.BACKUP_VERIFY,
                         AutarkOsStates.JobType.BACKUP_RESTORE)
                 .contains(cleanToken(job.type()));
     }
@@ -1471,6 +1354,14 @@ public final class NormalizedHostSnapshotAssembler {
                 result.add(raw, ref);
                 result.add(app.appInstanceId(), ref);
                 result.add(app.id(), ref);
+            }
+            if (applications.projects() != null) {
+                for (var project : applications.projects()) {
+                    String ref = "app:" + hash(namespace, project.id());
+                    // Project titles can contain private user input. Only use the catalog label.
+                    result.labelsByReference.putIfAbsent(ref, safeDisplayName(project.template()));
+                    result.add(project.id(), ref);
+                }
             }
             return result;
         }

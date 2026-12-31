@@ -204,7 +204,7 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                 <DeviceStep deviceName={draft.deviceName} onDeviceNameChange={deviceName => updateDraft({ deviceName })} />
                 <div className="text-sm leading-6 text-slate-300">
                   <h3 className="flex items-center gap-2 font-semibold text-white"><HardDrive className="size-5 text-cyan-300" />App storage and backups</h3>
-                  Docker stores saved folders on this server. Backups are manual. After setup, use My Apps to create and download an encrypted copy of each app.
+                  Docker stores saved folders on this server. Backups are manual. After setup, use Backups to save local copies of your apps.
                 </div>
                 <details className="rounded-xl border border-sky-400/25 p-4">
                   <summary className="cursor-pointer font-semibold text-cyan-200">Access options</summary>
@@ -308,9 +308,9 @@ function ReviewStep({ advancedFinish, draft, onAdvancedFinishChange, readiness, 
         <SummaryLine label="Server" value={draft.deviceName} />
         <SummaryLine label="Saved folders" value="Docker storage on this server" />
         <SummaryLine label="Access" value={privateAccessSummary(draft.privateAccessChoice, state.tailscaleConnected)} />
-        <SummaryLine label="Backups" value="Manual in My Apps" />
+        <SummaryLine label="Backups" value="Manual on this server" />
       </div>
-      <p className="text-sm text-slate-300">To back up an app, open My Apps, choose Manage, stop the app and select Backup &amp; export. Download the copy to another device.</p>
+      <p className="text-sm text-slate-300">Open Backups to save and restore app settings and data. Running apps stop during backup and restart automatically.</p>
       {readiness?.finishAnywayRequiresAdvanced && readiness.canCompleteOnboarding && <label className="flex gap-3 rounded-xl border border-amber-300/25 bg-amber-500/10 p-4 text-sm text-amber-100"><Checkbox checked={advancedFinish} onCheckedChange={(checked) => onAdvancedFinishChange(Boolean(checked))} /><span><span className="block font-semibold">Finish with optional work remaining</span><span className="mt-1 block leading-6">You can return to Access or Diagnostics after setup to finish the remaining optional checks.</span></span></label>}
       {!readiness?.canCompleteOnboarding && <div className="rounded-xl border border-amber-300/25 bg-amber-500/10 p-4 text-sm text-amber-100">{readiness?.summary || 'Autark-OS is still checking whether setup can finish.'}</div>}
     </div>

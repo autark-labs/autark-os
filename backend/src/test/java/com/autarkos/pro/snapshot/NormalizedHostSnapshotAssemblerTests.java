@@ -9,6 +9,9 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import com.autarkos.apps.ApplicationState;
+import com.autarkos.marketplace.compose.ComposeProjects;
+import com.autarkos.marketplace.compose.ProjectBackups;
 import com.autarkos.pro.model.NormalizedHostSnapshot;
 import com.autarkos.system.ProjectSettings;
 import com.autarkos.system.ProjectVersionInfo;
@@ -32,6 +35,27 @@ class NormalizedHostSnapshotAssemblerTests {
                 .matches("^[0-9a-f-]{36}$");
         assertThat(first.storage().apps()).isEmpty();
         assertThat(first.recentMutations()).isEmpty();
+    }
+
+    @Test
+    void countsOnlyTheProjectsOwnCopiesWithoutSharingNamesOrFileLocations() throws Exception {
+        var source = source();
+        var project = new ComposeProjects.View("project-sample", "Private title", "Running", "127.0.0.1", 18080,
+                List.of(), null, List.of(), java.util.Set.of("data"), false, null, null, List.of(), false, List.of());
+        when(source.applications()).thenReturn(new ApplicationState(List.of(), NOW, "idle", null, null,
+                false, "", null, List.of(project)));
+        when(source.backups()).thenReturn(List.of(
+                new ProjectBackups.Copy("private-one", project.id(), project.name(), NOW.minusSeconds(5), 10),
+                new ProjectBackups.Copy("private-two", project.id(), project.name(), NOW, 12),
+                new ProjectBackups.Copy("private-three", "project-old", project.name(), NOW, 12)));
+
+        var snapshot = assembler(source).assemble();
+        assertThat(snapshot.backups().apps()).singleElement().satisfies(app -> {
+            assertThat(app.retainedRestorePointCount()).isEqualTo(2);
+            assertThat(app.lastRestorePointAt()).isEqualTo(NOW);
+            assertThat(app.scheduleState()).isEqualTo("disabled");
+        });
+        assertThat(mapper().writeValueAsString(snapshot)).doesNotContain("private-one", project.id(), project.name());
     }
 
     @Test

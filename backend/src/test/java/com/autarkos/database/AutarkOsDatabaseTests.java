@@ -51,7 +51,7 @@ class AutarkOsDatabaseTests {
             assertThat(columnExists(statement, "installed_apps", "created_at")).isTrue();
             assertThat(columnExists(statement, "installed_apps", "updated_at")).isTrue();
             assertThat(columnExists(statement, "app_health", "startup_grace")).isTrue();
-            assertThat(columnExists(statement, "app_backups", "restore_confidence")).isTrue();
+            assertThat(tableExists(statement, "app_backups")).isFalse();
             assertThat(tableExists(statement, "pro_entitlement_cache")).isTrue();
             assertThat(tableExists(statement, "pro_release_state")).isTrue();
             assertThat(tableExists(statement, "pro_release_history")).isTrue();
@@ -102,7 +102,6 @@ class AutarkOsDatabaseTests {
             try {
                 assertThat(apps.findAllApps()).isEmpty();
                 assertThat(apps.ownershipFor("missing")).isEmpty();
-                assertThat(jobs.interruptedScheduledJobs("backup", "__routine__")).isEmpty();
             } finally {
                 statement.execute("rollback");
             }

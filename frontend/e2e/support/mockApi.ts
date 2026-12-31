@@ -213,92 +213,12 @@ const activeJob = {
   currentStep: 'archive-data',
   steps: [
     { id: 'prepare', label: 'Preparing backup', status: 'succeeded', message: 'Backup workspace is ready.', startedAt: fixedAt, finishedAt: fixedAt },
-    { id: 'archive-data', label: 'Saving app data', status: 'running', message: 'Creating the encrypted archive.', startedAt: fixedAt, finishedAt: null },
+    { id: 'archive-data', label: 'Saving app data', status: 'running', message: 'Copying app data.', startedAt: fixedAt, finishedAt: null },
     { id: 'verify', label: 'Verifying restore point', status: 'pending', message: 'Waiting for the archive.', startedAt: null, finishedAt: null },
   ],
   createdAt: fixedAt,
   updatedAt: fixedAt,
   error: null,
-};
-
-const restorePoint = {
-  id: 101,
-  appId: 'vaultwarden',
-  appName: runtimeApp.appName,
-  scope: 'app',
-  source: 'automatic',
-  includedAppIds: 'vaultwarden',
-  status: 'completed',
-  path: '/var/lib/autark-os/backups/vaultwarden-101.tar.zst',
-  sizeBytes: 28_800_000,
-  message: 'The restore point completed successfully.',
-  verificationStatus: 'verified',
-  verificationMessage: 'Archive checksum and contents were verified.',
-  checksumSha256: 'fixture-checksum',
-  restoreConfidence: 'high',
-  verifiedAt: fixedAt,
-  createdAt: '2025-01-14T03:00:00.000Z',
-};
-
-const backupReport = {
-  status: 'protected',
-  headline: 'Your apps are protected',
-  summary: 'Vaultwarden has a verified restore point and a backup is currently running.',
-  settings: {
-    automaticBackupsEnabled: true,
-    frequency: 'daily',
-    retentionDays: 14,
-    backupTime: '03:00',
-    timeZone: 'America/Chicago',
-    nextRunLabel: 'Tonight at 3:00 AM',
-    schedulerHealth: 'healthy',
-    schedulerMessage: 'Routine backups are scheduled.',
-    lastRoutineRun: restorePoint,
-    lastSuccessfulRoutineRun: restorePoint,
-    lastSuccessfulVerification: restorePoint,
-    nextRoutineRun: '2025-01-16T09:00:00.000Z',
-  },
-  totalApps: 1,
-  protectedApps: 1,
-  unprotectedApps: 0,
-  failedBackups: 0,
-  backupStorageBytes: 28_800_000,
-  backupRoot: '/var/lib/autark-os/backups',
-  destination: {
-    kind: 'internal',
-    status: 'ready',
-    configuredPath: '/var/lib/autark-os/backups',
-    mountPoint: '/',
-    deviceIdentity: 'fixture-runtime-disk',
-    filesystemType: 'ext4',
-    available: true,
-    writable: true,
-    usableBytes: 430_000_000_000,
-    protectsAgainstRuntimeDriveFailure: false,
-    message: 'Backups are stored on this server.',
-    actionLabel: null,
-    checkedAt: fixedAt,
-  },
-  apps: [{
-    appId: 'vaultwarden',
-    appName: runtimeApp.appName,
-    status: 'protected',
-    protectedByBackups: true,
-    backupFrequency: 'daily',
-    backupRetention: 14,
-    backupContract: { strategy: 'sqlite', label: 'SQLite data', confidence: 'standard', reviewRequired: false, summary: 'Autark-OS creates a consistent archive.', details: ['Database data', 'Attachments'] },
-    runtimePath: runtimeApp.runtimePath,
-    dataSizeBytes: 19_000_000,
-    latestBackup: restorePoint,
-    restorePoints: [restorePoint],
-    message: 'Protected by a verified restore point.',
-    backupAvailable: true,
-    backupUnavailableReason: '',
-    nextBackup: '2025-01-16T09:00:00.000Z',
-    checkedAt: fixedAt,
-  }],
-  recentRestorePoints: [restorePoint],
-  checkedAt: fixedAt,
 };
 
 const storageReport = {
@@ -430,8 +350,6 @@ const activity = [{ id: 1, level: 'success', category: 'backup', action: 'backup
 
 const supportSummary = { status: 'ready_with_notes', headline: 'Diagnostics are ready', summary: 'One non-critical storage item can be reviewed.', redacted: true, backendHealth: 'healthy', dockerStatus: 'ready', tailscaleStatus: 'connected', serviceStatus: 'running', version, recentFailures: 0, findings: [{ id: 'storage-orphan', area: 'Storage', severity: 'warning', title: 'Unused data is available to review', message: 'Review the old import folder before cleanup.', actionLabel: 'Open storage', route: '/storage' }], unifiedIssues: systemSummary.issues, redactionRules: [{ id: 'tokens', label: 'Tokens', description: 'Secrets are redacted from support output.' }], commands: [{ id: 'doctor', label: 'Run doctor', description: 'Check core services.', command: 'autark-os doctor', destination: 'terminal' }], checkedAt: fixedAt };
 
-const restorePlan = { jobId: 'restore-fixture', planId: 'review-fixture', apps: [{ appId: 'vaultwarden', appName: 'Vaultwarden', status: 'restorable', message: 'Ready to restore.' }], blockedReasons: [], restorePointId: restorePoint.id, scope: 'app', source: 'automatic', targetAppId: 'vaultwarden', title: 'Restore Vaultwarden', summary: 'Restore Vaultwarden from its verified checkpoint.', affectedApps: [runtimeApp.appName], warnings: ['A fresh safety checkpoint is created first.'], steps: ['Stop Vaultwarden.', 'Restore the archive.', 'Start Vaultwarden.'], dryRunDetails: ['Archive contents match the app backup contract.'], verificationStatus: 'verified', verificationMessage: 'Archive checksum is verified.', simulation: { status: 'passed', message: 'The restore plan is ready.', details: ['Target storage is available.'], simulatedAt: fixedAt }, restoreConfidence: 'high', executable: true, plannedAt: fixedAt };
-
 function defaultResponse(pathname: string, method: string, scenario: FixtureScenario) {
   const onboarding = scenario === 'onboarding' ? onboardingIncomplete : onboardingComplete;
   const currentAppState = scenario === 'empty'
@@ -517,17 +435,9 @@ function defaultResponse(pathname: string, method: string, scenario: FixtureScen
   if (pathname === '/api/network/private-access/reconciliation') return reconciliation;
   if (pathname === '/api/network/tailscale/connect-guide') return { headline: 'Tailscale is connected', summary: 'Private links are ready to use.', steps: ['Open Tailscale from the app header.'], installUrl: 'https://tailscale.com/download', connectCommand: 'sudo tailscale up', advancedNote: 'Fixture guide' };
   if (pathname === '/api/network/devices/access') return { status: 'ready', headline: 'Trusted devices can reach private apps', summary: 'One device is online.', tailscale: networkStatus, privateAccess: reconciliation, devices: [], onboardingSteps: [], checkedAt: fixedAt };
-  if (pathname === '/api/backups/plan') return {
-    scope: 'app', appId: 'vaultwarden', planId: 'fixture-backup-plan', executable: true,
-    apps: [{ appId: 'vaultwarden', appName: 'Vaultwarden' }], warnings: [
-      'The listed apps will be unavailable while Autark-OS stops them, copies their data, and verifies the restore point.',
-      'Apps that were running will be resumed, including after a failed backup when ownership can be confirmed. Apps already paused will stay paused. Any app that cannot resume will need attention in Activity.',
-    ], blockedReasons: [], checkedAt: fixedAt,
-  };
-  if (pathname === '/api/backups') return backupReport;
-  if (pathname === '/api/backups/restore-points') return { items: backupReport.recentRestorePoints, nextBeforeId: null };
-  if (/^\/api\/backups\/restore-points\/\d+$/.test(pathname)) return backupReport.recentRestorePoints.find(point => point.id === Number(pathname.split('/').at(-1))) ?? null;
-  if (pathname.includes('/api/backups/restore-points/') && pathname.endsWith('/plan')) return restorePlan;
+  if (pathname === '/api/backups') return scenario === 'empty' ? [] : [
+    { id: 'copy-101', projectId: 'project-example', name: managedApp.name, created: fixedAt, bytes: 28_800_000 },
+  ];
   if (pathname.startsWith('/api/backups/')) return activeJob;
   if (pathname === '/api/discover/projects') return [{ id: 'immich', name: 'Immich', category: 'Photos', description: 'Private photos.', fields: [] }];
   if (pathname === '/api/discover/projects/usage') return {};

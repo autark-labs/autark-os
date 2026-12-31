@@ -14,8 +14,7 @@ import org.springframework.stereotype.Service;
 import com.autarkos.activity.ActivityLog;
 import com.autarkos.activity.ActivityLogService;
 import com.autarkos.api.AutarkOsIssue;
-import com.autarkos.backups.BackupModels;
-import com.autarkos.backups.BackupService;
+import com.autarkos.marketplace.compose.ProjectBackups;
 import com.autarkos.marketplace.install.AppLifecycleService;
 import com.autarkos.marketplace.install.PrivateAccessReconciliationService;
 import com.autarkos.marketplace.install.models.AccessModels;
@@ -33,7 +32,7 @@ public class SystemSupportService {
     private final AppLifecycleService appLifecycleService;
     private final PrivateAccessReconciliationService privateAccessReconciliationService;
     private final StorageService storageService;
-    private final BackupService backupService;
+    private final ProjectBackups backupService;
     private final ProjectVersionService versionService;
     private final SystemSummaryProvider systemSummaryProvider;
     private final Function<List<String>, CommandResult> commandRunner;
@@ -47,7 +46,7 @@ public class SystemSupportService {
             AppLifecycleService appLifecycleService,
             PrivateAccessReconciliationService privateAccessReconciliationService,
             StorageService storageService,
-            BackupService backupService,
+            ProjectBackups backupService,
             ProjectVersionService versionService,
             SystemSummaryProvider systemSummaryProvider) {
         this(activityLogService, metricsService, setupService, appLifecycleService, privateAccessReconciliationService, storageService, backupService, versionService, systemSummaryProvider, SystemSupportService::runProcess);
@@ -68,7 +67,7 @@ public class SystemSupportService {
             AppLifecycleService appLifecycleService,
             PrivateAccessReconciliationService privateAccessReconciliationService,
             StorageService storageService,
-            BackupService backupService,
+            ProjectBackups backupService,
             ProjectVersionService versionService,
             SystemSummaryProvider systemSummaryProvider,
             Function<List<String>, CommandResult> commandRunner) {
@@ -278,15 +277,12 @@ public class SystemSupportService {
             return unavailableSummary("backups", "Backups");
         }
         try {
-            BackupModels.ProtectionSummary report = backupService.protectionSummary();
+            var copies = backupService.list();
+            long projects = copies.stream().map(ProjectBackups.Copy::projectId).distinct().count();
             return new SupportModels.SupportDomainSummary(
-                    "backups",
-                    "Backups",
-                    report.status(),
-                    redact(report.headline()),
-                    "%s. %d of %d apps protected. %d recent restore point(s). %d failed backup(s)."
-                            .formatted(report.destination().message(), report.protectedApps(), report.totalApps(), report.recentRestorePoints().size(), report.failedBackups()));
-        } catch (RuntimeException exception) {
+                    "backups", "Backups", "manual", "Local app backups",
+                    "%d saved copies across %d projects.".formatted(copies.size(), projects));
+        } catch (java.io.IOException | RuntimeException exception) {
             return failedSummary("backups", "Backups", exception);
         }
     }
@@ -382,11 +378,11 @@ public class SystemSupportService {
         return new SupportModels.SupportDomainSummary(id, label, "unknown", label + " summary unavailable", "This support context was not available.");
     }
 
-    private SupportModels.SupportDomainSummary failedSummary(String id, String label, RuntimeException exception) {
+    private SupportModels.SupportDomainSummary failedSummary(String id, String label, Exception exception) {
         return new SupportModels.SupportDomainSummary(id, label, "unknown", label + " summary failed", redact(userMessage(exception)));
     }
 
-    private String userMessage(RuntimeException exception) {
+    private String userMessage(Exception exception) {
         if (exception.getMessage() == null || exception.getMessage().isBlank()) {
             return "Autark-OS could not read this support area.";
         }

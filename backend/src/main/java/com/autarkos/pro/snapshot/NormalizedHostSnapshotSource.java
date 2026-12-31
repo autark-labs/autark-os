@@ -5,7 +5,7 @@ import java.util.List;
 import com.autarkos.access.AccessStatus;
 import com.autarkos.activity.ActivityLog;
 import com.autarkos.apps.ApplicationState;
-import com.autarkos.backups.BackupModels;
+import com.autarkos.marketplace.compose.ProjectBackups;
 import com.autarkos.jobs.AutarkOsJob;
 import com.autarkos.monitoring.MonitoringHistory;
 import com.autarkos.system.ProjectVersionInfo;
@@ -32,7 +32,7 @@ interface NormalizedHostSnapshotSource {
 
     AccessStatus access();
 
-    BackupModels.BackupReport backups();
+    List<ProjectBackups.Copy> backups();
 
     StorageModels.StorageReport storage();
 

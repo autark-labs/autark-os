@@ -67,7 +67,7 @@ a successful snapshot, app information is unavailable.
 
 ### Shared services and Home shortcuts
 
-A managed installation owns the runtime, data, permissions and backup history.
+A managed installation owns the runtime, data and permissions. Backup history outlives the installation.
 Trusted install flows can attach named Home shortcuts with stable IDs through
 `AppLifecycleService`. Each row in `app_launchers` binds to the catalog ID,
 installation ID and appliance ID. Inventory loads these bindings in one query
@@ -85,9 +85,9 @@ dependencies before stopping anything. The browser has no registration API.
 | --- | --- | --- |
 | Ownership and availability from the inventory | Application state and installed-app controllers, Discover, system summary, Access status, guardian, private access reconciliation, network diagnostics and the normalized host snapshot. Setup status checks observed resources for review. Install, recovery, settings, lifecycle, repair, update and uninstall recheck ownership or conflicts at execution. | Home shortcuts, My Apps grid/list and management, Discover list/detail, Access matrix, Settings access and backup counts, Activity telemetry, Diagnostics ownership and repair. Discover joins metadata by ID and withholds actions for an incomplete join. Setup uses server readiness and progress. |
 | Launch from an enabled external `open` action | Inventory checks runtime readiness, operation and route. The installed-app and Discover views project the same decision. | Home, My Apps including Guide and Links, Discover and Access use `applicationOpenUrl`. `AppBrowserLink` also guards remote loopback. Other addresses are copyable diagnostics. |
-| Progress from `AutarkOsJobService` | Job controller, application state operation projection, lifecycle, recovery, install, backup scheduler/report, restore planner, system operations and extension jobs | Header Activity and job details, app operations and recovery, Discover install, Access changes, Backups, Storage cleanup and Pro module operations. Activity history records past outcomes. |
+| Progress from `AutarkOsJobService` | Job controller, application state operation projection, lifecycle, recovery, install, native app backups and restores, system operations and extension jobs | Header Activity and job details, app operations and recovery, Discover install, Access changes, Backups, Storage cleanup and Pro module operations. Activity history records past outcomes. |
 | Capacity and usage from `StorageService` | System controller, support and normalized snapshot. Install and backup plans check target safety again. | Storage and cleanup review, Discover readiness, Home system summary, Settings and Backups destination information. Historical and orphaned data can outlive ownership. |
-| Protection from `BackupProtectionPolicy` | Lifecycle runtime, backup report and contract, Storage and system summary use restore-point evidence. Archive, verification, simulation and restore paths check compatibility. | My Apps, Discover and Settings read runtime protection. Home reads summary, Storage reads per-app report state, Backups reads report and historical points. A schedule alone provides no protection. |
+| Native copies from `ProjectBackups` | Each copy has its own index and a verified archive of project settings, keys and volume data. Stored outside the project, the same copy supports both restore modes. | Backups and My Apps use the same job endpoints and copy list. Storage and support read the same history. |
 
 Storage and Backups join inventory images by ID for presentation. Their reports
 have separate measurement times. Page aliases reuse the same readers. The Pro

@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from 'react';
-import { AppWindow, ArrowUpRight, ChevronRight, Clock3, LoaderCircle, Plus, RefreshCw, Settings2 } from 'lucide-react';
+import { AppWindow, ArchiveRestore, ArrowUpRight, ChevronRight, Clock3, LoaderCircle, Plus, RefreshCw, Settings2 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { apiErrorMessage } from '@/api/httpClient';
 import { ApplicationStateContent } from '@/components/autark-os/ApplicationStateNotice';
@@ -7,7 +7,6 @@ import { ProjectControls, StartProject, useLifecycleAction } from '@/components/
 import { JobTrack } from '@/components/autark-os/JobFeedback';
 import { openInstallActivity } from '@/lib/actionNotifications';
 import { installationTemplate, projectJobName, projectJobPhase } from '@/lib/actionNotifications.logic';
-import { RestoreProject } from '@/components/autark-os/ProjectBackup';
 import { ProjectIcon } from '@/components/autark-os/ProjectIcon';
 import { ProjectDialogContent, ProjectDialogBody } from '@/components/autark-os/ProjectDialogContent';
 import { LibraryFilters, LibraryHeader } from '@/components/autark-os/ProjectLibrary';
@@ -169,7 +168,7 @@ export function ApplicationsPage() {
           >
             <RefreshCw />
           </Control>
-          <RestoreProject />
+          <Control asChild><Link to="/backups" aria-label="Restore app" title="Restore app"><ArchiveRestore /><span className="hidden sm:inline">Restore app</span></Link></Control>
           <Primary size="lg" asChild>
             <Link to="/discover">
               <Plus />

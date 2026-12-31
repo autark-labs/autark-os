@@ -224,18 +224,9 @@ public class ApplicationStateService {
                         .filter(candidate -> matchingJobs.stream().noneMatch(later ->
                                 later.type().equals(candidate.type())
                                         && later.updatedAt().isAfter(candidate.updatedAt())
-                                        && succeededFor(later, app.appId())))
+                                        && AutarkOsStates.JobStatus.SUCCEEDED.equals(later.status())))
                         .findFirst().orElse(null));
         return operationState(job, app);
-    }
-
-    private boolean succeededFor(AutarkOsJob job, String appId) {
-        if (AutarkOsStates.JobType.BACKUP_RESTORE.equals(job.type()) && "all".equals(restoreTarget(job.subjectId()))) {
-            // The archive may contain only a subset, and a later member can fail.
-            return job.steps().stream().anyMatch(step -> ("record_result:" + appId).equals(step.id())
-                    && AutarkOsStates.JobStatus.SUCCEEDED.equals(step.status()));
-        }
-        return AutarkOsStates.JobStatus.SUCCEEDED.equals(job.status());
     }
 
     private boolean isLifecycleOperationJob(AutarkOsJob job) {
@@ -255,7 +246,6 @@ public class ApplicationStateService {
                 AutarkOsStates.JobType.REPAIR_APP,
                 AutarkOsStates.JobType.SAVE_APP_SETTINGS,
                 AutarkOsStates.JobType.BACKUP,
-                AutarkOsStates.JobType.BACKUP_VERIFY,
                 AutarkOsStates.JobType.BACKUP_RESTORE,
                 AutarkOsStates.JobType.UNINSTALL_APP).contains(job.type());
     }
@@ -264,28 +254,12 @@ public class ApplicationStateService {
         if (job == null || appId == null || appId.isBlank()) {
             return false;
         }
-        if (unresolvedRecoveryTargets(job, appId)) return true;
-        if (appId.equals(job.subjectId())) {
-            return true;
-        }
-        if (!AutarkOsStates.JobType.BACKUP_RESTORE.equals(job.type())) {
-            return false;
-        }
-        String restoreTarget = restoreTarget(job.subjectId());
-        return "all".equals(restoreTarget) || appId.equals(restoreTarget);
+        return appId.equals(job.subjectId()) || unresolvedRecoveryTargets(job, appId);
     }
 
     private boolean unresolvedRecoveryTargets(AutarkOsJob job, String appId) {
         return job != null && job.steps().stream().anyMatch(step -> step.recovery() != null
                 && appId.equals(step.recovery().appId()) && !"succeeded".equals(step.status()));
-    }
-
-    private String restoreTarget(String subjectId) {
-        if (subjectId == null || subjectId.isBlank()) {
-            return "";
-        }
-        int separator = subjectId.indexOf(':');
-        return separator < 0 ? subjectId : subjectId.substring(separator + 1);
     }
 
     private AppOperationView operationState(AutarkOsJob job, AppRuntimeView app) {
@@ -305,23 +279,11 @@ public class ApplicationStateService {
     }
 
     private boolean failedLifecycleJobStillRelevant(AutarkOsJob job, AppRuntimeView app) {
-        if (isFailedFullRestore(job)) {
-            // A successful rollback resolves availability, not the owner's restore request.
-            return unresolvedRecoveryTargets(job, app.appId()) || job.steps().stream().anyMatch(step ->
-                    AutarkOsStates.JobStatus.FAILED.equals(step.status()) && step.id().endsWith(":" + app.appId()));
-        }
         if (job != null && !List.of(AutarkOsStates.JobType.START_APP, AutarkOsStates.JobType.STOP_APP,
                 AutarkOsStates.JobType.RESTART_APP, AutarkOsStates.JobType.REPAIR_APP).contains(job.type())) {
             return true;
         }
         return !List.of(ApplicationRuntimeState.READY, ApplicationRuntimeState.STARTING, ApplicationRuntimeState.STOPPED).contains(app.state());
-    }
-
-    private boolean isFailedFullRestore(AutarkOsJob job) {
-        return job != null
-                && AutarkOsStates.JobType.BACKUP_RESTORE.equals(job.type())
-                && AutarkOsStates.JobStatus.FAILED.equals(job.status())
-                && "all".equals(restoreTarget(job.subjectId()));
     }
 
     private String operationKind(String type) {
@@ -331,7 +293,7 @@ public class ApplicationStateService {
             case AutarkOsStates.JobType.RESTART_APP -> AutarkOsStates.OperationKind.RESTARTING;
             case AutarkOsStates.JobType.REPAIR_APP -> AutarkOsStates.OperationKind.REPAIRING;
             case AutarkOsStates.JobType.SAVE_APP_SETTINGS -> "saving_settings";
-            case AutarkOsStates.JobType.BACKUP, AutarkOsStates.JobType.BACKUP_VERIFY -> AutarkOsStates.OperationKind.BACKING_UP;
+            case AutarkOsStates.JobType.BACKUP -> AutarkOsStates.OperationKind.BACKING_UP;
             case AutarkOsStates.JobType.BACKUP_RESTORE -> AutarkOsStates.OperationKind.RESTORING;
             case AutarkOsStates.JobType.UNINSTALL_APP -> AutarkOsStates.OperationKind.UNINSTALLING;
             default -> AutarkOsStates.OperationKind.IDLE;
@@ -345,7 +307,7 @@ public class ApplicationStateService {
             case AutarkOsStates.JobType.RESTART_APP -> "Restarting";
             case AutarkOsStates.JobType.REPAIR_APP -> "Repairing";
             case AutarkOsStates.JobType.SAVE_APP_SETTINGS -> "Saving settings";
-            case AutarkOsStates.JobType.BACKUP, AutarkOsStates.JobType.BACKUP_VERIFY -> "Creating backup";
+            case AutarkOsStates.JobType.BACKUP -> "Creating backup";
             case AutarkOsStates.JobType.BACKUP_RESTORE -> "Restoring";
             case AutarkOsStates.JobType.UNINSTALL_APP -> "Uninstalling safely";
             default -> "Working";
@@ -360,7 +322,6 @@ public class ApplicationStateService {
             case AutarkOsStates.JobType.REPAIR_APP -> "Repair failed";
             case AutarkOsStates.JobType.SAVE_APP_SETTINGS -> "Settings change failed";
             case AutarkOsStates.JobType.BACKUP -> "Backup failed";
-            case AutarkOsStates.JobType.BACKUP_VERIFY -> "Backup verification failed";
             case AutarkOsStates.JobType.BACKUP_RESTORE -> "Restore failed";
             case AutarkOsStates.JobType.UNINSTALL_APP -> "Uninstall failed";
             default -> "Action failed";

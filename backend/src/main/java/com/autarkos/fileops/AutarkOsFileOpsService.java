@@ -44,58 +44,6 @@ public class AutarkOsFileOpsService {
         return localOperations.createPrefixedArchive(sources, requireBackupPath(destination, approvedBackupRoot));
     }
 
-    public long createManagedFullArchive(
-            Map<String, Map<String, Path>> appPaths,
-            Path destination,
-            Path approvedBackupRoot) throws IOException {
-        if (appPaths == null || appPaths.isEmpty()) {
-            throw new IllegalArgumentException("At least one app is required for a full archive.");
-        }
-        Map<String, Path> sources = new LinkedHashMap<>();
-        appPaths.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(appEntry -> {
-            String appId = appEntry.getKey();
-            Map<String, Path> paths = appEntry.getValue();
-            requireSafeAppId(appId);
-            Path root = appRoot(appId);
-            paths.entrySet().stream().sorted(Map.Entry.comparingByKey()).forEach(pathEntry -> {
-                String relative = pathEntry.getKey();
-                Path source = pathEntry.getValue();
-                String safeRelative = requireManagedRelativePath(relative);
-                sources.put(appId + "/" + safeRelative, requireInsideAppRoot(source, root));
-            });
-        });
-        return localOperations.createPrefixedArchive(sources, requireBackupPath(destination, approvedBackupRoot));
-    }
-
-    public void restoreAppData(Path archive, String scope, String appId) throws IOException {
-        restoreAppData(archive, scope, appId, backupRoot());
-    }
-
-    public void restoreAppData(Path archive, String scope, String appId, Path approvedBackupRoot) throws IOException {
-        restoreAppData(archive, scope, appId, approvedBackupRoot, null, null);
-    }
-
-    public void discardInterruptedRestore(String appId, String jobId) throws IOException {
-        localOperations.discardInterruptedRestore(appRoot(appId), jobId);
-    }
-
-    public void restoreAppData(Path archive, String scope, String appId, Path approvedBackupRoot,
-                               java.util.Set<String> folders, String jobId) throws IOException {
-        Path backupPath = requireBackupPath(archive, approvedBackupRoot);
-        Path appRoot = appRoot(appId);
-        String restoreScope = scope == null || scope.isBlank() ? "app" : scope;
-        localOperations.restoreAppData(backupPath, restoreScope, appId, appRoot, folders, jobId);
-    }
-
-    public void deleteBackup(Path backupPath) throws IOException {
-        deleteBackup(backupPath, backupRoot());
-    }
-
-    public void deleteBackup(Path backupPath, Path approvedBackupRoot) throws IOException {
-        Path path = requireBackupPath(backupPath, approvedBackupRoot);
-        localOperations.deleteBackup(path);
-    }
-
     private Path appRoot(String appId) {
         requireSafeAppId(appId);
         Path root = runtimeLayout.appRoot(appId).toAbsolutePath().normalize();
@@ -139,9 +87,4 @@ public class AutarkOsFileOpsService {
     private Path appsRoot() {
         return runtimeLayout.runtimeRoot().resolve("apps").toAbsolutePath().normalize();
     }
-
-    private Path backupRoot() {
-        return runtimeLayout.runtimeRoot().resolve("backups").toAbsolutePath().normalize();
-    }
-
 }

@@ -97,7 +97,7 @@ function useNotificationState() {
           void invalidateNetworkQueries(queryClient);
           void queryClient.invalidateQueries({ queryKey: systemQueryKeys.all });
         }
-        if (job.type === 'storage_cleanup' || job.type === 'app_drive') void invalidateStorageCleanupQueries(queryClient);
+        if (['storage_cleanup', 'app_drive', 'backup', 'backup_restore'].includes(job.type)) void invalidateStorageCleanupQueries(queryClient);
         // As the queue advances, keep the next job visible. Every result remains in History.
         if (!project || !job.subjectId?.startsWith('project-') || job.status === 'failed') showJobNotification(job);
       }
@@ -178,12 +178,6 @@ export function NotificationCenterPopover() {
     if (action.disabled || runningAction) return;
     if (action.route) { navigate(action.route); setOpen(false); return; }
     if (!action.href) return;
-    const backupMatch = action.href.match(/^\/api\/backups\/(?:apps\/([^/]+)\/run|(full|routine)\/run)$/);
-    if (backupMatch && action.method?.toUpperCase() === 'POST') {
-      navigate(backupMatch[1] ? `/backups?app=${encodeURIComponent(decodeURIComponent(backupMatch[1]))}` : '/backups');
-      setOpen(false);
-      return;
-    }
     if (!action.method || action.method.toUpperCase() === 'GET') {
       if (action.href.startsWith('http')) {
         const reason = appBrowserAccessReason(action.href);

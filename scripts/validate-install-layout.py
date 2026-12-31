@@ -42,7 +42,7 @@ def require_no_compose_apps(runtime, stopped):
             continue
         restart = "Restart Autark-OS first. " if stopped else ""
         sys.exit("Data deletion blocked because Compose apps remain. " + restart +
-                 "Keep the runtime data or download backups and use My Apps → Manage → "
+                 "Keep the runtime data or save your data separately and use My Apps → Manage → "
                  "Delete app permanently for each app before retrying.")
 
 

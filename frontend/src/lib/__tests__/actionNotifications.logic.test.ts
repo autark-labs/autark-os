@@ -122,7 +122,7 @@ test('maps succeeded backup jobs to concise success notifications', () => {
 test('maps failed backup jobs to sticky user-actionable errors', () => {
   const notification = actionNotificationFromJob({
     jobId: 'job-3',
-    type: 'backup_verify',
+    type: 'backup',
     subjectId: 'vaultwarden',
     status: 'failed',
     steps: [],
@@ -130,7 +130,7 @@ test('maps failed backup jobs to sticky user-actionable errors', () => {
   });
 
   assert.equal(notification.severity, 'error');
-  assert.equal(notification.title, 'Backup verification failed');
+  assert.equal(notification.title, 'Backup failed');
   assert.equal(notification.message, 'Restore point archive is missing.');
   assert.equal(notification.sticky, true);
 });

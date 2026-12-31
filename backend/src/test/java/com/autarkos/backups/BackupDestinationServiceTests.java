@@ -83,37 +83,6 @@ class BackupDestinationServiceTests {
     }
 
     @Test
-    void keepsExistingArchivesReadableWhenSwitchingBetweenLocalAndExternal() throws Exception {
-        Map<String, String> settings = new HashMap<>();
-        Path external = Files.createDirectories(externalRoot().resolve("backups"));
-        BackupDestinationService service = service(settings, external);
-        Path internal = service.activeRoot();
-        Path localArchive = Files.writeString(internal.resolve("local.zip"), "local backup");
-
-        service.configure(external.toString());
-        assertThat(service.activeRoot()).isEqualTo(external);
-        assertThat(service.approvedRootForArchive(localArchive)).isEqualTo(internal);
-        assertThat(service.archiveAvailable(localArchive)).isTrue();
-        assertThat(service.archiveAvailable(internal.resolve("missing.zip"))).isFalse();
-        assertThatThrownBy(() -> service.approvedRootForArchive(internal.resolveSibling("backups-other/other.zip")))
-                .isInstanceOf(InstallationException.class);
-        assertThat(Files.readString(localArchive)).isEqualTo("local backup");
-        assertThat(external.resolve("local.zip")).doesNotExist();
-
-        Path externalArchive = Files.writeString(external.resolve("external.zip"), "external backup");
-        service.configure(internal.toString());
-        assertThat(service.current().kind()).isEqualTo("internal");
-        assertThat(service.activeRoot()).isEqualTo(internal);
-        assertThat(service.archiveAvailable(localArchive)).isTrue();
-        assertThat(service.approvedRootForArchive(externalArchive)).isEqualTo(external);
-        assertThat(service.archiveAvailable(externalArchive)).isTrue();
-        assertThat(Files.readString(externalArchive)).isEqualTo("external backup");
-        assertThat(internal.resolve("external.zip")).doesNotExist();
-        assertThatThrownBy(() -> service.approvedRootForArchive(internal.resolve("../apps/other.zip")))
-                .isInstanceOf(InstallationException.class);
-    }
-
-    @Test
     void rejectedChangePreservesTheCurrentDestination() throws Exception {
         Map<String, String> settings = new HashMap<>();
         Path external = Files.createDirectories(externalRoot().resolve("backups"));
@@ -140,6 +109,7 @@ class BackupDestinationServiceTests {
         assertThat(destination.status()).isEqualTo("missing");
         assertThat(destination.ready()).isFalse();
         assertThat(destination.message()).contains("will not fall back to internal storage");
+        assertThatThrownBy(service::readableRoot).isInstanceOf(InstallationException.class);
         assertThatThrownBy(service::activeRoot)
                 .isInstanceOf(InstallationException.class)
                 .hasMessageContaining("will not fall back to internal storage");
@@ -164,9 +134,11 @@ class BackupDestinationServiceTests {
         long reserve = 512L * 1024 * 1024;
         when(inspector.inspect(org.mockito.ArgumentMatchers.any())).thenReturn(
                 new BackupDestinationService.Inspection("/", "disk", "ext4", true, reserve - 1),
+                new BackupDestinationService.Inspection("/", "disk", "ext4", true, reserve - 1),
                 new BackupDestinationService.Inspection("/", "disk", "ext4", true, reserve));
         var service = new BackupDestinationService(layout, settings, inspector);
         assertThatThrownBy(service::activeRoot).hasMessageContaining("512 MB");
+        assertThat(service.readableRoot()).isEqualTo(tempDir.resolve("backups"));
         assertThat(service.activeRoot().startsWith(tempDir)).isTrue();
     }
 

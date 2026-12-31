@@ -1,139 +1,50 @@
-import { activeJobs } from '../../repositories/jobRepository.logic';
-import { formatLocalizedDateTime } from '@/lib/dateTime';
-import type { RestorePoint } from '@/types/backup';
-import type { AutarkOsJob } from '@/types/jobs';
+import type { AppBackup } from '@/types/backup';
+import type { ProjectView } from '@/types/compose';
 
-export function restorePointIncludesApp(point: RestorePoint, appId: string): boolean {
-  return point.scope === 'full'
-    ? (point.includedAppIds ?? '').split(',').map(id => id.trim()).includes(appId)
-    : point.appId === appId;
-}
-
-/**
- * @param {string | null | undefined} value
- * @returns {string}
- */
-export function formatBackupDate(value: string | null | undefined, timeZone?: string | null) {
-  return formatLocalizedDateTime(value, timeZone, 'None');
-}
-
-/**
- * @param {number} value
- * @returns {string}
- */
-export function formatBackupBytes(value: number) {
-  if (!Number.isFinite(value) || value <= 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let size = value;
-  let unitIndex = 0;
-  while (size >= 1024 && unitIndex < units.length - 1) {
-    size /= 1024;
-    unitIndex += 1;
-  }
-  return `${size >= 10 || unitIndex === 0 ? size.toFixed(0) : size.toFixed(1)} ${units[unitIndex]}`;
-}
-
-/**
- * @param {string} status
- * @returns {string}
- */
-export function backupStatusLabel(status: string) {
-  if (status === 'unknown') return 'Copy not confirmed';
-  if (status === 'manual_only') return 'Manual run required';
-  if (status === 'needs_backup_review') return 'Needs backup review';
-  if (status === 'recovery_limited') return 'Recovery limited';
-  if (status === 'not_backed_up') return 'No restore point yet';
-  if (status === 'unprotected') return 'Excluded from routines';
-  if (status === 'protected') return 'Verified copy';
-  return status.replaceAll('_', ' ');
-}
-
-const BACKUP_JOB_TYPES = ['backup', 'backup_verify', 'backup_restore', 'storage_cleanup'];
-
-export type BackupOperation = 'app_backup' | 'cleanup' | 'full_backup' | 'restore' | 'routine_backup' | 'verify';
-export type BackupOperationAvailability = { disabled: boolean; reason: string };
-
-const backupOperationLabels: Record<BackupOperation, string> = {
-  app_backup: 'app backup',
-  cleanup: 'data cleanup',
-  full_backup: 'full checkpoint',
-  restore: 'restore',
-  routine_backup: 'routine backup',
-  verify: 'restore-point verification',
+export type AppFolder = {
+  id: string;
+  name: string;
+  app?: ProjectView;
+  copies: AppBackup[];
 };
 
-// Backup data and restore points are shared resources. No concurrent pair is safe today.
-export const backupOperationConflicts: Record<BackupOperation, readonly BackupOperation[]> = {
-  app_backup: ['app_backup', 'cleanup', 'full_backup', 'restore', 'routine_backup', 'verify'],
-  cleanup: ['app_backup', 'cleanup', 'full_backup', 'restore', 'routine_backup', 'verify'],
-  full_backup: ['app_backup', 'cleanup', 'full_backup', 'restore', 'routine_backup', 'verify'],
-  restore: ['app_backup', 'cleanup', 'full_backup', 'restore', 'routine_backup', 'verify'],
-  routine_backup: ['app_backup', 'cleanup', 'full_backup', 'restore', 'routine_backup', 'verify'],
-  verify: ['app_backup', 'cleanup', 'full_backup', 'restore', 'routine_backup', 'verify'],
-};
+export type Entry = { id: string; folder: AppFolder; copy?: AppBackup };
+export type SortKey = 'Name' | 'Created' | 'Size';
 
-export function backupOperationForJob(job?: Pick<AutarkOsJob, 'subjectId' | 'type'> | null): BackupOperation | null {
-  if (job?.type === 'storage_cleanup') return 'cleanup';
-  if (job?.type === 'backup_restore') return 'restore';
-  if (job?.type === 'backup_verify') return 'verify';
-  if (job?.type !== 'backup') return null;
-  if (job.subjectId === '__routine__') return 'routine_backup';
-  if (job.subjectId === '__full__') return 'full_backup';
-  return 'app_backup';
-}
-
-export function backupOperationForRunningId(runningId: string | null): BackupOperation | null {
-  if (!runningId) return null;
-  if (runningId.startsWith('cleanup-')) return 'cleanup';
-  if (runningId.startsWith('restore-')) return 'restore';
-  if (runningId.startsWith('verify-')) return 'verify';
-  if (runningId === 'routine') return 'routine_backup';
-  if (runningId === 'full') return 'full_backup';
-  if (runningId.startsWith('app-')) return 'app_backup';
-  return null;
-}
-
-export function backupOperationAvailability(requested: BackupOperation, active: readonly BackupOperation[]): BackupOperationAvailability {
-  const blocking = active.find((operation) => backupOperationConflicts[requested].includes(operation));
-  return blocking
-    ? { disabled: true, reason: `Wait for the ${backupOperationLabels[blocking]} to finish before starting this ${backupOperationLabels[requested]}.` }
-    : { disabled: false, reason: '' };
-}
-
-/**
- * @param {Array<{ type?: string, status?: string, updatedAt?: string, createdAt?: string }>} jobs
- * @returns {Array<unknown>}
- */
-export function activeBackupJobs(jobs: AutarkOsJob[] | null | undefined) {
-  return activeJobs(jobs, BACKUP_JOB_TYPES);
-}
-
-/**
- * @param {Array<{ type?: string, status?: string, updatedAt?: string, createdAt?: string }>} jobs
- * @returns {unknown | null}
- */
-export function selectActiveBackupJob(jobs: AutarkOsJob[] | null | undefined) {
-  return activeBackupJobs(jobs)[0] ?? null;
-}
-
-/**
- * @param {{ type?: string, subjectId?: string | null } | null | undefined} job
- * @returns {string}
- */
-export function backupJobRunningId(job?: Pick<AutarkOsJob, 'subjectId' | 'type'> | null) {
-  const subjectId = job?.subjectId || '';
-  if (job?.type === 'storage_cleanup') return `cleanup-${subjectId}`;
-  if (job?.type === 'backup_restore') {
-    return `restore-${subjectId.split(':')[0] || subjectId}`;
+// Keys identify the original instance even after deletion and reinstallation under the same name.
+export function backupFolders(apps: ProjectView[], backups: AppBackup[]) {
+  const folders = new Map<string, AppFolder>();
+  for (const app of apps) folders.set(app.id, { id: app.id, name: app.name, app, copies: [] });
+  // The backup API lists newest first. Keep that order within each folder.
+  for (const copy of backups) {
+    if (!folders.has(copy.projectId)) folders.set(copy.projectId, { id: copy.projectId, name: copy.name, copies: [] });
+    folders.get(copy.projectId)!.copies.push(copy);
   }
-  if (job?.type === 'backup_verify') {
-    return `verify-${subjectId}`;
+  const ordered = Array.from(folders.values()).sort((a, b) => a.name.localeCompare(b.name));
+  return ordered.map((folder, i) => {
+    if (folder.name !== ordered[i-1]?.name && folder.name !== ordered[i+1]?.name) return folder;
+    const suffix = folder.app?.port ? 'Port ' + folder.app.port : folder.id.slice(-6);
+    return { ...folder, name: folder.name + ' · ' + suffix };
+  });
+}
+
+export function folderEntries(folders: AppFolder[], location: string, query: string, sort: SortKey, descending: boolean) {
+  const filter = query.trim().toLowerCase();
+  const entries: Entry[] = [];
+  for (const folder of folders) {
+    if (location === 'missing' ? folder.copies.length : location && location !== folder.id) continue;
+    if (!folder.copies.length) entries.push({ id: folder.id, folder });
+    for (const copy of folder.copies) entries.push({ id: copy.id, folder, copy });
   }
-  if (subjectId === '__full__') {
-    return 'full';
-  }
-  if (subjectId === '__routine__') {
-    return 'routine';
-  }
-  return subjectId ? `app-${subjectId}` : 'backup';
+  const visible = !filter ? entries : entries.filter(({ folder, copy }) =>
+    [folder.name, copy?.name, copy?.id, copy && new Date(copy.created).toLocaleString()]
+      .some(value => value?.toLowerCase().includes(filter)),
+  );
+  return visible.sort((a, b) => {
+    if (Boolean(a.copy) !== Boolean(b.copy)) return a.copy ? -1 : 1;
+    const delta = !a.copy || !b.copy || sort === 'Name'
+      ? a.folder.name.localeCompare(b.folder.name)
+      : sort === 'Size' ? a.copy.bytes - b.copy.bytes : Date.parse(a.copy.created) - Date.parse(b.copy.created);
+    return descending ? -delta : delta;
+  });
 }

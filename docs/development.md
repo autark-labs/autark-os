@@ -94,11 +94,10 @@ stopped service. On desktop and mobile, check Discover's management and recovery
 links; second-copy installation must only appear when the canonical app actions
 allow it. After install, the first-backup action should target that same app.
 
-For a deterministic manual backup test, turn off automatic backups in Settings
-before installing the test apps, then enable backups in each install plan. This
-allows explicit backup/restore without a routine cold backup stopping the app
-during a lifecycle action. An operation-in-progress refusal is not a permissions
-failure: wait for the active backup to finish before retrying.
+For native backup testing, save a known record, create two backups with different
+data and restore the older version. Check the generated key and record, then
+restore the safety copy. Delete one backup and confirm the others remain.
+Check that a removed app’s backups can be restored to a separate stopped app.
 
 ## Validate A Change
 

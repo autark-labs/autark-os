@@ -19,7 +19,6 @@ import org.springframework.orm.jpa.vendor.HibernateJpaVendorAdapter;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.transaction.PlatformTransactionManager;
 
-import com.autarkos.backups.BackupRepository;
 import com.autarkos.database.AutarkOsDataSourceConfiguration;
 import com.autarkos.database.AutarkOsDatabase;
 import com.autarkos.host.ObservedServiceRepository;
@@ -39,10 +38,6 @@ public final class JpaTestRepositories {
     private static final Map<String, ConfigurableApplicationContext> CONTEXTS = new LinkedHashMap<>(16, 0.75f, true);
 
     private JpaTestRepositories() {
-    }
-
-    public static BackupRepository backupRepository(RuntimeLayout layout) {
-        return context(layout).getBean(BackupRepository.class);
     }
 
     public static AutarkOsJobRepository jobRepository(RuntimeLayout layout) {
@@ -114,7 +109,6 @@ public final class JpaTestRepositories {
 
     @TestConfiguration
     @EnableJpaRepositories(basePackageClasses = {
-            BackupRepository.class,
             AutarkOsJobRepository.class,
             ProjectSettingsRepository.class,
             DeviceTrustRepository.class,
@@ -142,7 +136,6 @@ public final class JpaTestRepositories {
             LocalContainerEntityManagerFactoryBean factory = new LocalContainerEntityManagerFactoryBean();
             factory.setDataSource(dataSource);
             factory.setPackagesToScan(
-                    "com.autarkos.backups",
                     "com.autarkos.jobs",
                     "com.autarkos.system",
                     "com.autarkos.network.devices",

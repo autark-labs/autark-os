@@ -205,12 +205,11 @@ class ProjectEditTests {
     }
 
     @Test
-    void deleteChecksConsumersAndRetainsBackupAndKeysUntilStorageRemovalSucceeds() throws Exception {
+    void deleteChecksConsumersAndRetainsKeysUntilStorageRemovalSucceeds() throws Exception {
         var live = running("127.0.0.1:18080->7745/tcp");
         var empty = inventory.requireFresh();
         when(inventory.requireFresh()).thenReturn(live, live, empty);
         when(docker.down(any(), eq(project))).thenReturn(OK);
-        Files.writeString(dir.resolve("backup.autark"), "backup");
         String name = project + "_inventory";
         var mount = Files.createDirectories(root.resolve("volumes/" + name + "/_data"));
         when(commands.run("docker", "volume", "ls", "-q", "--filter", "name=" + project + "_"))
@@ -225,7 +224,6 @@ class ProjectEditTests {
         assertThatThrownBy(() -> projects.delete(ID, saved.revision())).hasMessageContaining("still be in use");
         verify(docker).down(dir.resolve("compose.yaml"), project);
         verify(commands, never()).run("docker", "volume", "rm", name);
-        assertThat(dir.resolve("backup.autark")).exists();
         assertThat(projects.current(ID, null)).isEqualTo(saved);
         projects.delete(ID, saved.revision());
         verify(commands).run("docker", "volume", "rm", name);

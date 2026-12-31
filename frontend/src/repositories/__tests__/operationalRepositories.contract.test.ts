@@ -36,8 +36,8 @@ test('operational pages use repository hooks instead of page-local polling', () 
   assert.match(storageRepository, /useCleanupOrphanMutation/);
   assert.match(storageRepository, /refetchInterval:\s*30_000/);
 
-  assert.match(backupRepository, /backupQueryKeys/);
-  assert.match(backupRepository, /useBackupReportRepository/);
+  assert.match(backupRepository, /backupOptions/);
+  assert.match(backupRepository, /useAppBackups/);
   assert.doesNotMatch(backupRepository, /JobsAPIClient/);
 
   assert.match(jobRepository, /JobsAPIClient\.list/);
@@ -47,8 +47,8 @@ test('operational pages use repository hooks instead of page-local polling', () 
 
   const backupsPage = source('src/pages/BackupsPage/BackupsPage.tsx');
   assert.match(backupsPage, /useAutarkOsJobsQuery/);
-  assert.match(backupsPage, /selectActiveBackupJob/);
-  assert.match(backupsPage, /currentActiveJob/);
+  assert.match(backupsPage, /activeJobs/);
+  assert.match(backupsPage, /JOB_FAMILIES.backup/);
 
   assert.match(monitoringRepository, /monitoringQueryKeys/);
   assert.match(monitoringRepository, /useMonitoringRepository/);

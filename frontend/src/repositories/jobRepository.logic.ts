@@ -11,7 +11,7 @@ export const IDLE_JOB_LIST_REFETCH_INTERVAL_MS = 15_000;
 
 export const JOB_FAMILIES = {
   appLifecycle: ['install_app', 'recover_app', 'repair_app', 'save_app_settings', 'uninstall_app', 'start_app', 'stop_app', 'restart_app'],
-  backup: ['backup', 'backup_verify', 'backup_restore', 'restore'],
+  backup: ['backup', 'backup_restore'],
   discover: ['install_app', 'backup'],
   install: ['install_app'],
 };
@@ -107,8 +107,6 @@ export function jobTypeLabel(type?: string | null) {
       return 'App drive change';
     case 'storage_cleanup':
       return 'Storage cleanup';
-    case 'backup_verify':
-      return 'Backup verification';
     case 'backup_restore':
     case 'restore':
       return 'Restore';

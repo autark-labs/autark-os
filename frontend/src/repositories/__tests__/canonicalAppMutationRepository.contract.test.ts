@@ -28,11 +28,7 @@ test('app-affecting repositories use canonical app-state synchronization after m
   const networkPage = source('src/pages/NetworkPage/NetworkPage.tsx');
 
   assert.match(backupRepository, /syncCanonicalAppMutationResult/);
-  assert.match(backupRepository, /useRunAppBackupMutation[\s\S]*syncCanonicalAppMutationResult\(queryClient, job\)/);
-  assert.match(backupRepository, /useRunFullBackupMutation[\s\S]*syncCanonicalAppMutationResult\(queryClient, job\)/);
-  assert.match(backupRepository, /useRunRoutineBackupMutation[\s\S]*syncCanonicalAppMutationResult\(queryClient, job\)/);
-  assert.match(backupRepository, /useRestoreBackupMutation[\s\S]*syncCanonicalAppMutationResult\(queryClient, job\)/);
-  assert.match(backupRepository, /useVerifyRestorePointMutation[\s\S]*syncCanonicalAppMutationResult\(queryClient, job\)/);
+  assert.match(backupRepository, /useBackupAction[\s\S]*syncCanonicalAppMutationResult\(queryClient, job\)/);
 
   assert.match(discoverRepository, /syncCanonicalAppMutationResult/);
   assert.match(discoverRepository, /useProjectAction[\s\S]*syncCanonicalAppMutationResult\(client, job\)/);

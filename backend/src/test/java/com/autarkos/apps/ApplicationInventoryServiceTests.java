@@ -46,7 +46,7 @@ class ApplicationInventoryServiceTests {
     void activeInstallIsNotOfferedAsRecoveryBeforeRegistrationExists() {
         var repository = installedRepository();
         var recovery = recovery();
-        var inventory = new ApplicationInventoryService(catalogService(), repository, managedApps(repository), recovery, backups(), JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
+        var inventory = new ApplicationInventoryService(catalogService(), repository, managedApps(repository), recovery, JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
         var evidence = List.of(observed("docker:syncthing", "syncthing", "owned_managed", "observed"));
         var operation = com.autarkos.api.AppOperationView.running("installing", "Installing", "install-1", "Starting services", "Starting services");
 
@@ -81,12 +81,12 @@ class ApplicationInventoryServiceTests {
                 "syncthing", "instance", "syncthing", "current-instance", runtimeRoot.resolve("apps/syncthing").toString(),
                 "installed", "owned", Instant.now(), Instant.now()));
         String privateUrl = "https://server.example.ts.net:14384";
-        var service = new ApplicationInventoryService(catalogService(), repository, managedApps(repository), recovery(), backups(), JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
+        var service = new ApplicationInventoryService(catalogService(), repository, managedApps(repository), recovery(), JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
         var view = service.apps(DockerInventoryTestData.empty(), List.of(), List.of(runtime("syncthing", "Syncthing", privateUrl)), Map.of())
                 .stream().filter(application -> application.id().equals("syncthing")).findFirst().orElseThrow();
         assertThat(view.runtime().accessRoute().privateLinkStatus()).isEqualTo("verified");
         assertThat(view.availableActions()).contains(new ApplicationAction("open", "Open", "external", privateUrl, null, false, ""));
-        assertThat(view.availableActions()).contains(new ApplicationAction("backup", "Create backup", "action", "/api/backups/apps/syncthing/run", "POST", false, ""));
+        assertThat(view.availableActions()).extracting(ApplicationAction::id).doesNotContain("backup");
         assertThat(repository.findAppById("syncthing").orElseThrow().accessUrl()).isEqualTo("http://localhost:18384");
 
         String localUrl = "http://localhost:18384";
@@ -125,7 +125,7 @@ class ApplicationInventoryServiceTests {
                 "syncthing", "instance", "syncthing", "current-instance", root,
                 "installed", "owned", Instant.now(), Instant.now()));
         var service = new ApplicationInventoryService(catalogService(), repository, managedApps(repository),
-                recovery(), backups(), JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
+                recovery(), JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
         var ready = org.mockito.Mockito.spy(runtime("syncthing", "Syncthing", url));
         when(ready.backupProtection()).thenReturn("protected_by_restore_point");
         var operation = com.autarkos.api.AppOperationView.failed("Restore failed", "job", "Review recovery", "backup_restore");
@@ -156,7 +156,7 @@ class ApplicationInventoryServiceTests {
         when(snapshot.attest(org.mockito.ArgumentMatchers.<InstalledApp>any())).thenAnswer(invocation ->
                 invocation.getArgument(0) == null ? attestation.attest((InstalledApp) null) : result);
         Files.delete(runtimeRoot.resolve("apps/syncthing/compose.yaml"));
-        var service = new ApplicationInventoryService(catalogService(), repository, snapshot, recovery(), backups(), JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
+        var service = new ApplicationInventoryService(catalogService(), repository, snapshot, recovery(), JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
         var view = service.apps(DockerInventoryTestData.empty(), List.of(), List.of(runtime("syncthing", "Syncthing", "http://localhost:18384")), Map.of())
                 .stream().filter(application -> application.id().equals("syncthing")).findFirst().orElseThrow();
         assertThat(view.availableActions()).filteredOn(action -> action.id().equals("settings")).singleElement().satisfies(action -> {
@@ -166,7 +166,7 @@ class ApplicationInventoryServiceTests {
             assertThat(action.disabled()).isTrue();
             assertThat(action.reason()).contains("Compose file is missing");
         });
-        assertThat(view.availableActions()).filteredOn(action -> List.of("backup", "restart").contains(action.id()))
+        assertThat(view.availableActions()).filteredOn(action -> "restart".equals(action.id()))
                 .allSatisfy(action -> assertThat(action.disabled()).isTrue());
         assertThat(attestation.attest(installed).managed()).isFalse();
     }
@@ -379,7 +379,7 @@ class ApplicationInventoryServiceTests {
                 "autarkos_autark-os_vaultwarden", "appinst_vaultwarden", List.of("vaultwarden"), List.of(), List.of(),
                 List.of(), List.of("Restore registration"), List.of())));
         ApplicationInventoryService inventory = new ApplicationInventoryService(
-                catalogService(), repository, managedApps(repository), recovery, backups(), JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
+                catalogService(), repository, managedApps(repository), recovery, JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
 
         ApplicationView view = app(inventory, observed, "vaultwarden");
 
@@ -448,7 +448,7 @@ class ApplicationInventoryServiceTests {
         ManagedAppAttestationService managedApps = managedApps(repository);
         Files.delete(runtimeRoot.resolve("apps/vaultwarden/manifest.yaml"));
         ApplicationInventoryService inventory = new ApplicationInventoryService(
-                catalogService(), repository, managedApps, recovery(), backups(), JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
+                catalogService(), repository, managedApps, recovery(), JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
         ObservedService currentRuntime = observed(
                 "docker:vaultwarden", "vaultwarden", "owned_managed", "observed");
 
@@ -470,16 +470,7 @@ class ApplicationInventoryServiceTests {
                 catalogService(),
                 installedRepository,
                 managedApps(installedRepository),
-                recovery(), backups(), JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
-    }
-
-    private com.autarkos.backups.BackupService backups() {
-        var backups = mock(com.autarkos.backups.BackupService.class);
-        when(backups.inventoryBackupCheck(org.mockito.ArgumentMatchers.any())).thenReturn(registration -> {
-            InstalledApp app = registration.app();
-            return com.autarkos.marketplace.install.AppRuntimeFiles.hasComposeFile(app.runtimePath()) ? "" : "Original Compose file is missing.";
-        });
-        return backups;
+                recovery(), JpaTestRepositories.projectSettingsRepository(runtimeLayout()));
     }
 
     private AppRecoveryService recovery() {

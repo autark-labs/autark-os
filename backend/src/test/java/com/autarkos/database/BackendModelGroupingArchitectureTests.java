@@ -20,7 +20,6 @@ class BackendModelGroupingArchitectureTests {
     void featureDtoModelsAreGroupedInsteadOfOneRecordPerFile() {
         List<Path> groupedModels = List.of(
                 Path.of("src/main/java/com/autarkos/backups/BackupModels.java"),
-                Path.of("src/main/java/com/autarkos/backups/RestoreModels.java"),
                 Path.of("src/main/java/com/autarkos/host/HostModels.java"),
                 Path.of("src/main/java/com/autarkos/marketplace/install/models/AccessModels.java"),
                 Path.of("src/main/java/com/autarkos/marketplace/install/models/GuideModels.java"),

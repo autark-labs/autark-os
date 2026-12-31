@@ -31,7 +31,7 @@ test('project actions share the job observer instead of writing duplicate queued
     'src/components/autark-os/ProjectBackup.tsx',
     'src/pages/MarketplacePage/ComposeDialog.tsx',
   ]) {
-    assert.match(source(file), /useProject(Action|Transfer)/);
+    assert.match(source(file), /useProjectAction|useBackupAction/);
     assert.doesNotMatch(source(file), /showActionNotification/);
   }
   assert.match(source('src/components/autark-os/NotificationCenter.tsx'), /showProjectProgress/);

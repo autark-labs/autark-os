@@ -38,10 +38,7 @@ import com.autarkos.network.tailscale.TailscaleStatus;
 import com.autarkos.system.AutarkOsIdentity;
 import com.autarkos.testsupport.JpaTestRepositories;
 import com.autarkos.testsupport.ManagedAppTestContract;
-import com.autarkos.backups.BackupDestinationService;
 import com.autarkos.backups.RecoveryOperationCoordinator;
-import com.autarkos.fileops.AutarkOsFileOpsService;
-import com.autarkos.fileops.LocalAutarkOsFileOperations;
 import com.autarkos.apps.ApplicationState;
 import com.autarkos.apps.ApplicationStateService;
 
@@ -74,11 +71,8 @@ class PrivateAccessReconciliationServiceTests {
                 new PostInstallGuideBuilder(),
                 tailscaleService,
                 mock(com.autarkos.activity.ActivityLogService.class),
-                JpaTestRepositories.backupRepository(runtimeLayout),
                 new AppTelemetryService(composeExecutor),
-                mock(BackupDestinationService.class),
                 new RecoveryOperationCoordinator(),
-                new AutarkOsFileOpsService(runtimeLayout, new LocalAutarkOsFileOperations()),
                 ManagedAppTestContract.service(repository, runtimeLayout, identity),
                 new AppAccessChecker(),
                 com.autarkos.testsupport.DockerInventoryTestData.service(() ->

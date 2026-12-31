@@ -115,50 +115,8 @@ public class AutarkOsJobService {
         return job;
     }
 
-    /** One persisted attempt per calendar window, including failed and interrupted attempts. */
-    public AutarkOsJob startOnce(String key, String type, String subjectId, List<AutarkOsJobStep> steps, Supplier<AutarkOsJobOutcome> operation) {
-        return startScheduledId(onceJobId(key), type, subjectId, steps, operation);
-    }
-
     public static String onceJobId(String key) {
         return "job_once_" + UUID.nameUUIDFromBytes(key.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString().replace("-", "");
-    }
-
-    /** Queued or coordinator-waiting work has not touched app data and can safely resume. */
-    public void resumeInterruptedScheduledJobs(String type, String subjectId, List<AutarkOsJobStep> steps, Supplier<AutarkOsJobOutcome> operation) {
-        for (var entity : repository.interruptedScheduledJobs(type, subjectId)) {
-            var job = toDomain(entity);
-            if (interruptedBeforeExecution(job)) startScheduledId(job.jobId(), type, subjectId, steps, operation);
-        }
-    }
-
-    private AutarkOsJob startScheduledId(String jobId, String type, String subjectId, List<AutarkOsJobStep> steps, Supplier<AutarkOsJobOutcome> operation) {
-        AutarkOsJob job;
-        synchronized (jobStartTransition) {
-            var existing = findById(jobId);
-            if (existing.isPresent() && !interruptedBeforeExecution(existing.get())) return existing.get();
-            // Scheduled work persists while another mutation is busy. Its worker must
-            // acquire the recovery coordinator before touching any app or archive.
-            if (existing.isPresent()) {
-                var entity = repository.findById(jobId).orElseThrow();
-                entity.update("queued", steps.getFirst().id(), AutarkOsJobs.stepsJson(steps, objectMapper), null, null, "{}", clock.get().toString());
-                job = toDomain(repository.save(entity));
-            } else {
-                job = create(jobId, type, subjectId, steps, null);
-            }
-            queuedTasks.put(jobId, () -> run(job, ignored -> operation.get()));
-        }
-        if (autoRun) schedule(job);
-        return job;
-    }
-
-    private boolean interruptedBeforeExecution(AutarkOsJob job) {
-        if (job.error() == null || !"job_interrupted".equals(job.error().code())) return false;
-        String previousStatus = job.error().advancedDetails().get("previousStatus");
-        return "queued".equals(previousStatus) || ("running".equals(previousStatus)
-                && job.steps().size() == 1 && "wait_for_recovery".equals(job.steps().getFirst().id())
-                && "failed".equals(job.steps().getFirst().status())
-                && job.steps().getFirst().recovery() == null);
     }
 
     /** Preflight before validation/persistence; startWithJob checks again atomically. */
@@ -191,10 +149,6 @@ public class AutarkOsJobService {
 
     public Optional<AutarkOsJob> findById(String jobId) {
         return repository.findById(jobId).map(this::toDomain);
-    }
-
-    public Optional<AutarkOsJob> latestScheduledJob(String type, String subjectId) {
-        return repository.latestScheduledJob(type, subjectId).map(this::toDomain);
     }
 
     public String executingJobId() {
@@ -388,7 +342,6 @@ public class AutarkOsJobService {
     /**
      * CE has one source of truth for host mutations. Different actions against the same app
      * (for example backup and uninstall) must conflict, not impersonate the active job.
-     * A full backup or restore holds the shared app lane.
      */
     private Optional<AutarkOsJob> activeForResource(String type, String subjectId) {
         String requestedResource = resourceKey(type, subjectId);
@@ -397,7 +350,7 @@ public class AutarkOsJobService {
         }
         return repository.activeJobs().stream()
                 .map(this::toDomain)
-                .filter(job -> resourcesConflict(requestedResource, resourceKey(job.type(), job.subjectId())))
+                .filter(job -> requestedResource.equals(resourceKey(job.type(), job.subjectId())))
                 .findFirst();
     }
 
@@ -405,15 +358,6 @@ public class AutarkOsJobService {
         String subject = AutarkOsJobs.blankToNull(subjectId);
         if (subject == null) {
             return "";
-        }
-        if (AutarkOsStates.JobType.BACKUP_RESTORE.equals(type)) {
-            int separator = subject.indexOf(':');
-            String target = separator < 0 ? subject : subject.substring(separator + 1);
-            return "all".equals(target) ? "app:*" : "app:" + target;
-        }
-        if (AutarkOsStates.JobType.BACKUP.equals(type)
-                && ("__full__".equals(subject) || "__routine__".equals(subject))) {
-            return "app:*";
         }
         if (List.of(
                 AutarkOsStates.JobType.INSTALL_APP,
@@ -424,6 +368,7 @@ public class AutarkOsJobService {
                 AutarkOsStates.JobType.REPAIR_APP,
                 AutarkOsStates.JobType.SAVE_APP_SETTINGS,
                 AutarkOsStates.JobType.BACKUP,
+                AutarkOsStates.JobType.BACKUP_RESTORE,
                 AutarkOsStates.JobType.STORAGE_CLEANUP,
                 AutarkOsStates.JobType.UNINSTALL_APP).contains(type)) {
             return "app:" + subject;
@@ -432,17 +377,6 @@ public class AutarkOsJobService {
             return "pro:" + subject;
         }
         return "";
-    }
-
-    private boolean resourcesConflict(String requested, String active) {
-        if (requested.isBlank() || active.isBlank()) {
-            return false;
-        }
-        if (requested.equals(active)) {
-            return true;
-        }
-        return ("app:*".equals(requested) && active.startsWith("app:"))
-                || ("app:*".equals(active) && requested.startsWith("app:"));
     }
 
     private String progressStep(

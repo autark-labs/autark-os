@@ -14,13 +14,7 @@ import org.springframework.stereotype.Service;
 import com.autarkos.activity.ActivityLogService;
 import com.autarkos.api.AutarkOsStates;
 import com.autarkos.apps.ApplicationRuntimeState;
-import com.autarkos.backups.BackupRepository;
-import com.autarkos.backups.BackupArchiveService;
-import com.autarkos.backups.BackupProtectionPolicy;
-import com.autarkos.backups.BackupDestinationService;
 import com.autarkos.backups.RecoveryOperationCoordinator;
-import com.autarkos.backups.RestorePoints;
-import com.autarkos.fileops.AutarkOsFileOpsService;
 import com.autarkos.host.DockerInventoryService;
 import com.autarkos.host.DockerInventorySnapshot;
 import com.autarkos.jobs.AutarkOsJobService;
@@ -49,8 +43,6 @@ public class AppLifecycleService {
     private final TailscaleService tailscaleService;
     private final AppAccessChecker accessChecker;
     private final ActivityLogService activityLogService;
-    private final BackupRepository backupRepository;
-    private final BackupDestinationService backupDestination;
     private final AppTelemetryService appTelemetryService;
     private final AppRuntimeStatusResolver runtimeStatusResolver = new AppRuntimeStatusResolver();
     private final AppSettingsPolicy settingsPolicy;
@@ -63,7 +55,6 @@ public class AppLifecycleService {
     private final ManagedAppAttestationService managedApps;
     private final DockerInventoryService dockerInventory;
     private final AutarkOsJobService jobs;
-    private final AutarkOsFileOpsService fileOpsService;
 
     public AppLifecycleService(
             InstalledAppRepository repository,
@@ -73,17 +64,13 @@ public class AppLifecycleService {
             PostInstallGuideBuilder postInstallGuideBuilder,
             TailscaleService tailscaleService,
             ActivityLogService activityLogService,
-            BackupRepository backupRepository,
             AppTelemetryService appTelemetryService,
-            BackupDestinationService backupDestinationService,
             RecoveryOperationCoordinator recoveryOperations,
-            AutarkOsFileOpsService fileOpsService,
             ManagedAppAttestationService managedApps,
             AppAccessChecker accessChecker,
             DockerInventoryService dockerInventory,
             AutarkOsJobService jobs) {
         this.repository = repository;
-        this.fileOpsService = fileOpsService;
         this.composeExecutor = composeExecutor;
         this.catalogService = catalogService;
         this.runtimeLayout = runtimeLayout;
@@ -96,16 +83,12 @@ public class AppLifecycleService {
         this.managedApps = managedApps;
         this.dockerInventory = dockerInventory;
         this.jobs = jobs;
-        this.uninstallService = new AppUninstallService(repository, composeExecutor, runtimeLayout, tailscaleService,
-                activityLogService, recoveryOperations, dockerInventory,
-                new BackupArchiveService(new com.autarkos.system.RuntimeFileOperations(), fileOpsService,
-                        backupDestinationService, backupRepository, repository, catalogService, activityLogService));
+        this.uninstallService = new AppUninstallService(repository, composeExecutor, tailscaleService,
+                activityLogService, dockerInventory);
         this.healthService = new AppHealthService(repository, this::installedRelease, runtimeStatusResolver, settingsPolicy, accessChecker, activityLogService, privateAccessStateResolver, recoveryOperations);
         this.containerLifecycleService = new AppContainerLifecycleService(repository, composeExecutor, activityLogService, this::refresh);
         this.reliabilityService = new AppReliabilityService(repository, tailscaleService);
         this.activityLogService = activityLogService;
-        this.backupRepository = backupRepository;
-        this.backupDestination = backupDestinationService;
         this.appTelemetryService = appTelemetryService;
     }
 
@@ -117,10 +100,9 @@ public class AppLifecycleService {
         var apps = managedInstalledApps();
         if (apps.isEmpty()) return List.of();
         var access = privateAccessStateResolver.snapshot();
-        var destination = org.springframework.util.function.SingletonSupplier.of(backupDestination::current);
         return apps.stream()
                 .filter(app -> !inventory.hasOwnershipConflict(app.appId()))
-                .map(app -> refresh(app, inventory, access, destination))
+                .map(app -> refresh(app, inventory, access))
                 .toList();
     }
 
@@ -205,7 +187,7 @@ public class AppLifecycleService {
     }
 
     public void awaitRestoredStartup(InstalledApp app) {
-        var manifest = BackupProtectionPolicy.profile(app, catalogService);
+        var manifest = installedRelease(app).orElse(null);
         if (manifest == null) throw new InstallationException("Restore needs the original app manifest.");
         var startup = new InstallStartupChecker(composeExecutor, accessChecker)
                 .waitForStartup(composeFile(app), app.composeProject(), manifest, app.accessUrl());
@@ -214,8 +196,8 @@ public class AppLifecycleService {
 
     private List<RuntimeModels.DockerContainerStatus> checkpointContainers(InstalledApp app) {
         var containers = requireFreshMutationInventory(app).ownedContainersFor(app.appId(), app.composeProject());
-        var manifest = BackupProtectionPolicy.profile(app, catalogService);
-        if (BackupProtectionPolicy.coordinated(manifest)) {
+        var manifest = installedRelease(app).orElse(null);
+        if (manifest != null && manifest.runtime().multiService()) {
             var expected = manifest.runtime().services().stream().map(service -> service.name()).sorted().toList();
             var actual = containers.stream().map(container -> container.service()).sorted().toList();
             if (!expected.equals(actual)) {
@@ -232,25 +214,6 @@ public class AppLifecycleService {
         }
     }
 
-    public void checkpointAtomicRestore(CheckpointState state) {
-        // Either complete generation is safe to resume. Legacy in-place writes and failed
-        // startup rollback still require review if interrupted.
-        recordCheckpointRecovery(state, state.wasRunning(), "pending",
-                "Restoring all app folders together. Check the app after an interruption.");
-    }
-
-    public void checkpointDataChanging(CheckpointState state) {
-        recordCheckpointRecovery(state, false, "pending", "Restore is changing app data. If interrupted, review its verified safety checkpoint in Backups before starting the app.");
-    }
-
-    public void checkpointDataReady(CheckpointState state) {
-        recordCheckpointRecovery(state, true, "pending", "Restored data is ready. The app still needs to be started.");
-    }
-
-    public void failCheckpoint(CheckpointState state, boolean resumeAllowed, String message) {
-        recordCheckpointRecovery(state, resumeAllowed, "failed", message);
-    }
-
     public void completeCheckpoint(CheckpointState state, String message) {
         recordCheckpointRecovery(state, state.wasRunning(), "succeeded", message);
     }
@@ -261,7 +224,7 @@ public class AppLifecycleService {
                 requireCheckpointIdentity(state);
                 recoveryOperations.expectCheckpointDowntime(state.app().appId());
                 start(state.app().appId());
-                if (BackupProtectionPolicy.coordinated(BackupProtectionPolicy.profile(state.app(), catalogService))) {
+                if (installedRelease(state.app()).map(manifest -> manifest.runtime().multiService()).orElse(false)) {
                     awaitRestoredStartup(state.app());
                 }
                 confirmCheckpointRunning(state.app());
@@ -299,20 +262,9 @@ public class AppLifecycleService {
                     var recovery = step.recovery();
                     if (recovery == null || "succeeded".equals(step.status())) continue;
                     var app = repository.findAppById(recovery.appId());
-                    if (AutarkOsStates.JobType.BACKUP_RESTORE.equals(job.type()) && app.isPresent()) {
-                        var state = new CheckpointState(app.get(), recovery.appInstanceId(), recovery.resumeAllowed(), job.jobId());
-                        try {
-                            requireCheckpointIdentity(state);
-                            fileOpsService.discardInterruptedRestore(recovery.appId(), job.jobId());
-                        } catch (java.io.IOException | RuntimeException unavailable) {
-                            failCheckpoint(state, false,
-                                    "Could not verify the interrupted restore. Check Storage and Backups before starting the app.");
-                            continue;
-                        }
-                    }
                     if (!recovery.resumeAllowed() || app.isEmpty()) {
                         jobs.recordAppRecovery(job.jobId(), app.map(InstalledApp::appName).orElse(recovery.appId()),
-                                new AutarkOsJobStep.Recovery(recovery.appId(), recovery.appInstanceId(), false), "failed", "The operation was interrupted. Review the app and its safety checkpoint in Backups before starting it.");
+                                new AutarkOsJobStep.Recovery(recovery.appId(), recovery.appInstanceId(), false), "failed", "The operation was interrupted. Review the app and its saved folders before starting it.");
                         continue;
                     }
                     try {
@@ -1000,24 +952,23 @@ public class AppLifecycleService {
     public InstallModels.UninstallPlan uninstallPlan(String appId) {
         InstalledApp app = requireManagedApp(appId, "plan removal for");
         requireNoLaunchers(appId);
-        var storage = managedApps.durableStorage(app, true);
-        return uninstallService.uninstallPlan(app, storage.community());
+        managedApps.durableStorage(app, true);
+        return uninstallService.uninstallPlan(app);
     }
 
     public AppActionResult uninstall(String appId) {
-        return recoveryOperations.runExclusive(RecoveryOperationCoordinator.Operation.UNINSTALL_CHECKPOINT, () -> {
+        return recoveryOperations.runExclusive(RecoveryOperationCoordinator.Operation.UNINSTALL, () -> {
             InstalledApp app = requireManagedApp(appId, "uninstall");
             requireNoLaunchers(appId);
-            ManagedStorageContractService.Contract storage = managedApps.durableStorage(app, true);
+            managedApps.durableStorage(app, true);
             requireFreshMutationInventory(app);
             assertNoPendingSettingsRecovery(app);
             InstallModels.InstallSettings settings = repository.settingsFor(app.appId()).orElseGet(() -> InstallModels.InstallSettings.defaults(app.accessUrl()));
             CheckpointState state = prepareCheckpoint(appId);
             try {
                 stopForCheckpoint(state);
-                AppActionResult result = uninstallService.uninstall(app, settings, composeFile(app), storage);
-                completeCheckpoint(state, storage.community() ? "App removed. Managed folders kept on disk without a checkpoint."
-                        : "App removed. Its data and verified safety checkpoint were preserved.");
+                AppActionResult result = uninstallService.uninstall(app, settings, composeFile(app));
+                completeCheckpoint(state, "App removed. Managed folders kept on disk.");
                 return result;
             } catch (RuntimeException failure) {
                 var recoveryFailure = resumeAfterCheckpoint(state);
@@ -1027,11 +978,11 @@ public class AppLifecycleService {
     }
 
     private AppRuntimeView refresh(InstalledApp app) {
-        return refresh(app, dockerInventory.requireFresh(), privateAccessStateResolver.snapshot(), backupDestination::current);
+        return refresh(app, dockerInventory.requireFresh(), privateAccessStateResolver.snapshot());
     }
 
     private AppRuntimeView refresh(InstalledApp app, DockerInventorySnapshot inventory,
-            PrivateAccessStateResolver.Snapshot access, java.util.function.Supplier<com.autarkos.backups.BackupModels.BackupDestination> destination) {
+            PrivateAccessStateResolver.Snapshot access) {
         ApplicationManifest manifest = installedRelease(app).orElse(null);
         inventory.requireUsable();
         List<RuntimeModels.DockerContainerStatus> containers = inventory.ownedContainersFor(app.appId(), app.composeProject());
@@ -1082,13 +1033,12 @@ public class AppLifecycleService {
         AppHealthSnapshot healthSnapshot = healthService.healthSnapshot(app, manifest, status, accessUrl, settings, privateAccess);
         if (!recoveryOperations.plannedDowntime(app.appId())) repository.updateStatus(app.appId(), healthSnapshot.status());
         String remediationStatus = healthSnapshot.status();
-        String backupState = backupState(app, settings, destination);
         ReliabilityModels.AppRemediationView remediation = AppRemediationPolicy.remediation(
                 app.appName(),
                 remediationStatus,
                 settings.lastRepairStatus(),
                 settings.autoRepairEnabled(),
-                AutarkOsStates.BackupState.PROTECTED_BY_RESTORE_POINT.equals(backupState),
+                false,
                 isRepairAvailable(remediationStatus));
         return new AppRuntimeView(
                 app.appId(),
@@ -1105,8 +1055,8 @@ public class AppLifecycleService {
                 desiredAccess,
                 observedAccess,
                 app.installedAt(),
-                settings.backup().label(),
-                backupState,
+                "Backups unavailable for this installation",
+                AutarkOsStates.BackupState.DISABLED,
                 settings,
                 RuntimeModels.AppTelemetry.unavailable(),
                 healthSnapshot,
@@ -1115,14 +1065,6 @@ public class AppLifecycleService {
                 appConfiguration,
                 remediation,
                 repository.eventsFor(app.appId(), EVENT_LIMIT));
-    }
-
-    private String backupState(InstalledApp app, InstallModels.InstallSettings settings,
-            java.util.function.Supplier<com.autarkos.backups.BackupModels.BackupDestination> destination) {
-        var points = backupRepository.containingApp(app.appId()).stream().map(RestorePoints::toDomain).toList();
-        return BackupProtectionPolicy.facts(app, settings != null && settings.backup() != null && settings.backup().enabled(),
-                BackupProtectionPolicy.profile(app, catalogService),
-                points, points.isEmpty() ? null : destination.get()).state();
     }
 
     private boolean isRepairAvailable(String status) {

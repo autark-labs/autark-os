@@ -11,8 +11,7 @@ import com.autarkos.activity.ActivityLog;
 import com.autarkos.activity.ActivityLogService;
 import com.autarkos.apps.ApplicationState;
 import com.autarkos.apps.ApplicationStateService;
-import com.autarkos.backups.BackupModels;
-import com.autarkos.backups.BackupService;
+import com.autarkos.marketplace.compose.ProjectBackups;
 import com.autarkos.jobs.AutarkOsJob;
 import com.autarkos.jobs.AutarkOsJobService;
 import com.autarkos.monitoring.MonitoringHistory;
@@ -39,7 +38,7 @@ final class CeNormalizedHostSnapshotSource
     private final SystemSetupService setup;
     private final ApplicationStateService applications;
     private final AccessStatusService access;
-    private final BackupService backups;
+    private final ProjectBackups backups;
     private final StorageService storage;
     private final SystemMetricsService metrics;
     private final MonitoringMetricsService monitoring;
@@ -54,7 +53,7 @@ final class CeNormalizedHostSnapshotSource
             SystemSetupService setup,
             ApplicationStateService applications,
             AccessStatusService access,
-            BackupService backups,
+            ProjectBackups backups,
             StorageService storage,
             SystemMetricsService metrics,
             MonitoringMetricsService monitoring,
@@ -79,7 +78,7 @@ final class CeNormalizedHostSnapshotSource
             SystemSetupService setup,
             ApplicationStateService applications,
             AccessStatusService access,
-            BackupService backups,
+            ProjectBackups backups,
             StorageService storage,
             SystemMetricsService metrics,
             MonitoringMetricsService monitoring,
@@ -137,8 +136,12 @@ final class CeNormalizedHostSnapshotSource
     }
 
     @Override
-    public BackupModels.BackupReport backups() {
-        return backups.report();
+    public List<ProjectBackups.Copy> backups() {
+        try {
+            return backups.list();
+        } catch (java.io.IOException failure) {
+            throw new java.io.UncheckedIOException(failure);
+        }
     }
 
     @Override

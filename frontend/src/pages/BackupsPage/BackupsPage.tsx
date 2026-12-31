@@ -1,389 +1,319 @@
-import axios from 'axios';
-import { Link } from 'react-router-dom';
-import { DatabaseBackup } from 'lucide-react';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { RestoreProject } from '@/components/autark-os/ProjectBackup';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import {
+  ArrowDown, ArrowUp, ChevronRight, Folder, FolderOpen, HardDrive, History, Info, LayoutGrid, List,
+  Plus, RefreshCw, Search, Trash2, X,
+} from 'lucide-react';
 import { apiErrorMessage } from '@/api/httpClient';
-import { BackupReviewDialog } from '@/components/autark-os/BackupReviewDialog';
-import { ContextChip } from '@/components/autark-os/ContextChip';
-import { Button } from '@/components/ui/button';
+import { DisabledAction } from '@/components/autark-os/DisabledAction';
 import { JobProgress } from '@/components/autark-os/JobProgress';
 import { PageLoadError } from '@/components/autark-os/PageLoadError';
 import { PageLoadingState } from '@/components/autark-os/PageLoadingState';
+import { backupNotice } from '@/components/autark-os/ProjectBackup';
+import { ProjectDialogBody, ProjectDialogContent } from '@/components/autark-os/ProjectDialogContent';
+import { ProjectIcon } from '@/components/autark-os/ProjectIcon';
 import { PageShell } from '@/components/layout/PageShell';
+import { ProjectPrimaryButton as Primary } from '@/components/primitives/ProjectButtons';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
 import { ExtensionActionTarget } from '@/extensions/ExtensionActionTarget';
-import { useSettingsDialog } from '@/contexts/SettingsDialogContext';
-import { showActionNotification, showJobNotification } from '@/lib/actionNotifications';
-import { catalogAppImageUrl, preferredAppImageUrl } from '@/lib/appImage';
-import {
-  useBackupReportRepository,
-  useRestoreBackupMutation,
-  useRestorePlanQuery,
-  useRestorePointQuery,
-  useRunAppBackupMutation,
-  useRunFullBackupMutation,
-  useRunRoutineBackupMutation,
-  useVerifyRestorePointMutation,
-} from '@/repositories/backupRepository';
-import { fetchCurrentJob, terminalJob, useAutarkOsJobQuery, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
-import {
-  invalidateApplicationState,
-  useApplicationStateRepository,
-} from '@/repositories/applicationStateRepository';
-import type { AppBackupStatus, RestorePoint, BackupReviewRequest } from '@/types/backup';
-import type { AutarkOsJob } from '@/types/jobs';
-import { RestoreFlowDialog } from './BackupsPage.components';
-import type { RestoreFlowState } from './BackupsPage.components';
-import {
-  activeBackupJobs,
-  backupJobRunningId,
-  backupOperationAvailability,
-  backupOperationForJob,
-  backupOperationForRunningId,
-  selectActiveBackupJob,
-} from './BackupsPage.logic';
-import { BackupColumnNavigatorWorkspace } from './BackupColumnNavigatorWorkspace';
+import { formatLocalizedDateTime } from '@/lib/dateTime';
+import { cn } from '@/lib/utils';
+import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
+import { useAppBackups, useBackupAction } from '@/repositories/backupRepository';
+import { useProjectCatalog } from '@/repositories/discoverRepository';
+import { activeJobs, JOB_FAMILIES, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
+import type { AppBackup, BackupAction } from '@/types/backup';
+import { projectStopped, type ProjectView } from '@/types/compose';
+import { applicationDeepLinkForManagedApp } from '../ApplicationsPage/extensions/ApplicationsPage.deepLinks';
+import { formatStorageBytes as size } from '../StoragePage/StoragePage.presentation';
+import { backupFolders, folderEntries, type AppFolder, type Entry, type SortKey } from './BackupsPage.logic';
+import './backups.css';
 
-function BackupsPage() {
-  const queryClient = useQueryClient();
-  const { openSettings } = useSettingsDialog();
-  const applicationState = useApplicationStateRepository();
-  const [backupReview, setBackupReview] = useState<BackupReviewRequest | null>(null);
-  const [pendingOperation, setPendingOperation] = useState<string | null>(null);
-  const [restoreSelection, setRestoreSelection] = useState<{ pointId: number; targetAppId: string | null; phase: 'details' | 'confirm' | 'submitting' | 'unknown' | 'submitted'; error: string | null; jobId?: string } | null>(null);
-  const [activeJobId, setActiveJobId] = useState<string | null>(null);
-  const restoreRequestRef = useRef(0);
-  const restoreOriginRef = useRef<HTMLElement | null>(null);
-  const backupJobsQuery = useAutarkOsJobsQuery();
-  const recoveredActiveJob = selectActiveBackupJob(backupJobsQuery.data);
-  const activeJobQuery = useAutarkOsJobQuery(activeJobId ?? recoveredActiveJob?.jobId ?? null, backupJobsQuery.data);
-  const activeJob = activeJobQuery.data;
-  const currentActiveJob = activeJob && !terminalJob(activeJob) ? activeJob : recoveredActiveJob;
-  const running = pendingOperation ?? (currentActiveJob ? backupJobRunningId(currentActiveJob) : null);
-  const activeBackupOperations = useMemo(() => {
-    const durableOperations = activeBackupJobs(backupJobsQuery.data ?? [])
-      .map((job) => backupOperationForJob(job))
-      .filter((operation): operation is NonNullable<typeof operation> => Boolean(operation));
-    const localOperation = backupOperationForRunningId(running);
-    return [...new Set(localOperation ? [...durableOperations, localOperation] : durableOperations)];
-  }, [backupJobsQuery.data, running]);
-  const appBackupAvailability = backupOperationAvailability('app_backup', activeBackupOperations);
-  const fullBackupOperationAvailability = backupOperationAvailability('full_backup', activeBackupOperations);
-  const restoreAvailability = backupOperationAvailability('restore', activeBackupOperations);
-  const routineBackupOperationAvailability = backupOperationAvailability('routine_backup', activeBackupOperations);
-  const verifyAvailability = backupOperationAvailability('verify', activeBackupOperations);
-  const backupReport = useBackupReportRepository({ paused: Boolean(running) });
-  const runAppBackupMutation = useRunAppBackupMutation();
-  const runFullBackupMutation = useRunFullBackupMutation();
-  const runRoutineBackupMutation = useRunRoutineBackupMutation();
-  const restoreBackupMutation = useRestoreBackupMutation();
-  const verifyRestorePointMutation = useVerifyRestorePointMutation();
-  const report = backupReport.report;
-  const restorePointQuery = useRestorePointQuery(restoreSelection?.pointId ?? null);
-  const restorePoint = restorePointQuery.data ?? null;
-  const restorePlanQuery = useRestorePlanQuery(restorePoint, restoreSelection?.targetAppId ?? null, restoreSelection?.phase === 'confirm');
-  const submittedJob = backupJobsQuery.data?.find(job => job.jobId === restoreSelection?.jobId)
-    ?? (activeJob?.jobId === restoreSelection?.jobId ? activeJob : null);
-  const restoreFlow: RestoreFlowState | null = restoreSelection ? {
-    point: restorePoint,
-    targetAppId: restoreSelection.targetAppId,
-    phase: (restoreSelection.phase === 'submitting' || restoreSelection.phase === 'unknown' || restoreSelection.phase === 'submitted') ? restoreSelection.phase
-      : restorePointQuery.isLoading ? 'loading' : !restorePoint ? 'unavailable' : restoreSelection.phase === 'details' ? 'details'
-      : restorePlanQuery.isFetching ? 'planning' : restorePlanQuery.error ? 'plan_error' : 'confirm',
-    plan: restorePlanQuery.isFetching || restorePlanQuery.error ? null : restorePlanQuery.data ?? null,
-    job: submittedJob,
-    error: restoreSelection.error ?? (!restorePoint && !restorePointQuery.isLoading
-      ? apiErrorMessage(restorePointQuery.error, 'This restore point is no longer available.')
-      : restoreSelection.phase === 'confirm' && restorePlanQuery.error ? apiErrorMessage(restorePlanQuery.error, 'Restore plan could not be loaded.') : null),
-  } : null;
-  const appIconUrlById = useMemo(() => backupAppIconUrls(
-    report?.apps ?? [],
-    applicationState.applications,
-  ), [applicationState.applications, report?.apps]);
-  const destinationUnavailableReason = report && report.destination.status !== 'ready'
-    ? `${report.destination.message} Reconnect the backup drive before creating a new copy.`
-    : '';
-  const fullBackupAvailability = destinationUnavailableReason
-    ? { disabled: true, reason: destinationUnavailableReason }
-    : fullBackupOperationAvailability;
-  const routineBackupAvailability = destinationUnavailableReason
-    ? { disabled: true, reason: destinationUnavailableReason }
-    : routineBackupOperationAvailability;
-  const pageError = backupReport.error ? apiErrorMessage(backupReport.error, 'Backup status could not be loaded.') : null;
-  const refreshBackupReport = backupReport.refresh;
-  const progressError = activeJobQuery.error || backupJobsQuery.error;
-  const refreshStatus = () => Promise.all([
-    backupReport.refresh(), backupJobsQuery.refetch(),
-    ...(currentActiveJob && !backupJobsQuery.data?.some(job => job.jobId === currentActiveJob.jobId) ? [activeJobQuery.refetch()] : []),
-  ]);
+type Panel =
+  | { kind: 'choose' | 'help' }
+  | { kind: 'details'; entry: Entry }
+  | { kind: 'restore' | 'replace' | 'delete'; copy: AppBackup }
+  | { kind: 'create'; app: ProjectView };
 
-  const trackedJobId = currentActiveJob?.jobId;
-  useEffect(() => {
-    if (trackedJobId) setActiveJobId(trackedJobId);
-  }, [trackedJobId]);
-
-  const completedJobId = activeJob && terminalJob(activeJob) ? activeJob.jobId : null;
-  useEffect(() => {
-    if (!completedJobId) return;
-    void refreshBackupReport();
-    void invalidateApplicationState(queryClient);
-  }, [completedJobId, queryClient, refreshBackupReport]);
-
-  const appBackupOperationAvailability = destinationUnavailableReason
-    ? { disabled: true, reason: destinationUnavailableReason }
-    : appBackupAvailability;
-  async function runManualAppBackup(app: AppBackupStatus) {
-    if (appBackupOperationAvailability.disabled) return;
-    setBackupReview({ scope: 'app', appId: app.appId });
-  }
-
-  async function runFullBackup() {
-    if (fullBackupAvailability.disabled) return;
-    setBackupReview({ scope: 'full' });
-  }
-
-  async function runRoutineBackup() {
-    if (routineBackupAvailability.disabled) return;
-    setBackupReview({ scope: 'routine' });
-  }
-
-  async function confirmBackup(planId: string) {
-    if (!backupReview) return;
-    if (backupReview.scope === 'app' && backupReview.appId) {
-      const appId = backupReview.appId;
-      await runBackup(`app-${appId}`, () => runAppBackupMutation.mutateAsync({ appId, planId }));
-    } else if (backupReview.scope === 'full') {
-      await runBackup('full', () => runFullBackupMutation.mutateAsync(planId));
-    } else {
-      await runBackup('routine', () => runRoutineBackupMutation.mutateAsync(planId));
-    }
-  }
-
-  function acceptJob(job: AutarkOsJob) {
-    setActiveJobId(job.jobId);
-    setPendingOperation(null);
-    showJobNotification(job);
-  }
-
-  async function runBackup(id: string, action: () => Promise<AutarkOsJob>) {
-    setPendingOperation(id);
-    try {
-      const result = await action();
-      acceptJob(result);
-    } catch (runError) {
-      const notificationMessage = apiErrorMessage(runError, 'Backup could not be started.');
-      showActionNotification({ severity: 'error', title: 'Backup could not start', message: notificationMessage }, 'Backup could not start');
-      setPendingOperation(null);
-      throw runError;
-    }
-  }
-
-  function rememberRestoreOrigin() {
-    restoreOriginRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  }
-
-  function closeRestoreFlow() {
-    restoreRequestRef.current++;
-    setRestoreSelection(null);
-  }
-
-  function openRestore(point: RestorePoint, appId?: string | null) {
-    if (restoreAvailability.disabled) return;
-    rememberRestoreOrigin();
-    restoreRequestRef.current++;
-    setRestoreSelection({ pointId: point.id, targetAppId: appId || null, phase: 'confirm', error: null });
-  }
-
-  function openRestorePointDetails(point: RestorePoint) {
-    rememberRestoreOrigin();
-    restoreRequestRef.current++;
-    setRestoreSelection({ pointId: point.id, targetAppId: null, phase: 'details', error: null });
-  }
-
-  function changeRestoreTarget(appId: string | null) {
-    if (!restoreSelection) return;
-    restoreRequestRef.current++;
-    setRestoreSelection({ ...restoreSelection, targetAppId: appId, phase: 'confirm', error: null });
-    if (restoreSelection.phase === 'confirm' && appId === restoreSelection.targetAppId) void restorePlanQuery.refetch();
-  }
-
-  function retryRestorePlan() {
-    if (restoreSelection?.phase === 'unknown') {
-      void reconcileRestore(restoreSelection.jobId!, restoreRequestRef.current);
-      return;
-    }
-    setRestoreSelection((current) => current ? { ...current, error: null } : current);
-    if (!restorePoint) void restorePointQuery.refetch();
-    else void restorePlanQuery.refetch();
-  }
-
-  async function reconcileRestore(jobId: string, requestId: number) {
-    try {
-      const job = await fetchCurrentJob(queryClient, jobId);
-      if (job.jobId !== jobId || job.type !== 'backup_restore') return;
-      acceptJob(job);
-      await backupJobsQuery.refetch();
-      if (restoreRequestRef.current === requestId) setRestoreSelection(current => current ? { ...current, phase: 'submitted', jobId: job.jobId, error: null } : current);
-    } catch {
-      // An unavailable Activity response cannot establish that submission failed.
-    }
-  }
-
-  async function executeRestore() {
-    if (restoreAvailability.disabled || !restoreFlow?.point || !restoreFlow?.plan || restoreFlow.phase !== 'confirm' || restoreFlow.error || !restoreFlow.plan.executable) return;
-    const { point, targetAppId, plan } = restoreFlow;
-    const requestId = restoreRequestRef.current;
-    setPendingOperation(`restore-${point.id}`);
-    setRestoreSelection(current => current ? { ...current, phase: 'submitting', error: null, jobId: plan.jobId } : current);
-    try {
-      const result = await restoreBackupMutation.mutateAsync({ restorePointId: point.id, appId: targetAppId, planId: plan.planId });
-      acceptJob(result);
-      if (restoreRequestRef.current === requestId) setRestoreSelection(current => current ? { ...current, phase: 'submitted', jobId: result.jobId } : current);
-    } catch (restoreError) {
-      setPendingOperation(null);
-      const unknownAcceptance = axios.isAxiosError(restoreError) && (!restoreError.response || restoreError.response.status >= 500);
-      if (unknownAcceptance) {
-        if (restoreRequestRef.current === requestId) setRestoreSelection(current => current ? { ...current, phase: 'unknown', error: null } : current);
-        showActionNotification({ severity: 'warning', title: 'Checking restore status', message: 'The submission response was lost. Check Activity before starting another restore.' }, 'Checking restore status');
-        await reconcileRestore(plan.jobId, requestId);
-      } else {
-        const notificationMessage = apiErrorMessage(restoreError, 'Restore could not be started.');
-        if (restoreRequestRef.current === requestId) setRestoreSelection(current => current ? { ...current, phase: 'confirm', error: notificationMessage } : current);
-        showActionNotification({ severity: 'error', title: 'Restore could not start', message: notificationMessage }, 'Restore could not start');
-      }
-    }
-  }
-
-  async function verifyRestorePoint(point: RestorePoint) {
-    if (verifyAvailability.disabled) return;
-    setPendingOperation(`verify-${point.id}`);
-    try {
-      const result = await verifyRestorePointMutation.mutateAsync(point.id);
-      acceptJob(result);
-    } catch (verifyError) {
-      const notificationMessage = apiErrorMessage(verifyError, 'Backup verification could not be completed.');
-      showActionNotification({ severity: 'error', title: 'Backup verification could not start', message: notificationMessage }, 'Backup verification could not start');
-      setPendingOperation(null);
-    }
-  }
-
-  if (backupReport.isLoading) {
-    return (
-      <BackupsLoadingState />
-    );
-  }
-
-  if (report && !report.apps.length && !report.recentRestorePoints.length) {
-    return (
-      <PageShell>
-        <ExtensionActionTarget actionId="review-backups" routeId="backups">
-          <PageHeader icon={DatabaseBackup} title="Backups"
-            description="App backups are manual. In My Apps, open Manage, stop the app and choose Backup & export. Download the encrypted copy and keep it off this server.">
-            <RestoreProject />
-            <Button asChild><Link to="/apps">Go to My Apps</Link></Button>
-          </PageHeader>
-        </ExtensionActionTarget>
-      </PageShell>
-    );
-  }
-
-  return (
-    <PageShell
-      className="xl:h-[calc(100dvh-7.25rem)] xl:min-h-0"
-      contained
-      contentClassName="gap-3 xl:h-full xl:min-h-0 xl:!overflow-hidden"
-    >
-      {!report && <BackupsErrorState message={pageError || 'Backup status is unavailable.'} onRetry={() => void refreshStatus()} />}
-      {report && (
-        <ExtensionActionTarget actionId="review-backups" className="min-h-0 flex-1" routeId="backups">
-          <BackupColumnNavigatorWorkspace
-          context={<ContextChip label={pageError ? 'Backup refresh paused' : progressError ? 'Progress unavailable' : currentActiveJob?.type === 'storage_cleanup' ? 'Cleanup in progress' : currentActiveJob ? 'Backup in progress' : 'Backup status'} title="Backups / Current status" tone={pageError || progressError ? 'warning' : 'muted'}>
-            {pageError && <p>{pageError} Previous information remains visible.</p>}
-            {Boolean(progressError) && <p>Job progress could not refresh. This does not mean the operation failed.</p>}
-            {currentActiveJob && <JobProgress compact job={currentActiveJob} subjectLabel={backupSubjectLabel(currentActiveJob)} />}
-            {!currentActiveJob && !progressError && !pageError && <p>Backup information is up to date.</p>}
-            <Button disabled={backupReport.isFetching || activeJobQuery.isFetching || backupJobsQuery.isFetching} onClick={() => void refreshStatus()} size="sm" type="button">Check backup status</Button>
-          </ContextChip>}
-          appIconUrlById={appIconUrlById}
-          appBackupAvailability={appBackupOperationAvailability}
-          fullBackupAvailability={fullBackupAvailability}
-          onCreateAppBackup={runManualAppBackup}
-          onCreateFullBackup={() => void runFullBackup()}
-          onOpenRestoreDetails={openRestorePointDetails}
-          onOpenRestorePlan={openRestore}
-          onOpenSettings={() => openSettings('backups')}
-          onRefresh={() => void refreshStatus()}
-          onRunRoutineBackup={() => void runRoutineBackup()}
-          onVerifyRestorePoint={verifyRestorePoint}
-          refreshing={backupReport.isFetching || activeJobQuery.isFetching}
-          stale={Boolean(pageError)}
-          report={report}
-          restoreAvailability={restoreAvailability}
-          routineBackupAvailability={routineBackupAvailability}
-          running={running}
-          verifyAvailability={verifyAvailability}
-          />
-        </ExtensionActionTarget>
-      )}
-
-      {backupReview && <BackupReviewDialog request={backupReview} onClose={() => setBackupReview(null)} onConfirm={confirmBackup} />}
-      <RestoreFlowDialog
-        appOptions={report?.apps ?? []}
-        flow={restoreFlow}
-        loading={running === `restore-${restoreFlow?.point?.id}`}
-        onClose={closeRestoreFlow}
-        onReturnFocus={() => restoreOriginRef.current?.focus()}
-        onRestore={() => void executeRestore()}
-        onRetryPlan={retryRestorePlan}
-        onTargetChange={changeRestoreTarget}
-        onVerify={(point) => void verifyRestorePoint(point)}
-        restoreAvailability={restoreAvailability}
-        running={running}
-
-        timeZone={report?.settings.timeZone || 'UTC'}
-        verifyAvailability={verifyAvailability}
-      />
-    </PageShell>
-  );
+function fullDate(copy: AppBackup) {
+  return new Date(copy.created).toLocaleString();
 }
 
-function backupAppIconUrls(
-  backupApps: AppBackupStatus[],
-  applications: Array<{ id: string; image: string; runtime: { image: string | null } | null }>,
-) {
-  const imageByAppId = new Map(applications.map((application) => [application.id, application.runtime?.image || application.image]));
-
-  return Object.fromEntries(backupApps.map((app) => [
-    app.appId,
-    preferredAppImageUrl(
-      imageByAppId.get(app.appId),
-      catalogAppImageUrl(app.appId),
-    ),
-  ]));
+function BackupDetails({ entry: { folder, copy }, onAction, show, disabled }: {
+  entry: Entry; onAction: (action: BackupAction) => void; show: (panel: Panel) => void; disabled: boolean;
+}) {
+  const { app } = folder;
+  return <>
+    {copy ? <>
+      <dl className="divide-y divide-current/10 text-xs">
+        <div><dt>Created</dt><dd>{fullDate(copy)}</dd></div>
+        <div><dt>Size</dt><dd>{size(copy.bytes)}</dd></div>
+        <div><dt>Location</dt><dd>This server</dd></div>
+      </dl>
+      {app && <Primary disabled={disabled} onClick={() => show({ kind: 'replace', copy })}><History />Restore app</Primary>}
+      <Button className={app ? '' : 'project-primary'} variant={app ? 'outline' : 'default'}
+        disabled={disabled} onClick={() => show({ kind: 'restore', copy })}>Restore as new app</Button>
+      <button disabled={disabled} className="flex items-center justify-center gap-2 py-2 text-sm font-medium text-rose-300 disabled:opacity-50"
+        onClick={() => show({ kind: 'delete', copy })}><Trash2 className="size-4" />Delete backup</button>
+    </> : app && <>
+      <p className="text-sm">Save this app’s settings, keys and data folders on this server.</p>
+      <p className="rounded-xl bg-sky-400/10 p-3 text-[13px]">{backupNotice(app)}</p>
+      <Primary disabled={disabled} onClick={() => onAction({ kind: 'create', projectId: app.id })}><Plus />Back up {app.name}</Primary>
+    </>}
+    {app && <Link to={applicationDeepLinkForManagedApp(app.id)} className="text-center text-sm font-semibold text-cyan-200">Manage app</Link>}
+  </>;
 }
 
-function BackupsLoadingState() {
-  return (
-    <PageShell>
-      <PageLoadingState className="min-h-[520px]" model={{ description: 'Loading protection status, restore points, and app backup coverage.', title: 'Checking backups' }} />
-    </PageShell>
-  );
-}
+export default function BackupsPage() {
+  const state = useApplicationStateRepository();
+  const backups = useAppBackups();
+  const catalog = useProjectCatalog();
+  const jobs = useAutarkOsJobsQuery();
+  const mutation = useBackupAction();
+  const [params, setParams] = useSearchParams();
+  const [grid, setGrid] = useState(false);
+  const [browse, setBrowse] = useState(false);
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<SortKey>('Created');
+  const [descending, setDescending] = useState(true);
+  const opener = useRef<HTMLElement | null>(null);
+  const [panel, setPanel] = useState<Panel>();
+  const [selected, select] = useState<string>();
+  const apps = state.applicationState?.projects ?? [];
+  const folders = backupFolders(apps, backups.data ?? []);
+  const missing = folders.filter(folder => !folder.copies.length);
+  const location = params.get('app') ?? '';
+  const current = folders.find(folder => folder.id === location);
+  const locationName = current?.name ?? (location === 'missing' ? 'No backup' : 'This server');
+  const entries = folderEntries(folders, current?.id ?? (location === 'missing' ? location : ''), query, sort, descending);
+  const selection = entries.find(row => row.id === selected) ?? entries[0];
+  const active = activeJobs(jobs.data);
+  const running = active.find(job => [...JOB_FAMILIES.backup, 'storage_cleanup', 'app_drive'].includes(job.type));
+  const stale = !state.freshness.hasUsableData || state.freshness.phase === 'stale' || backups.isError || jobs.isError;
+  const busy = stale || jobs.isPending || mutation.isPending || !!running;
+  const blocked = (folder: AppFolder) => busy || active.some(job => job.subjectId === folder.id);
+  const templates = new Map(catalog.data?.map(t => [t.id, t]));
+  const icon = (folder: AppFolder, className: string) =>
+    <ProjectIcon template={templates.get(folder.app?.template ?? '')} name={folder.name} className={className} />;
+  const refresh = () => {
+    void state.refresh().catch(() => {});
+    void backups.refetch();
+    void jobs.refetch();
+  };
 
-function BackupsErrorState({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return <PageLoadError className="rounded-none border-x-0 border-t-0 px-6 py-4" model={{ message, title: 'Backup status could not refresh' }} onRetry={onRetry} />;
-}
-
-function backupSubjectLabel(job: AutarkOsJob) {
-  if (job.subjectId === '__full__') {
-    return 'all apps';
+  function openFolder(id: string) {
+    setParams(id ? { app: id } : {});
+    setBrowse(false);
+    select(undefined);
+    setQuery('');
   }
-  if (job.subjectId === '__routine__') {
-    return 'routine backup';
-  }
-  return job.subjectId || undefined;
-}
 
-export default BackupsPage;
+  function show(next?: Panel) {
+    if (!panel && document.activeElement instanceof HTMLElement) opener.current = document.activeElement;
+    mutation.reset();
+    setPanel(next);
+  }
+
+  function execute(action: BackupAction) {
+    mutation.mutate(action, {
+      onSuccess: () => {
+        setPanel(undefined);
+        if (action.kind === 'delete' && current?.copies.length === 1 && !current.app) openFolder('');
+        if (action.kind === 'create') {
+          openFolder(action.projectId);
+          setSort('Created');
+          setDescending(true);
+        }
+      },
+    });
+  }
+
+  function inspect(entry: Entry) {
+    select(entry.id);
+    if (window.matchMedia('(max-width: 767px)').matches) show({ kind: 'details', entry });
+  }
+
+  const failed = mutation.error && <p role="alert" className="text-sm">{apiErrorMessage(mutation.error)}</p>;
+  const details = (entry: Entry) => <BackupDetails entry={entry} show={show} onAction={execute} disabled={blocked(entry.folder)} />;
+  const files = entries.flatMap(row => row.copy ?? []);
+  const total = files.reduce((bytes, copy) => bytes + copy.bytes, 0);
+  const appCount = apps.length - missing.length;
+  const panelCopy = panel && 'copy' in panel ? panel.copy : undefined;
+  const panelFolder = panelCopy && folders.find(folder => folder.id === panelCopy.projectId);
+  const panelApp = panelFolder?.app;
+  const scope = panel?.kind === 'create' ? panel.app.id : panelCopy?.projectId;
+  const actionDisabled = busy || active.some(job => job.subjectId === scope)
+    || (panelCopy && !backups.data?.some(copy => copy.id === panelCopy.id));
+
+  if (backups.isPending || state.freshness.phase === 'checking') return <PageShell className="library-page">
+    <PageLoadingState model={{ title: 'Checking backups', description: 'Reading saved copies on this server.' }} />
+  </PageShell>;
+  if (!backups.data) return <PageShell className="library-page">
+    <PageLoadError model={{ title: 'Backups unavailable', message: apiErrorMessage(backups.error) }} onRetry={refresh} />
+  </PageShell>;
+
+  return <PageShell className="library-page">
+    <ExtensionActionTarget actionId="review-backups" routeId="backups" className="grid min-w-0 gap-5">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold tracking-tight sm:text-4xl">Backups</h1>
+        <DisabledAction disabled={busy || !apps.length} reason={stale ? 'Refresh app status first.' : !apps.length ? 'Install an app to back it up.' : 'Waiting for the current operation to finish.'}>
+          <Primary size="lg" disabled={busy || !apps.length} onClick={() => show(current?.app ? { kind: 'create', app: current.app } : { kind: 'choose' })}>
+            <Plus />{current?.app ? 'Back up now' : 'New backup'}
+          </Primary>
+        </DisabledAction>
+      </header>
+      <div className="flex items-center gap-4 rounded-2xl border border-white/10 bg-linear-to-r from-sky-900 to-teal-900 p-4 sm:px-6">
+        <FolderOpen className="hidden size-14 shrink-0 -rotate-6 fill-cyan-300/40 text-cyan-100 sm:block" />
+        <div className="min-w-0 flex-1">
+          <h2 className="font-semibold sm:text-xl">
+            {stale ? 'Refresh to check app status' : apps.length ? appCount + ' of ' + apps.length + (apps.length === 1 ? ' app backed up' : ' apps backed up') : 'Local app backups'}
+          </h2>
+          <p className="mt-1 text-[13px] text-cyan-50/90">Keep as many copies as space allows. Local backups can be lost if this drive fails.</p>
+        </div>
+        <button className="flex shrink-0 items-center gap-1 text-sm font-semibold text-cyan-100" aria-label="How backups work"
+          onClick={() => show({ kind: 'help' })}><span className="hidden lg:inline">How backups work</span><Info className="size-5" /></button>
+      </div>
+      {stale && <p role="alert">Backup actions paused. Check the connection and refresh status.</p>}
+      {running && <JobProgress job={running} compact />}
+      {!panel && failed}
+      <section className="backup-browser" aria-label="Backup explorer">
+        <div className="flex flex-wrap items-center gap-2 border-b border-white/10 bg-slate-800 p-3">
+          <button aria-label="Browse folders" aria-expanded={browse} className="p-1 md:hidden" onClick={() => setBrowse(!browse)}>
+            {browse ? <X /> : <FolderOpen />}
+          </button>
+          <div className="flex min-w-0 flex-1 items-center gap-1 text-sm">
+            <button aria-label="Browse all backups" className="flex items-center gap-2 text-slate-300" onClick={() => openFolder('')}><HardDrive className="size-4" /><span className="hidden sm:inline">Backups</span></button>
+            <ChevronRight className="size-4 shrink-0 text-slate-400" /><b className="truncate">{locationName}</b>
+          </div>
+          <label className="relative order-last w-full md:order-none md:w-1/3 md:max-w-68">
+            <Search className="absolute top-2.5 left-3 size-4 text-slate-400" />
+            <Input type="search" className="rounded-xl bg-slate-950/50 pl-9" aria-label="Search this folder" placeholder="Search this folder"
+              value={query} onChange={e => setQuery(e.target.value)} />
+          </label>
+          <button aria-label="Refresh backup status" title="Refresh backup status" className="p-2" onClick={refresh}>
+            <RefreshCw className={cn('size-4', backups.isFetching && 'animate-spin')} />
+          </button>
+          <div className="flex rounded-xl bg-slate-950/50 p-1">
+            {([List, LayoutGrid] as const).map((Icon,i) => <button key={i} aria-pressed={grid === !!i} aria-label={i ? 'Grid view' : 'List view'}
+              className="rounded-lg p-1.5 text-slate-300 aria-pressed:bg-slate-600 aria-pressed:text-white" onClick={() => setGrid(!!i)}>
+              <Icon className="size-4" /></button>)}
+          </div>
+        </div>
+        <div className="backup-panes">
+          <nav aria-label="Backup folders" className={cn('backup-folders', !browse && 'hidden md:block')}>
+            <h3>Locations</h3>
+            <button aria-pressed={!location} onClick={() => openFolder('')}><HardDrive />This server<span>{backups.data.length}</span></button>
+            <button aria-pressed={location === 'missing'} onClick={() => openFolder('missing')}><FolderOpen />No backup<span>{missing.length}</span></button>
+            <h3>App folders</h3>
+            {folders.map(folder => <button key={folder.id} aria-pressed={location === folder.id} onClick={() => openFolder(folder.id)}>
+              <Folder className="fill-amber-300/20 text-amber-200" />
+              <b className="min-w-0 text-left font-medium [overflow-wrap:anywhere]">{folder.name}{!folder.app && ' · Removed'}</b><span>{folder.copies.length}</span>
+            </button>)}
+          </nav>
+          <section key={location} aria-label="Folder contents" className={cn('min-w-0 px-2 pb-3', browse && 'hidden md:block')}>
+            <div className="backup-sort">
+              {(['Name', 'Created', 'Size'] as const).map(key => <button key={key} aria-pressed={sort === key}
+                onClick={() => { setDescending(sort === key ? !descending : key !== 'Name'); setSort(key); }}>
+                {key}{sort === key && (descending ? <ArrowDown /> : <ArrowUp />)}
+              </button>)}
+            </div>
+            <div className={cn('grid gap-1', grid && 'backup-grid')} onKeyDown={e => {
+              if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
+              const index = entries.indexOf(selection);
+              const next = e.key === 'Home' ? 0 : e.key === 'End' ? entries.length - 1 : index + (e.key === 'ArrowUp' ? -1 : 1);
+              if (!entries[next]) return;
+              e.preventDefault();
+              select(entries[next].id);
+              (e.currentTarget.children[next] as HTMLButtonElement).focus();
+            }}>
+              {entries.map(entry => {
+                const { copy, folder } = entry;
+                return <button className="backup-item" key={entry.id} aria-pressed={entry === selection}
+                  onClick={() => inspect(entry)} onDoubleClick={() => show({ kind: 'details', entry })}>
+                  <span>{icon(folder, grid ? 'size-11' : 'size-8')}
+                    <span className="min-w-0"><b>{folder.name}</b><small>{!folder.app ? 'Removed app' : !copy ? folder.app.status
+                      : copy.id === folder.copies[0].id ? 'Latest' : 'Earlier'}</small></span>
+                  </span>
+                  {copy ? <>
+                    <time dateTime={copy.created} title={fullDate(copy)}>{formatLocalizedDateTime(copy.created)}</time>
+                    <span>{size(copy.bytes)}</span></> : <small>No backup</small>}
+                </button>;
+              })}
+            </div>
+            {!entries.length && <div className="grid justify-items-center gap-3 p-8 text-center text-sm">
+              <FolderOpen className="size-8 text-slate-400" />
+              {query ? <button onClick={() => setQuery('')}>No matches. Clear search</button>
+                : !folders.length ? <Link to="/discover">Install an app in Discover to get started</Link>
+                : <button onClick={() => openFolder('')}>No apps here. Browse backups</button>}
+            </div>}
+          </section>
+          <aside className="backup-details hidden md:flex" aria-label="Selection details">
+            {selection ? <>
+              <div className="grid justify-items-center gap-1 text-center">
+                {icon(selection.folder, 'mb-1 size-12')}
+                <h2 className="text-lg font-semibold">{selection.folder.name}</h2>
+                <span className={selection.copy ? 'text-xs text-emerald-200' : 'text-xs text-slate-300'}>{selection.copy ? 'Local backup' : 'No backup yet'}</span>
+              </div>
+              {details(selection)}
+            </> : <p>Select a backup or app</p>}
+          </aside>
+        </div>
+        <div className="flex justify-between gap-2 border-t border-white/10 px-4 py-2.5 text-xs text-slate-300">
+          <span>{files.length} {files.length === 1 ? 'backup' : 'backups'} · {size(total)}</span>
+          {selection?.copy && <span>Copy {selection.copy.id.slice(-8)}</span>}
+        </div>
+      </section>
+    </ExtensionActionTarget>
+    <Dialog open={!!panel} onOpenChange={open => { if (!open) show(); }}>
+      {panel && <ProjectDialogContent light compact onCloseAutoFocus={event => {
+        event.preventDefault();
+        opener.current?.focus();
+      }}>
+        <ProjectDialogBody>
+          <DialogHeader>
+            <DialogTitle className="pr-6 text-xl">{panel.kind === 'help' ? 'How backups work' : panel.kind === 'choose' ? 'Choose an app'
+              : panel.kind === 'create' ? 'Back up ' + panel.app.name : panel.kind === 'details' ? panel.entry.folder.name
+              : panel.kind === 'delete' ? 'Delete this backup?' : panel.kind === 'replace' ? 'Restore app?' : 'Restore as new app'}</DialogTitle>
+            <DialogDescription>{panelCopy ? panelCopy.name + ' · ' + fullDate(panelCopy) + ' · ' + size(panelCopy.bytes) + ' · Copy ' + panelCopy.id.slice(-8)
+              : 'App settings, keys and data folders on this server'}</DialogDescription>
+          </DialogHeader>
+          {panel.kind === 'help' && <>
+            <p>Every backup adds a separate copy. You can delete a single copy or keep as many as space allows. Backups remain available even if you delete the app.</p>
+            <p>Running apps stop during the copy and restart automatically. A stopped app stays stopped.</p>
+            <div className="project-decision">Only local named volumes are included. Files inside containers and external services are excluded. Keep separate copies off the server in case the drive fails.</div>
+          </>}
+          {panel.kind === 'choose' && folders.map(folder => folder.app && <Button key={folder.id} variant="outline"
+            className="justify-start" onClick={() => show({ kind: 'create', app: folder.app! })} disabled={blocked(folder)}>
+            {icon(folder, 'size-8')} {folder.name}<span className="ml-auto text-xs">{folder.app.status}</span><ChevronRight />
+          </Button>)}
+          {panel.kind === 'details' && <div className="backup-details flex">{details(panel.entry)}</div>}
+          {panel.kind === 'create' && <>
+            <p className="project-decision">{backupNotice(panel.app)}</p><p>This adds a new backup and keeps earlier copies.</p>
+          </>}
+          {panel.kind === 'replace' && <div className="project-decision space-y-3">
+            <b>Replace the current settings and saved data for {panelFolder?.name}?</b>
+            <p>Autark saves a safety copy first. The app keeps its current access and will be unavailable during the restore.</p>
+            {panelApp && <p>{projectStopped(panelApp) ? 'The app will stay stopped.' : 'Autark will restart the app automatically.'}</p>}
+          </div>}
+          {panel.kind === 'restore' && <p className="project-decision">The restored app will be stopped and accessible only on this server. Review it in My Apps before starting. Existing apps stay untouched.</p>}
+          {panel.kind === 'delete' && <p className="rounded-xl bg-red-50 p-4 text-red-900">This permanently deletes only this backup. Other copies and the app stay untouched.</p>}
+          {failed}
+        </ProjectDialogBody>
+        <footer className="flex flex-wrap justify-end gap-2 border-t bg-white">
+          <Button variant="outline" onClick={() => show()}>{panelCopy || panel.kind === 'create' ? 'Cancel' : 'Close'}</Button>
+          {panel.kind === 'create' && <Button className="project-primary" disabled={actionDisabled}
+            onClick={() => execute({ kind: 'create', projectId: panel.app.id })}>Back up</Button>}
+          {panel.kind === 'delete' && <Button className="bg-red-700 text-white hover:bg-red-800" disabled={actionDisabled}
+            onClick={() => execute({ kind: 'delete', id: panel.copy.id })}>Delete backup</Button>}
+          {(panel.kind === 'restore' || panel.kind === 'replace') && <Button className="project-primary"
+            disabled={actionDisabled || (panel.kind === 'replace' && !panelApp)}
+            onClick={() => execute({ kind: 'restore', id: panel.copy.id, replace: panel.kind === 'replace' })}>
+            {panel.kind === 'replace' ? 'Replace and restore' : 'Restore as new app'}
+          </Button>}
+        </footer>
+      </ProjectDialogContent>}
+    </Dialog>
+  </PageShell>;
+}

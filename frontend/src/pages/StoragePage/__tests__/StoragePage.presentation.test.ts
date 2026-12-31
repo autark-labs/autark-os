@@ -20,7 +20,6 @@ function report(overrides: Partial<StorageReport> = {}): StorageReport {
     orphanedData: [],
     recommendations: [],
     installSafety: { status: 'ready', message: '', minimumRecommendedFreeBytes: 0, currentFreeBytes: 400, installAllowed: true },
-    backupDestination: null,
     checkedAt: '2026-07-02T00:00:00.000Z',
     ...overrides,
   };

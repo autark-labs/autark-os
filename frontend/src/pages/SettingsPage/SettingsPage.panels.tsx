@@ -168,9 +168,9 @@ function BackupsPanel() {
   return (
     <SettingsGroup description="App backups are manual. Make a new copy after important changes." title="Backups">
       <div className="space-y-3 p-4 text-sm leading-6">
-        <p>In My Apps, choose Manage, stop the app and open Backup &amp; export. Create an encrypted backup, download it to another device and start the app again.</p>
-        <p>Keep the password safe. To recover a copy, choose Restore app in My Apps.</p>
-        <Button asChild variant="outline"><Link to="/apps" target="_blank" rel="noopener noreferrer">Open My Apps in a new tab</Link></Button>
+        <p>Each backup keeps the app’s settings, keys and saved folders on this server. Removing an app keeps its backups.</p>
+        <p>Local copies share the server’s storage and cannot protect you from drive failure.</p>
+        <Button asChild variant="outline"><Link to="/backups">Open Backups</Link></Button>
       </div>
     </SettingsGroup>
   );

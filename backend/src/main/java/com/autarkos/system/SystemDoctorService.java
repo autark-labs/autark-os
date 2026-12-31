@@ -88,7 +88,7 @@ public class SystemDoctorService {
         String defaultDestination = runtimeLayout.runtimeRoot().resolve("backups").toAbsolutePath().normalize().toString();
         String destination = settingsRepository.backupDestination(runtimeLayout.runtimeRoot().resolve("backups")).toString();
         boolean external = !destination.equals(defaultDestination);
-        String message = external ? "Routine backups use your selected backup folder." : "Routine backups use the Autark-OS runtime drive.";
+        String message = external ? "App backups use your selected backup folder." : "App backups use the Autark-OS runtime drive.";
         String detail = external ? destination : "Same-device backups help with app mistakes, but they do not protect against drive failure.";
         return new SystemSetupModels.SystemSetupCheck(SystemCapabilityCatalog.BACKUP_DESTINATION, "Backup destination", SystemCapabilityCatalog.NEUTRAL, message, detail, "Open Backups", "/backups");
     }
