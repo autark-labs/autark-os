@@ -36,6 +36,7 @@ See the [beta scope](beta-scope.md) for what you can test now and the [Community
 - [Support policy](../SUPPORT.md): what Autark Labs can help with and when to contact an upstream app project.
 - [Security reporting](../SECURITY.md): how to report a security issue without exposing credentials publicly.
 - [Third-party notices](./third-party-notices.md): where to find the included runtime and dependency inventories.
+- The [Autark-OS brand kit](./branding/README.md) includes the logo, colors, typefaces and two animated transitions from Autark Labs to Autark-OS.
 
 ## Before You Change The Host
 
