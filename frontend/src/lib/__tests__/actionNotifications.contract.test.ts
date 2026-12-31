@@ -11,7 +11,7 @@ function source(relativePath) {
 
 test('story 9 pages route mutation feedback through shared action notification helper', () => {
   const mutationSurfaces = [
-    'src/pages/NetworkPage/NetworkPage.tsx',
+    'src/pages/NetworkPage/ReachabilityMatrix.tsx',
     'src/pages/SettingsPage/useSettingsPageController.ts',
     'src/pages/StoragePage/StoragePage.tsx',
     'src/pages/SupportPage/SupportPage.tsx',

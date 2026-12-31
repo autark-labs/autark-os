@@ -1,10 +1,10 @@
-import type { ReachabilityService } from './NetworkPage.types';
+type ReachabilityService = { id: string };
 
 const ACCESS_PATH = '/access';
-const ACCESS_TABS = new Set(['matrix', 'issues', 'devices', 'advanced']);
+const ACCESS_TABS = new Set(['matrix', 'other', 'issues', 'devices', 'advanced']);
 
 type AccessDeepLinkKind = 'managed';
-export type AccessDeepLinkTab = 'matrix' | 'issues' | 'devices' | 'advanced';
+export type AccessDeepLinkTab = 'matrix' | 'other' | 'issues' | 'devices' | 'advanced';
 
 export type AccessDeepLinkTarget = {
   id: string | null;

@@ -33,18 +33,13 @@ test('Tailscale controls share repository queries instead of owning server state
   assert.doesNotMatch(controls, /NetworkAPIClient|useEffect|setStatus|setReconciliation/);
 });
 
-test('Access page private access mutations consume action results without local access projection', () => {
-  const networkPage = source('src/pages/NetworkPage/NetworkPage.tsx');
-
-  assert.match(networkPage, /InstalledAppsAPIClient\.settingsChangePlan/);
-  assert.match(networkPage, /review\.plan\.planId/);
-  assert.doesNotMatch(networkPage, /20000|pendingReachability/);
-  assert.doesNotMatch(networkPage, /InstalledAppsAPIClient\.disablePrivateAccess/);
-  assert.match(networkPage, /syncCanonicalAppMutationResult\(queryClient, result\)/);
-  assert.match(networkPage, /invalidateNetworkQueries\(queryClient\)/);
-  assert.doesNotMatch(networkPage, /setRuntimeAppInApplicationStateCache\(queryClient, result\.app\)/);
-  assert.doesNotMatch(networkPage, /invalidateApplicationState\(queryClient\)/);
-  assert.doesNotMatch(networkPage, /appWithOptimisticPrivateAccess/);
-  assert.doesNotMatch(networkPage, /repairPrivateAccess\(app\.appId\)/);
-  assert.doesNotMatch(networkPage, /queryClient\.setQueryData<ApplicationState/);
+test('Access uses reviewed Compose jobs and waits for inventory instead of projecting a local move', () => {
+  const page = source('src/pages/NetworkPage/NetworkPage.tsx');
+  const board = source('src/pages/NetworkPage/ReachabilityMatrix.tsx');
+  assert.match(page, /applicationState\?\.projects/);
+  assert.match(board, /useAccessPreview/);
+  assert.match(board, /reviewId: review.id/);
+  assert.match(board, /useProjectAction/);
+  assert.match(board, /useAutarkOsJobsQuery/);
+  assert.doesNotMatch(page + board, /InstalledAppsAPIClient|SettingsChangeReview|<Dialog|setQueryData/);
 });

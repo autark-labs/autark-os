@@ -82,6 +82,27 @@ class ComposeControllerTests {
     }
 
     @Test
+    void accessPreviewUsesSavedConfigurationAndRequiresExplicitApproval() throws Exception {
+        var plan = preview("{\"template\":\"it-tools\"}").plan().withAddress("192.168.1.4").ownerYaml();
+        var saved = new ComposeProjects.Registration("project-a", "instance", plan, "hash", "it-tools", "rev");
+        var view = new ComposeProjects.View(saved.id(), plan.name(), "Stopped", plan.address(), plan.port(),
+                List.of(), saved.template(), plan.images(), plan.volumes(), false, null, null, List.of(), true, List.of());
+        when(state.snapshot()).thenReturn(new ApplicationState(List.of(), Instant.now(), "idle", null, null,
+                false, "", null, List.of(view)));
+        when(projects.current(eq(saved.id()), nullable(String.class))).thenReturn(saved);
+        assertThatThrownBy(() -> controller.previewAccess(saved.id(), new ComposeController.AccessChange("private", "server", true)))
+                .hasMessageContaining("Access changed");
+        var review = controller.previewAccess(saved.id(), new ComposeController.AccessChange("lan", "server", true));
+        assertThat(review.address()).isEqualTo("http://127.0.0.1:18080");
+        assertThat(review.manageYaml()).isTrue();
+        assertThatThrownBy(() -> controller.redeploy(saved.id(), new ComposeController.Approval(review.id(), false, true)))
+                .hasMessageContaining("Review");
+        verifyNoInteractions(jobs);
+        controller.redeploy(saved.id(), new ComposeController.Approval(review.id(), true, true));
+        verify(jobs).startReviewedOnce(eq(review.id()), eq("save_app_settings"), eq(saved.id()), anyList(), any());
+    }
+
+    @Test
     void permanentDeletionNeedsExplicitConfirmationOfTheCurrentApp() throws Exception {
         var plan = preview("{\"template\":\"it-tools\"}").plan();
         var saved = new ComposeProjects.Registration("project-a", "instance", plan, "hash", "it-tools", "revision");

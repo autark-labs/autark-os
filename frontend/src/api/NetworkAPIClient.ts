@@ -1,6 +1,6 @@
 import type { AutarkOsJob } from '@/types/jobs';
 import { httpClient } from './httpClient';
-import type { DeviceAccessReport, DeviceTrustMetadata, DeviceTrustUpdateRequest, NetworkDiagnosticsReport, PrivateAccessReconciliationReport, SystemSetupStatus, TailscaleConnectGuide, TailscaleDevice, TailscaleStatus } from '@/types/network';
+import type { DeviceAccessReport, DeviceTrustMetadata, DeviceTrustUpdateRequest, NetworkDiagnosticsReport, PrivateAccessReconciliationReport, TailscaleConnectGuide, TailscaleDevice, TailscaleStatus } from '@/types/network';
 
 export const NetworkAPIClient = {
   async tailscaleStatus() {
@@ -40,11 +40,6 @@ export const NetworkAPIClient = {
 
   async connectGuide() {
     const response = await httpClient.get<TailscaleConnectGuide>('/api/network/tailscale/connect-guide');
-    return response.data;
-  },
-
-  async setupStatus() {
-    const response = await httpClient.get<SystemSetupStatus>('/api/system/setup-status');
     return response.data;
   },
 };

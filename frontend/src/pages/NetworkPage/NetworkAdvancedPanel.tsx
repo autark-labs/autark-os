@@ -3,14 +3,12 @@ import { ExternalLink, Settings2 } from 'lucide-react';
 import { PageLoadError } from '@/components/autark-os/PageLoadError';
 import { StatusBadge } from '@/components/autark-os/StatusBadge';
 import { ProjectPrimaryButton } from '@/components/primitives/ProjectButtons';
-import type { NetworkDiagnosticsReport, TailscaleStatus } from '@/types/network';
-import { DiagnosticRow, InfoLine, NetworkPanel } from './NetworkPage.shared';
+import type { TailscaleStatus } from '@/types/network';
+import { InfoLine, NetworkPanel } from './NetworkPage.shared';
 
 export function NetworkAdvancedPanel({
-  diagnostics,
   tailscale,
 }: {
-  diagnostics: NetworkDiagnosticsReport | null;
   tailscale: TailscaleStatus | null;
 }) {
   const connected = Boolean(tailscale?.connected);
@@ -29,7 +27,7 @@ export function NetworkAdvancedPanel({
           {privateSetupReady ? (
             <div className="grid gap-3">
               <InfoLine label="Private DNS" value={tailscale?.dnsName || 'Using Tailscale IP'} />
-              <p className="text-sm">Choose app access in the Matrix tab</p>
+              <p className="text-sm">Choose who can connect from the Apps tab.</p>
             </div>
           ) : (
             connected ? (
@@ -62,18 +60,6 @@ export function NetworkAdvancedPanel({
           <InfoLine label="Device" value={tailscale?.deviceName || 'Autark-OS'} />
         </div>
       </NetworkPanel>
-
-      <NetworkPanel
-        className="xl:col-span-2"
-        description="Full network and app-link diagnostics."
-        title="All checks"
-      >
-        <div className="grid gap-2 md:grid-cols-2">
-          {(diagnostics?.checks || []).map((item) => <DiagnosticRow item={item} key={item.id} />)}
-          {(diagnostics?.appChecks || []).map((item) => <DiagnosticRow item={item} key={item.id} />)}
-          {!diagnostics && <p className="text-sm text-sky-100/70">No diagnostics are available yet.</p>}
-        </div>
-      </NetworkPanel>
     </div>
   );
 }
@@ -98,7 +84,7 @@ function OnboardingGuide({ installed }: { installed: boolean }) {
   return (
     <div className="grid gap-3 text-sm">
       <h3 className="font-bold">{headline}</h3>
-      <p>After sign-in, Autark-OS automatically creates missing links for apps already set to private access. Your Tailscale rules control who can connect.</p>
+      <p>After sign-in, move an app to Tailscale to create its private link. Your Tailscale rules control who can connect.</p>
       {enrollmentUrl ? (
         <>
           <p>Sign in and approve this server in the new tab. Return here to check the connection.</p>

@@ -25,7 +25,7 @@ test('app mutation results are synchronized through one canonical app-state help
 test('app-affecting repositories use canonical app-state synchronization after mutations', () => {
   const backupRepository = source('src/repositories/backupRepository.ts');
   const discoverRepository = source('src/repositories/discoverRepository.ts');
-  const networkPage = source('src/pages/NetworkPage/NetworkPage.tsx');
+  const networkPage = source('src/pages/NetworkPage/ReachabilityMatrix.tsx');
 
   assert.match(backupRepository, /syncCanonicalAppMutationResult/);
   assert.match(backupRepository, /useBackupAction[\s\S]*syncCanonicalAppMutationResult\(queryClient, job\)/);
@@ -33,8 +33,7 @@ test('app-affecting repositories use canonical app-state synchronization after m
   assert.match(discoverRepository, /syncCanonicalAppMutationResult/);
   assert.match(discoverRepository, /useProjectAction[\s\S]*syncCanonicalAppMutationResult\(client, job\)/);
 
-  assert.match(networkPage, /syncCanonicalAppMutationResult/);
-  assert.match(networkPage, /syncCanonicalAppMutationResult\(queryClient, result\)/);
+  assert.match(networkPage, /useProjectAction/);
   assert.doesNotMatch(networkPage, /setRuntimeAppInApplicationStateCache\(queryClient, result\.app\)/);
 });
 

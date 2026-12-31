@@ -1,5 +1,4 @@
 import type { LucideIcon } from 'lucide-react';
-import type { AppRuntimeView } from '@/types/app';
 
 export type NetworkNodeStatus = 'connected' | 'warning' | 'neutral';
 
@@ -25,26 +24,4 @@ export type NetworkDeviceView = {
   operatingSystem: string;
   status: NetworkNodeStatus;
   statusLabel: string;
-};
-
-export type ReachabilityZoneId = 'local' | 'lan' | 'tailnet' | 'public';
-
-export type ReachabilityTypeFilter = 'managed' | 'attention';
-
-export type ReachabilityService = {
-  reviewHref?: string;
-  id: string;
-  type: 'managed-app';
-  app: AppRuntimeView | null;
-  label: string;
-  detail: string;
-  zone: ReachabilityZoneId;
-  openUrl: string | null;
-  status: NetworkNodeStatus;
-  statusLabel: string;
-  draggable: boolean;
-  issue: string | null;
-  privateUrl: string | null;
-  localUrl: string | null;
-  iconUrl: string | null;
 };

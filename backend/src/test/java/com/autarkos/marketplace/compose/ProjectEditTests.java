@@ -129,6 +129,48 @@ class ProjectEditTests {
     }
 
     @Test
+    void accessOnlyEditsLeaveStoppedAndNeverStartedAppsOffline() throws Exception {
+        var original = Files.readString(dir.resolve(".env"));
+        var lan = saved.plan().withAddress("192.168.0.20");
+        projects.redeploy(ID, saved.revision(), lan, true);
+        assertThat(Files.readString(dir.resolve("compose.yaml"))).contains("192.168.0.20:18080:7745");
+        when(inventory.requireFresh()).thenReturn(DockerInventorySnapshot.available(Instant.now(), "instance",
+                List.of(container("inventory", "Exited (0) 2 seconds ago", DockerResourceOwnership.OWNED))));
+        routes();
+        var privatePlan = projects.access.preview(lan.withAddress("127.0.0.1"), lan);
+        projects.redeploy(ID, projects.current(ID, null).revision(), privatePlan, true);
+        assertThat(projects.current(ID, null).plan().privateUrl()).isEqualTo(URL);
+        assertThat(Files.readString(dir.resolve(".env"))).isEqualTo(original);
+        verify(tailscale, never()).serveHttps(anyInt());
+        verifyNoInteractions(docker);
+    }
+
+    @Test
+    void accessReviewRechecksStatusAndChangesOnlyTheWebBinding() throws Exception {
+        var lan = saved.plan().withAddress("192.168.0.20");
+        assertThat(lan.editableYaml()).isEqualTo(saved.plan().editableYaml());
+        assertThat(lan.ownerYaml().withAddress("127.0.0.1").ownerManaged()).isTrue();
+        assertThatThrownBy(() -> projects.redeploy(ID, saved.revision(), lan, false)).hasMessageContaining("status changed");
+        when(inventory.requireFresh()).thenReturn(running("127.0.0.1:18080->7745/tcp"));
+        assertThatThrownBy(() -> projects.redeploy(ID, saved.revision(), lan, true)).hasMessageContaining("status changed");
+        when(docker.up(any(), eq(project))).thenReturn(OK);
+        projects.redeploy(ID, saved.revision(), lan, false);
+        verify(docker).up(dir.resolve("compose.yaml"), project);
+        verify(docker, never()).pull(any(), any());
+        assertThatThrownBy(() -> projects.redeploy(ID, saved.revision(), saved.plan(), false)).hasMessageContaining("Settings changed");
+    }
+
+    @Test
+    void switchingToPrivateOnLoopbackChangesOnlyTheProxy() throws Exception {
+        routes();
+        when(inventory.requireFresh()).thenReturn(running("127.0.0.1:18080->7745/tcp"));
+        when(tailscale.serveHttps(18080)).thenReturn(new TailscaleServeResult(true, URL, "", List.of()));
+        projects.redeploy(ID, saved.revision(), projects.access.preview(saved.plan(), null), false);
+        verify(tailscale).serveHttps(18080);
+        verifyNoInteractions(docker);
+    }
+
+    @Test
     void privateLinkFollowsRedeployStopAndStartWithoutOpeningLan() throws Exception {
         routes();
         var plan = projects.access.preview(saved.plan(), null);

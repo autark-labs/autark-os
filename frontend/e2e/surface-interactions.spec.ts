@@ -5,16 +5,10 @@ test('reviewed private-access job feedback keeps private URLs out of notificatio
   await installMockApi(page, 'ready');
   await page.goto('/access');
   const state = await page.evaluate(async () => (await fetch('/api/application-state')).json());
-  const application = state.applications.find((entry: { id: string }) => entry.id === 'vaultwarden');
-  const app = application.runtime;
+  const app = state.projects[0];
   const privateUrl = 'https://fixture-private-host.tail123.ts.net';
-  app.settings.desiredAccessMode = 'network';
-  app.settings.tailscaleEnabled = false;
-  app.desiredAccess.mode = 'network';
-  app.accessRoute.privateLinkStatus = 'not_configured';
-  app.accessRoute.privateUrl = '';
-  app.observedAccess.privateLinkStatus = 'not_configured';
-  app.observedAccess.privateUrl = '';
+  app.privateAccess = false;
+  app.privateUrl = null;
   let saved: { title: string; message: string } | undefined;
   await page.route('**/api/application-state*', route => route.fulfill({ json: state }));
   await page.route('**/api/activity/notifications', route => {
@@ -22,27 +16,21 @@ test('reviewed private-access job feedback keeps private URLs out of notificatio
     return route.fulfill({ json: { id: 991, ...saved } });
   });
   await page.route('**/api/jobs', route => route.fulfill({ json: [] }));
-  await page.route('**/api/apps/vaultwarden/settings-plan', route => route.fulfill({ json: { planId: 'access-review', headline: 'Review access', summary: 'LAN to private only; restart required.', saveAllowed: true, changes: [], warnings: [], blockedReasons: [] } }));
-  await page.route('**/api/apps/vaultwarden/settings', route => {
-    app.settings.desiredAccessMode = 'private';
-    app.settings.tailscaleEnabled = true;
-    app.accessRoute.privateLinkStatus = 'verified';
-    app.accessRoute.privateUrl = privateUrl;
-    app.accessRoute.primaryOpenUrl = privateUrl;
-    application.availableActions.find((action: { id: string }) => action.id === 'open').href = privateUrl;
-    return route.fulfill({ json: { jobId: 'private-review', type: 'save_app_settings', subjectId: 'vaultwarden', status: 'succeeded', currentStep: 'verified', steps: [{ id: 'verified', status: 'succeeded', label: 'Private link verified', message: 'Vaultwarden is available through its private HTTPS link. Use Open app to connect.' }], createdAt: '2026-10-10T12:00:00Z', updatedAt: '2026-10-10T12:00:00Z' } });
+  await page.route('**/project-example/access-preview', route => route.fulfill({ json: { id: 'review', address: privateUrl, manageYaml: false } }));
+  await page.route('**/project-example/redeploy', route => {
+    app.privateAccess = true;
+    app.privateUrl = privateUrl;
+    return route.fulfill({ json: { jobId: 'private-review', type: 'save_app_settings', subjectId: app.id, status: 'succeeded', steps: [] } });
   });
   await page.reload();
-  const service = page.getByRole('button', { name: /^Review Vaultwarden/ });
-  await service.click();
-  await service.locator('xpath=ancestor::*[@id][1]').getByRole('button', { name: 'Details and actions', exact: true }).click();
-  await page.getByRole('group', { name: /^Security posture for Vaultwarden/ }).getByRole('radio', { name: 'Private', exact: true }).click();
-  await page.getByRole('button', { name: 'Save settings', exact: true }).click();
-  await expect(page.locator('[data-sonner-toast]')).toContainText('Vaultwarden is available through its private HTTPS link');
-  await expect(page.locator('[data-sonner-toast]')).not.toContainText('fixture-private-host');
+  await page.getByRole('button', { name: 'Change access for Vaultwarden' }).click();
+  await page.getByRole('article').getByRole('button', { name: 'Tailscale', exact: true }).click();
+  await page.getByRole('button', { name: 'Apply change' }).click();
+  await expect(page.getByRole('link', { name: 'Open Vaultwarden' })).toHaveAttribute('href', privateUrl);
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'fixture-private-host' })).toHaveCount(0);
   // Durable jobs own history; do not duplicate their results in browser notification records.
   expect(saved).toBeUndefined();
-  await page.goto('/apps?focus=managed%3Avaultwarden&panel=manage');
+  await page.goto('/apps?focus=managed%3Aproject-example&panel=manage');
   await expect(page.getByRole('link', { name: 'Open app', exact: true }).last()).toHaveAttribute('href', privateUrl);
 });
 
@@ -327,7 +315,7 @@ test('Tailscale reconciliation failure is not reported as zero ready links', asy
   await page.getByRole('button', { name: 'Check again', exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText('Private links: 1 ready');
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('heading', { name: 'Reachability matrix', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Home network', exact: true })).toBeVisible();
   failing = true;
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Tailscale: Links stale', exact: true })).toBeVisible();
@@ -339,9 +327,8 @@ test('Tailscale reconciliation failure is not reported as zero ready links', asy
   await page.keyboard.press('Escape');
   await expect(staleLinks).toHaveCount(0);
   await expect(staleTrigger).toBeFocused();
-  await page.getByRole('button', { name: 'Links stale', exact: true }).click();
-  await expect(page.getByRole('dialog')).toContainText('Showing the last confirmed links.');
-  await page.keyboard.press('Escape');
+  await expect(page.getByText('Some network checks are unavailable. Refresh to try again.')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   failing = false;
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Tailscale: Signed in', exact: true })).toBeVisible();
@@ -368,8 +355,8 @@ test('Ambiguous Tailscale mappings stay untouched with an ownership explanation'
   const mutations: string[] = [];
   page.on('request', request => { if (request.method() === 'DELETE') mutations.push(request.url()); });
   await page.goto('/access');
-  await page.getByRole('button', { name: '1 unused link', exact: true }).click();
-  await expect(page.getByRole('dialog')).toContainText('Ownership could not be confirmed');
+  await page.getByRole('tab', { name: /^Issues/ }).click();
+  await expect(page.getByRole('tabpanel')).toContainText('Ownership could not be confirmed');
   await expect(page.getByRole('button', { name: 'Remove stale link', exact: true })).toHaveCount(0);
   expect(mutations).toEqual([]);
 });

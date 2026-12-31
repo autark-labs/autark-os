@@ -1,601 +1,382 @@
+import { useEffect, useRef, useState } from 'react';
+import { ArrowUpRight, Copy, GripVertical, LoaderCircle, Network, Server, Wifi } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { applicationDeepLinkForManagedApp } from '@/pages/ApplicationsPage/extensions/ApplicationsPage.deepLinks';
-import { AppBrowserLink } from '@/components/autark-os/AppBrowserLink';
-import { CheckCircle2, CircleAlert, Copy, ExternalLink, GripVertical, Lock, Router, Server, ShieldAlert, ShieldCheck } from 'lucide-react';
-import type { DragEvent } from 'react';
-import { useEffect, useState } from 'react';
+import { apiErrorMessage } from '@/api/httpClient';
 import { DisabledAction } from '@/components/autark-os/DisabledAction';
-import { MetadataBadge } from '@/components/autark-os/MetadataBadge';
-import { StatusBadge, type StatusBadgeTone } from '@/components/autark-os/StatusBadge';
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { ProjectDarkControlButton, ProjectOpenButton } from '@/components/primitives/ProjectButtons';
-import { semanticStatusVariants } from '@/components/primitives/SemanticVariants';
-import { cn } from '@/lib/utils';
-import type { ReachabilityService, ReachabilityZoneId } from './extensions/NetworkPage.types';
-import { NetworkInset, NetworkPanel } from './NetworkPage.shared';
+import { ProjectIcon } from '@/components/autark-os/ProjectIcon';
+import { ProjectPrimaryButton } from '@/components/primitives/ProjectButtons';
+import { showActionNotification } from '@/lib/actionNotifications';
+import { copyText } from '@/lib/copyText';
+import { useAccessPreview, useProjectAction, useProjectCatalog } from '@/repositories/discoverRepository';
+import { activeJobs, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
+import { projectStopped, projectZone, type ProjectAudience, type ProjectView } from '@/types/compose';
+import { applicationDeepLinkForManagedApp } from '../ApplicationsPage/extensions/ApplicationsPage.deepLinks';
 
-type Zone = {
-  id: ReachabilityZoneId;
-  title: string;
-  summary: string;
-  emptyText: string;
-  icon: typeof Server;
-  droppable: boolean;
-  warning?: boolean;
-};
-
-const zones: Zone[] = [
-  {
-    id: 'local',
-    title: 'This Server',
-    summary: 'Keep the service closest to this device.',
-    emptyText: 'No server-only services',
+const zones = {
+  server: {
+    name: 'This server',
     icon: Server,
-    droppable: true,
+    hint: 'Only on the computer running Autark-OS.',
+    color: 'border-cyan-300/25 bg-cyan-400/10 text-cyan-200',
   },
-  {
-    id: 'lan',
-    title: 'Home Network / LAN',
-    summary: 'Useful from devices on this LAN.',
-    emptyText: 'No home-network services',
-    icon: Router,
-    droppable: true,
+  lan: {
+    name: 'Home network',
+    icon: Wifi,
+    hint: 'Anyone on your home network can connect over HTTP.',
+    color: 'border-orange-300/25 bg-orange-400/10 text-orange-200',
   },
-  {
-    id: 'tailnet',
-    title: 'Private / Tailscale',
-    summary: 'Private links for trusted Tailscale devices.',
-    emptyText: 'No private services yet',
-    icon: ShieldCheck,
-    droppable: true,
+  private: {
+    name: 'Tailscale',
+    icon: Network,
+    hint: 'Only devices allowed by your Tailscale rules.',
+    color: 'border-violet-300/30 bg-violet-400/10 text-violet-200',
   },
-  {
-    id: 'public',
-    title: 'Open Internet',
-    summary: 'Monitored only. Public publishing is not enabled here.',
-    emptyText: 'Public access is off',
-    icon: ShieldAlert,
-    droppable: false,
-    warning: true,
-  },
-];
+};
+const audiences = Object.keys(zones) as ProjectAudience[];
 
-export function ReachabilityMatrix({
-  className,
-  copiedLinkKey,
-  focusedServiceId,
-  items,
-  loadingServiceIds,
-  onCopyLink,
-  onFocusService,
-  onMoveService,
+type Move = { id: string; from: ProjectAudience; to: ProjectAudience; stopped: boolean };
+
+async function copyAddress(url: string) {
+  const result = await copyText(url);
+  showActionNotification(
+    result.ok
+      ? { ok: true, severity: 'success', title: 'Link copied', message: 'Ready to paste.' }
+      : { ok: false, severity: 'warning', title: 'Copy unavailable', message: result.message },
+  );
+}
+
+function AccessChange({
+  app,
+  move,
+  preview,
+  cancel,
+  disabled,
 }: {
-  className?: string;
-  copiedLinkKey: string | null;
-  focusedServiceId: string | null;
-  items: ReachabilityService[];
-  loadingServiceIds: Record<string, boolean>;
-  onCopyLink: (serviceId: string, linkKind: 'local' | 'private', url: string | null) => void;
-  onFocusService: (service: ReachabilityService) => void;
-  onMoveService: (service: ReachabilityService, zone: ReachabilityZoneId | 'lan-and-private') => void;
+  app: ProjectView;
+  move: Move;
+  preview: ReturnType<typeof useAccessPreview>;
+  cancel: () => void;
+  disabled: boolean;
 }) {
-  const [draggedServiceId, setDraggedServiceId] = useState<string | null>(null);
-  const [activeDropZone, setActiveDropZone] = useState<ReachabilityZoneId | null>(null);
-  const [mobileZone, setMobileZone] = useState<ReachabilityZoneId>('tailnet');
-  const counts = new Map<ReachabilityZoneId, number>();
-  zones.forEach((zone) => counts.set(zone.id, items.filter((item) => item.zone === zone.id).length));
-  const draggedService = items.find((item) => item.id === draggedServiceId) ?? null;
+  const apply = useProjectAction();
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    panel.current?.focus({ preventScroll: true });
+    panel.current?.scrollIntoView({
+      block: 'center',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
+  }, [move]);
+
+  const review = preview.data;
+  const failed = preview.error || apply.error;
+  const changed = projectZone(app) !== move.from || projectStopped(app) !== move.stopped;
+  const blocked = disabled || changed || !review || apply.isPending || !!failed;
+  const reason = changed
+    ? 'App status changed. Choose access again.'
+    : disabled
+      ? 'Wait for a current app status.'
+      : failed
+        ? apiErrorMessage(failed)
+        : apply.isPending
+          ? 'Saving access…'
+          : 'Checking access…';
+
+  return (
+    <div
+      role="group"
+      aria-label={'Confirm access for ' + app.name}
+      ref={panel}
+      tabIndex={-1}
+      className="grid gap-2 rounded-xl bg-sky-50 p-4 text-sm text-slate-900 shadow-md outline-none [overflow-wrap:anywhere]"
+      onKeyDown={e => {
+        if (e.key === 'Escape' && !apply.isPending) cancel();
+      }}
+    >
+      <strong>{app.name}</strong>
+      <p className="text-xs font-semibold">
+        {zones[move.from].name} → {zones[move.to].name}
+      </p>
+      <p>{zones[move.to].hint}</p>
+      <p className="text-xs">
+        {move.stopped
+          ? 'The app stays stopped until you start it.'
+          : move.to === 'lan' || move.from === 'lan'
+            ? 'The app may briefly restart.'
+            : 'No restart needed.'}
+      </p>
+      {review && <code className="text-xs">{review.address}</code>}
+      {blocked && (
+        <p role={failed ? 'alert' : 'status'} className="text-xs font-medium">
+          {reason}
+        </p>
+      )}
+      {failed && move.to === 'private' && (
+        <Link className="underline" to="/access?tab=advanced">
+          Check Tailscale setup
+        </Link>
+      )}
+      <div className="mt-1 flex flex-wrap items-center justify-end gap-2">
+        <button className="cursor-pointer p-2 font-medium" disabled={apply.isPending} onClick={cancel}>
+          Cancel
+        </button>
+        <DisabledAction disabled={blocked} reason={reason}>
+          <ProjectPrimaryButton
+            size="sm"
+            disabled={blocked}
+            onClick={() => {
+              if (blocked || !review) return;
+              apply.mutate(
+                { projectId: app.id, reviewId: review.id, manageYaml: review.manageYaml },
+                {
+                  onSuccess: cancel,
+                },
+              );
+            }}
+          >
+            Apply change
+          </ProjectPrimaryButton>
+        </DisabledAction>
+      </div>
+    </div>
+  );
+}
+
+function AppAddress({ app, zone }: { app: ProjectView; zone: ProjectAudience }) {
+  const url = zone === 'private' ? app.privateUrl : app.address && 'http://' + app.address + ':' + app.port;
+  if (app.accessIssue) return <p className="text-xs text-amber-200">{app.accessIssue}</p>;
+  if (!url || app.status !== 'Running') return null;
+  return (
+    <div className="flex items-center gap-1 border-t border-white/10 pt-1 text-slate-200">
+      <button
+        className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 py-2 text-xs hover:text-white"
+        aria-label={'Copy address for ' + app.name}
+        title={url}
+        onClick={() => void copyAddress(url)}
+      >
+        <Copy className="size-3.5 shrink-0" />
+        <span className="truncate">{url.replace(/^https?:\/\//, '')}</span>
+      </button>
+      {zone !== 'server' && (
+        <a
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          draggable={false}
+          aria-label={'Open ' + app.name}
+          title={zone === 'lan' ? 'Open on the home network' : 'Open via Tailscale'}
+          className="rounded-lg bg-white/5 p-2 hover:bg-white/15"
+        >
+          <ArrowUpRight className="size-4" />
+        </a>
+      )}
+    </div>
+  );
+}
+
+type Props = { projects: ProjectView[]; stale: boolean; focus: string | null };
+
+export function ReachabilityMatrix({ projects, stale, focus }: Props) {
+  const [expanded, expand] = useState<string | null>(focus);
+  const preview = useAccessPreview();
+  const move = preview.variables;
+  const [drag, setDrag] = useState<ProjectView>();
+  const [over, setOver] = useState<ProjectAudience>();
+  const templates = useProjectCatalog().data;
+  const jobs = activeJobs(useAutarkOsJobsQuery().data);
+  const moving = projects.find(app => app.id === move?.id);
+  const busy = (app: ProjectView) => jobs.some(job => job.subjectId === app.id);
+  const blocked = (app: ProjectView) => stale || busy(app) || !(projectStopped(app) || app.status === 'Running');
 
   useEffect(() => {
-    if (!focusedServiceId) {
-      return;
-    }
-    window.setTimeout(() => {
-      document.getElementById(reachabilityServiceElementId(focusedServiceId))?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'nearest',
-        inline: 'nearest',
-      });
-    }, 80);
-  }, [focusedServiceId, items]);
+    if (focus) document.getElementById('access-' + focus)?.scrollIntoView({ block: 'center' });
+  }, [focus]);
 
-  useEffect(() => {
-    const focusedService = items.find((item) => item.id === focusedServiceId);
-    if (focusedService) {
-      setMobileZone(focusedService.zone);
-    }
-  }, [focusedServiceId, items]);
-
-  function handleDragStart(event: DragEvent<HTMLElement>, service: ReachabilityService) {
-    if (!service.draggable || loadingServiceIds[service.id]) {
-      event.preventDefault();
-      return;
-    }
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', service.id);
-    setDraggedServiceId(service.id);
+  function choose(app: ProjectView, to: ProjectAudience) {
+    const from = projectZone(app);
+    if (!from || from === to || blocked(app)) return;
+    expand(null);
+    preview.mutate({ id: app.id, from, to, stopped: projectStopped(app) });
   }
 
-  function handleDragOver(event: DragEvent<HTMLElement>, zone: Zone) {
-    if (!zone.droppable) {
-      return;
-    }
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    setActiveDropZone(zone.id);
+  function cancel() {
+    preview.reset();
+    document.getElementById('access-' + move?.id)?.focus();
   }
 
-  function handleDragEnter(event: DragEvent<HTMLElement>, zone: Zone) {
-    if (!zone.droppable) {
-      return;
-    }
-    event.preventDefault();
-    setActiveDropZone(zone.id);
-  }
-
-  function handleDragLeave(event: DragEvent<HTMLElement>, zone: Zone) {
-    if (activeDropZone !== zone.id || event.currentTarget.contains(event.relatedTarget as Node | null)) {
-      return;
-    }
-    setActiveDropZone(null);
-  }
-
-  function handleDrop(event: DragEvent<HTMLElement>, zone: Zone) {
-    event.preventDefault();
-    setActiveDropZone(null);
-    setDraggedServiceId(null);
-    if (!zone.droppable) {
-      return;
-    }
-    const serviceId = event.dataTransfer.getData('text/plain');
-    const service = items.find((item) => item.id === serviceId);
-    if (!service || service.zone === zone.id || !service.draggable) {
-      return;
-    }
-    onMoveService(service, zone.id);
-  }
-
-  function handleDragEnd() {
-    setActiveDropZone(null);
-    setDraggedServiceId(null);
+  function endDrag() {
+    setDrag(undefined);
+    setOver(undefined);
   }
 
   return (
-    <NetworkPanel
-      action={<MetadataBadge>{items.length} services</MetadataBadge>}
-      className={cn('min-h-0 overflow-hidden xl:grid-rows-[auto_minmax(0,1fr)]', className)}
-      description="On a phone, choose an access zone and use Details and actions to change a managed app. On desktop, you can also drag managed apps between zones."
-      title="Reachability matrix"
-    >
-      <Tabs className="grid gap-3 xl:hidden" onValueChange={(value) => setMobileZone(value as ReachabilityZoneId)} value={mobileZone}>
-        <TabsList className="grid w-full grid-cols-2 gap-1 rounded-xl border border-sky-400/20 bg-slate-900 p-1 group-data-horizontal/tabs:h-auto" variant="default">
-          {zones.map((zone) => <TabsTrigger className="min-h-10 px-2 text-xs text-sky-100/70 data-active:bg-cyan-300/15 data-active:text-cyan-100" key={zone.id} value={zone.id}>{mobileZoneLabel(zone.id)}</TabsTrigger>)}
-        </TabsList>
-        {zones.map((zone) => (
-          <TabsContent key={zone.id} value={zone.id}>
-            <MobileReachabilityZone
-              copiedLinkKey={copiedLinkKey}
-              focusedServiceId={focusedServiceId}
-              loadingServiceIds={loadingServiceIds}
-              onCopyLink={onCopyLink}
-              onFocusService={onFocusService}
-              onMoveService={onMoveService}
-              serviceCount={counts.get(zone.id) ?? 0}
-              services={items.filter((item) => item.zone === zone.id)}
-              zone={zone}
-            />
-          </TabsContent>
-        ))}
-      </Tabs>
-
-      <div className="hidden gap-3 xl:min-h-0 xl:flex-1 xl:grid xl:grid-cols-4 xl:overflow-hidden">
-        {zones.map((zone) => {
-          const Icon = zone.icon;
-          const zoneItems = items.filter((item) => item.zone === zone.id);
-          const showGhost = Boolean(draggedService && activeDropZone === zone.id && draggedService.zone !== zone.id && zone.droppable);
+    <>
+      <p className="flex items-center gap-1 text-xs text-slate-300">
+        <GripVertical className="hidden size-4 md:block" />
+        <span className="hidden md:inline">Drag an app to another column or select it to change access.</span>
+        <span className="md:hidden">Tap an app to change access.</span>
+      </p>
+      <div className="grid items-stretch gap-4 lg:grid-cols-3">
+        {audiences.map(zone => {
+          const { name, icon: Icon, color, hint } = zones[zone];
+          const apps = projects.filter(app => projectZone(app) === zone);
+          const allowed = drag && projectZone(drag) !== zone;
           return (
             <section
-              aria-label={zone.title}
-              className={cn(
-                'flex min-h-[22rem] flex-col gap-2 rounded-xl border p-3 transition-colors',
-                'xl:min-h-0 xl:overflow-hidden xl:overscroll-contain xl:[contain:layout_paint]',
-                zone.warning ? 'border-orange-400/30 bg-orange-500/10' : 'border-sky-400/25 bg-slate-800',
-                activeDropZone === zone.id && zone.droppable && 'border-cyan-300/60 bg-slate-700/80',
-              )}
-              key={zone.id}
-              onDragEnter={(event) => handleDragEnter(event, zone)}
-              onDragLeave={(event) => handleDragLeave(event, zone)}
-              onDragOver={(event) => handleDragOver(event, zone)}
-              onDrop={(event) => handleDrop(event, zone)}
+              key={zone}
+              aria-label={name}
+              className={
+                'min-w-0 space-y-3 rounded-2xl border p-3 sm:p-4 ' +
+                color +
+                (allowed && over === zone ? ' ring-2 ring-current' : '')
+              }
+              onDragOver={e => {
+                if (allowed) {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  setOver(zone);
+                }
+              }}
+              onDragLeave={e => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(undefined);
+              }}
+              onDrop={e => {
+                e.preventDefault();
+                if (allowed) choose(drag, zone);
+                endDrag();
+              }}
             >
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 gap-2">
-                  <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg border', zone.warning ? 'border-orange-400/30 bg-orange-500/10 text-orange-100' : 'border-sky-400/25 bg-slate-900 text-cyan-100')}>
-                    <Icon className="size-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-bold text-slate-50">{zone.title}</h3>
-                    <p className="mt-0.5 text-xs leading-5 text-sky-100/60">{zone.summary}</p>
-                  </div>
-                </div>
-                <StatusBadge className="shrink-0" tone={zone.warning && counts.get(zone.id) ? 'danger' : 'neutral'}>
-                  {zone.warning && !counts.get(zone.id) ? 'Off' : counts.get(zone.id)}
-                </StatusBadge>
+              <div className="flex items-center gap-2">
+                <Icon className="size-8 rounded-xl bg-white/5 p-1.5" />
+                <h2 className="text-lg font-semibold tracking-tight">{name}</h2>
+                <span className="ml-auto rounded-lg bg-white/5 px-2.5 py-1 text-xs font-bold">{apps.length}</span>
               </div>
-
-              <div className="grid gap-2 xl:min-h-0 xl:flex-1 xl:auto-rows-max xl:content-start xl:items-start xl:overflow-y-auto xl:overscroll-contain xl:pr-1 xl:[contain:layout_paint]">
-                {showGhost && draggedService && <GhostReachabilityCard service={draggedService} />}
-                {zoneItems.length === 0 && !showGhost ? (
-                  <div className="rounded-lg border border-dashed border-sky-400/20 px-3 py-4 text-center text-sm text-sky-100/70">
-                    {zone.emptyText}
-                  </div>
-                ) : (
-                  zoneItems.map((service) => (
-                    <ReachabilityCard
-                      copiedLinkKey={copiedLinkKey}
-                      key={service.id}
-                      focused={focusedServiceId === service.id}
-                      loading={Boolean(loadingServiceIds[service.id])}
-                      onCopyLink={onCopyLink}
-                      onDragEnd={handleDragEnd}
-                      onDragStart={handleDragStart}
-                      onFocusService={onFocusService}
-                      onMoveService={onMoveService}
-                      service={service}
-                    />
-                  ))
-                )}
-              </div>
+              <p className="text-[13px] leading-5 text-slate-200 lg:min-h-10">{hint}</p>
+              {moving && move?.to === zone && (
+                <AccessChange
+                  key={moving.id}
+                  app={moving}
+                  move={move}
+                  preview={preview}
+                  disabled={blocked(moving)}
+                  cancel={cancel}
+                />
+              )}
+              {!apps.length && move?.to !== zone && (
+                <p className="rounded-xl border border-dashed border-white/15 px-2 py-6 text-center text-sm text-slate-300">
+                  {allowed ? 'Drop here to review' : 'No apps here'}
+                </p>
+              )}
+              {apps.map(app => {
+                const open = expanded === app.id;
+                const canDrag = !blocked(app) && !moving;
+                const pending = busy(app);
+                return (
+                  <article
+                    key={app.id}
+                    draggable={canDrag}
+                    aria-label={app.name}
+                    onDragStart={e => {
+                      if (!canDrag) {
+                        e.preventDefault();
+                        return;
+                      }
+                      e.dataTransfer.effectAllowed = 'move';
+                      e.dataTransfer.setData('text/plain', app.name);
+                      setDrag(app);
+                    }}
+                    onDragEnd={endDrag}
+                    className={
+                      'space-y-2 rounded-2xl border border-white/10 bg-slate-900/85 p-3 text-white shadow-sm ' +
+                      (drag?.id === app.id ? 'opacity-50' : open || moving?.id === app.id ? 'ring-1 ring-sky-200' : '')
+                    }
+                  >
+                    <button
+                      id={'access-' + app.id}
+                      aria-label={'Change access for ' + app.name}
+                      aria-expanded={open}
+                      className="flex w-full min-w-0 cursor-pointer items-center gap-3 text-left"
+                      onClick={() => expand(open ? null : app.id)}
+                    >
+                      <ProjectIcon
+                        name={app.name}
+                        template={templates?.find(t => t.id === app.template)}
+                        className="pointer-events-none size-10"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <strong className="block truncate font-semibold">{app.name}</strong>
+                        <span role="status" className="flex items-center gap-1.5 text-xs text-slate-300">
+                          {pending ? (
+                            <LoaderCircle className="size-3 animate-spin" />
+                          ) : (
+                            <span
+                              className={
+                                'size-1.5 rounded-full ' +
+                                (app.accessIssue
+                                  ? 'bg-amber-300'
+                                  : app.status === 'Running'
+                                    ? 'bg-emerald-300'
+                                    : 'bg-slate-400')
+                              }
+                            />
+                          )}
+                          {pending ? 'Updating…' : app.status}
+                        </span>
+                      </span>
+                      {canDrag && <GripVertical className="hidden size-4 cursor-grab text-slate-400 lg:block" />}
+                    </button>
+                    <AppAddress app={app} zone={zone} />
+                    {open && (
+                      <div className="grid gap-2 rounded-xl bg-sky-50 p-3 text-sm text-slate-900">
+                        {blocked(app) || moving ? (
+                          <p>
+                            {stale
+                              ? 'Refresh app status first.'
+                              : moving
+                                ? 'Finish the pending access change first.'
+                                : pending
+                                  ? 'Wait for the current task to finish.'
+                                  : 'Check the services in My Apps first.'}
+                          </p>
+                        ) : (
+                          <>
+                            <strong>Move to</strong>
+                            {audiences
+                              .filter(to => to !== zone)
+                              .map(to => (
+                                <button
+                                  key={to}
+                                  className="cursor-pointer rounded-lg border border-slate-300 bg-white px-3 py-2 text-left font-medium hover:bg-sky-100"
+                                  onClick={() => choose(app, to)}
+                                >
+                                  {zones[to].name}
+                                </button>
+                              ))}
+                          </>
+                        )}
+                        <details className="text-xs [overflow-wrap:anywhere]">
+                          <summary className="cursor-pointer py-1 font-medium">Technical details</summary>
+                          <p>
+                            HTTP · {app.address}:{app.port}
+                          </p>
+                          {app.privateUrl && <p>{app.privateUrl}</p>}
+                          {app.services.map(service => (
+                            <p key={service}>{service}</p>
+                          ))}
+                          {app.ownerManaged && <p>Your custom Compose settings are preserved.</p>}
+                        </details>
+                        <Link className="font-medium underline" to={applicationDeepLinkForManagedApp(app.id)}>
+                          Manage app
+                        </Link>
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
             </section>
           );
         })}
       </div>
-    </NetworkPanel>
+    </>
   );
-}
-
-function ReachabilityCard({
-  copiedLinkKey,
-  focused,
-  loading,
-  onCopyLink,
-  onDragEnd,
-  onDragStart,
-  onFocusService,
-  onMoveService,
-  service,
-}: {
-  copiedLinkKey: string | null;
-  focused: boolean;
-  loading: boolean;
-  onCopyLink: (serviceId: string, linkKind: 'local' | 'private', url: string | null) => void;
-  onDragEnd?: () => void;
-  onDragStart?: (event: DragEvent<HTMLElement>, service: ReachabilityService) => void;
-  onFocusService: (service: ReachabilityService) => void;
-  onMoveService: (service: ReachabilityService, zone: ReachabilityZoneId | 'lan-and-private') => void;
-  service: ReachabilityService;
-}) {
-  const statusTone = reachabilityStatusTone(service.status);
-  const statusClass = semanticStatusVariants({ tone: statusTone });
-
-  const dragEnabled = service.draggable && !loading && Boolean(onDragStart && onDragEnd);
-
-  return (
-    <NetworkInset
-      className={cn(
-        'overflow-hidden border-cyan-200/35 bg-cyan-950/80 p-0 shadow-sm shadow-cyan-950/25 transition hover:border-cyan-200/55 hover:bg-cyan-900/70',
-        service.status === 'warning' && 'border-orange-300/45 bg-orange-950/75 shadow-orange-950/20 hover:border-orange-300/65 hover:bg-orange-900/70',
-        dragEnabled && 'cursor-grab active:cursor-grabbing',
-        loading && 'animate-pulse opacity-80 ring-1 ring-cyan-300/40',
-        focused && 'border-cyan-200 bg-cyan-800/80 shadow-lg shadow-cyan-500/20 ring-2 ring-cyan-300/50',
-      )}
-      draggable={dragEnabled}
-      id={reachabilityServiceElementId(service.id)}
-      onDragEnd={dragEnabled ? onDragEnd : undefined}
-      onDragStart={dragEnabled ? (event) => onDragStart?.(event, service) : undefined}
-    >
-      <div className="grid gap-2 p-2.5">
-        <button
-          aria-label={`Review ${service.label}. ${service.statusLabel}.`}
-          className="flex w-full min-w-0 items-center gap-2 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-200 focus-visible:ring-offset-2 focus-visible:ring-offset-cyan-950"
-          onClick={() => onFocusService(service)}
-          type="button"
-        >
-          <ServiceIcon loading={loading} service={service} statusClass={statusClass} />
-          <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-center gap-2">
-              <h4 className="min-w-0 flex-1 truncate text-sm font-bold text-slate-50">{service.label}</h4>
-            </div>
-            <p className="truncate text-xs text-cyan-50/65">{service.issue || service.detail}</p>
-          </div>
-          {dragEnabled && <GripVertical className="size-4 shrink-0 text-cyan-100/45" />}
-        </button>
-
-        <div className="flex items-center gap-2">
-          <StatusBadge className="text-[0.68rem]" tone={loading ? 'info' : statusTone}>{loading ? 'Processing' : service.statusLabel}</StatusBadge>
-          {service.openUrl ? (
-            <ProjectOpenButton asChild className="ml-auto" size="icon-sm" title={`Open ${service.label}`}>
-              <AppBrowserLink href={service.openUrl} rel="noreferrer" target="_blank">
-                <ExternalLink className="size-3.5" />
-                <span className="sr-only">Open {service.label}</span>
-              </AppBrowserLink>
-            </ProjectOpenButton>
-          ) : null}
-        </div>
-      </div>
-
-      <Accordion className="border-t border-cyan-200/15 px-2.5" collapsible type="single">
-        <AccordionItem className="border-0" value="details">
-          <AccordionTrigger className="py-1.5 text-xs font-semibold text-cyan-50/70 hover:text-white hover:no-underline" onClick={() => onFocusService(service)}>
-            Details and actions
-          </AccordionTrigger>
-          <AccordionContent className="pb-3">
-            <div className="grid gap-2 text-xs">
-              <DetailLine
-                copied={copiedLinkKey === `${service.id}:local`}
-                label="Local"
-                onCopy={service.localUrl ? () => onCopyLink(service.id, 'local', service.localUrl) : undefined}
-                value={service.localUrl || 'No local link'}
-              />
-              <DetailLine
-                copied={copiedLinkKey === `${service.id}:private`}
-                label="Private"
-                onCopy={service.privateUrl ? () => onCopyLink(service.id, 'private', service.privateUrl) : undefined}
-                statusIcon={<PrivateLinkStatus service={service} />}
-                value={service.privateUrl || 'No private link'}
-              />
-            </div>
-            <SecurityPostureToggleGroup loading={loading} onMoveService={onMoveService} service={service} />
-            {service.issue && <ProjectDarkControlButton asChild size="sm">
-              <Link to={service.reviewHref || applicationDeepLinkForManagedApp(service.id, { panel: 'manage' })}>Review app</Link>
-            </ProjectDarkControlButton>}
-          </AccordionContent>
-        </AccordionItem>
-      </Accordion>
-    </NetworkInset>
-  );
-}
-
-function MobileReachabilityZone({
-  copiedLinkKey,
-  focusedServiceId,
-  loadingServiceIds,
-  onCopyLink,
-  onFocusService,
-  onMoveService,
-  serviceCount,
-  services,
-  zone,
-}: {
-  copiedLinkKey: string | null;
-  focusedServiceId: string | null;
-  loadingServiceIds: Record<string, boolean>;
-  onCopyLink: (serviceId: string, linkKind: 'local' | 'private', url: string | null) => void;
-  onFocusService: (service: ReachabilityService) => void;
-  onMoveService: (service: ReachabilityService, zone: ReachabilityZoneId | 'lan-and-private') => void;
-  serviceCount: number;
-  services: ReachabilityService[];
-  zone: Zone;
-}) {
-  const Icon = zone.icon;
-  return (
-    <section aria-label={zone.title} className={cn('grid gap-3 rounded-xl border p-3', zone.warning ? 'border-orange-400/30 bg-orange-500/10' : 'border-sky-400/25 bg-slate-800')}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 gap-2">
-          <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg border', zone.warning ? 'border-orange-400/30 bg-orange-500/10 text-orange-100' : 'border-sky-400/25 bg-slate-900 text-cyan-100')}>
-            <Icon className="size-4" />
-          </span>
-          <div className="min-w-0">
-            <h3 className="text-sm font-bold text-slate-50">{zone.title}</h3>
-            <p className="mt-0.5 text-xs leading-5 text-sky-100/60">{zone.summary}</p>
-          </div>
-        </div>
-        <StatusBadge className="shrink-0" tone={zone.warning && serviceCount ? 'danger' : 'neutral'}>{zone.warning && !serviceCount ? 'Off' : serviceCount}</StatusBadge>
-      </div>
-      {services.length ? (
-        <div className="grid gap-2">
-          {services.map((service) => (
-            <ReachabilityCard
-              copiedLinkKey={copiedLinkKey}
-              focused={focusedServiceId === service.id}
-              key={service.id}
-              loading={Boolean(loadingServiceIds[service.id])}
-              onCopyLink={onCopyLink}
-              onFocusService={onFocusService}
-              onMoveService={onMoveService}
-              service={service}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="rounded-lg border border-dashed border-sky-400/20 px-3 py-3 text-center text-sm text-sky-100/70">{zone.emptyText}</div>
-      )}
-    </section>
-  );
-}
-
-function mobileZoneLabel(zone: ReachabilityZoneId) {
-  if (zone === 'public') return 'Internet';
-  if (zone === 'tailnet') return 'Private';
-  if (zone === 'lan') return 'Home';
-  return 'Server';
-}
-
-function ServiceIcon({ loading, service, statusClass }: { loading: boolean; service: ReachabilityService; statusClass: string }) {
-  return (
-    <span className={cn('grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg border bg-white text-slate-700', statusClass)}>
-      {loading ? (
-        <Lock className="size-4 animate-pulse" />
-      ) : service.iconUrl ? (
-        <img alt="" className="size-full object-contain p-1" src={service.iconUrl} />
-      ) : (
-        <span className="text-xs font-black">{service.label.slice(0, 2).toUpperCase()}</span>
-      )}
-    </span>
-  );
-}
-
-function GhostReachabilityCard({ service }: { service: ReachabilityService }) {
-  return (
-    <div className="rounded-lg border border-dashed border-cyan-200/70 bg-cyan-300/15 p-2.5 shadow-inner shadow-cyan-950/30">
-      <div className="flex items-center gap-2 opacity-90">
-        <ServiceIcon loading={false} service={service} statusClass="border-cyan-200/60 bg-white text-slate-700" />
-        <div className="min-w-0">
-          <p className="truncate text-sm font-bold text-cyan-50">{service.label}</p>
-          <p className="text-xs text-cyan-50/70">Drop here to move service</p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function SecurityPostureToggleGroup({
-  loading,
-  onMoveService,
-  service,
-}: {
-  loading: boolean;
-  onMoveService: (service: ReachabilityService, zone: ReachabilityZoneId | 'lan-and-private') => void;
-  service: ReachabilityService;
-}) {
-  const reason = 'Autark-OS is already updating this service.';
-  return (
-    <DisabledAction disabled={loading} reason={reason}>
-      <ToggleGroup
-        aria-label={`Security posture for ${service.label}`}
-        className="mt-3 grid w-full grid-cols-4 rounded-lg border border-cyan-200/20 bg-cyan-950/60 p-1"
-        disabled={loading}
-        onValueChange={(value) => {
-          if (!value) {
-            return;
-          }
-          onMoveService(service, value as ReachabilityZoneId | 'lan-and-private');
-        }}
-        spacing={1}
-        type="single"
-        value={service.app?.settings?.desiredAccessMode === 'local-and-private' ? 'lan-and-private' : service.zone}
-        variant="outline"
-      >
-        <SecurityPostureToggleItem value="local">Server</SecurityPostureToggleItem>
-        <SecurityPostureToggleItem value="lan">Home</SecurityPostureToggleItem>
-        <SecurityPostureToggleItem value="tailnet">Private</SecurityPostureToggleItem>
-        <SecurityPostureToggleItem value="lan-and-private">LAN + private</SecurityPostureToggleItem>
-      </ToggleGroup>
-    </DisabledAction>
-  );
-}
-
-function SecurityPostureToggleItem({ children, value }: { children: string; value: ReachabilityZoneId | 'lan-and-private' }) {
-  return (
-    <ToggleGroupItem
-      className={cn(
-        'h-8 min-w-0 rounded-md border border-transparent px-2 text-[0.68rem] font-bold text-cyan-50/60 transition',
-        'hover:border-cyan-200/30 hover:bg-cyan-300/10 hover:text-white',
-        'data-[state=on]:border-cyan-200/55 data-[state=on]:bg-cyan-300/20 data-[state=on]:text-white data-[state=on]:shadow-sm data-[state=on]:shadow-cyan-950/30',
-      )}
-      value={value}
-    >
-      {children}
-    </ToggleGroupItem>
-  );
-}
-
-function DetailLine({
-  copied,
-  label,
-  onCopy,
-  statusIcon,
-  value,
-}: {
-  copied?: boolean;
-  label: string;
-  onCopy?: () => void;
-  statusIcon?: React.ReactNode;
-  value: string;
-}) {
-  return (
-    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-md border border-cyan-200/15 bg-cyan-950/60 px-2 py-1.5">
-      <span className="min-w-0">
-        <span className="flex items-center gap-1.5 font-semibold uppercase tracking-wide text-cyan-50/45">
-          {label}
-          {statusIcon}
-        </span>
-        <span className="block truncate text-cyan-50/75" title={value}>{value}</span>
-      </span>
-      {onCopy && (
-        <ProjectDarkControlButton aria-label={`Copy ${label.toLowerCase()} link`} className="size-7 p-0" onClick={onCopy} size="icon-sm" type="button">
-          {copied ? <CheckCircle2 className="size-3.5" /> : <Copy className="size-3.5" />}
-        </ProjectDarkControlButton>
-      )}
-    </div>
-  );
-}
-
-function PrivateLinkStatus({ service }: { service: ReachabilityService }) {
-  const status = privateLinkStatus(service);
-  const Icon = status.tone === 'stable' ? CheckCircle2 : status.tone === 'warning' ? CircleAlert : Lock;
-
-  return (
-    <TooltipProvider>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <button
-            aria-label={status.label}
-            className={cn(
-              'inline-flex size-4 shrink-0 items-center justify-center rounded-full border',
-              semanticStatusVariants({ tone: status.tone === 'stable' ? 'success' : status.tone === 'warning' ? 'warning' : 'neutral' }),
-            )}
-            type="button"
-          >
-            <Icon className="size-3" />
-          </button>
-        </TooltipTrigger>
-        <TooltipContent arrowClassName="bg-slate-800 fill-slate-800" className="border-sky-400/25 bg-slate-800 text-slate-50 shadow-xl shadow-slate-950/35">
-          {status.description}
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  );
-}
-
-function reachabilityStatusTone(status: ReachabilityService['status']): StatusBadgeTone {
-  if (status === 'connected') return 'success';
-  if (status === 'warning') return 'warning';
-  return 'neutral';
-}
-
-function privateLinkStatus(service: ReachabilityService) {
-  if (service.issue) {
-    return {
-      description: service.issue,
-      label: 'Private link needs review',
-      tone: 'warning' as const,
-    };
-  }
-  if (service.privateUrl && service.status === 'connected') {
-    return {
-      description: 'The live Tailscale Serve route points to this app\'s expected local port.',
-      label: 'Private link verified',
-      tone: 'stable' as const,
-    };
-  }
-  if (service.privateUrl) {
-    return {
-      description: 'Autark-OS has a private URL but has not verified its live Serve route yet.',
-      label: 'Private link awaiting verification',
-      tone: 'neutral' as const,
-    };
-  }
-  return {
-    description: 'No private link is configured for this service.',
-    label: 'No private link configured',
-    tone: 'neutral' as const,
-  };
-}
-
-function reachabilityServiceElementId(serviceId: string) {
-  return `reachability-service-${serviceId.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
 }

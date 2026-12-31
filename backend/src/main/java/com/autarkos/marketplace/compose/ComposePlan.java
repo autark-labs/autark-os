@@ -163,6 +163,20 @@ record ComposePlan(String name, String yaml, List<String> images, Set<String> vo
         return address + ":" + port + "->" + binding.substring(binding.lastIndexOf(':') + 1) + "/tcp";
     }
 
+    String audience() {
+        return privateUrl != null ? "private" : "127.0.0.1".equals(address) ? "server" : "lan";
+    }
+
+    // Only the managed web binding changes, including for user-authored projects.
+    ComposePlan withAddress(String host) {
+        require(port > 0, "This project has no web port. Edit Compose in My Apps to add one.");
+        var root = parse(yaml);
+        var service = mapping(mapping(root.get("services")).get(web));
+        String binding = string(list(service, "ports").getFirst());
+        service.put("ports", List.of(host + binding.substring(binding.indexOf(':'))));
+        return new ComposePlan(name, dump(root), images, volumes, secrets, host, port, web, null, ownerManaged);
+    }
+
     String editableYaml() {
         if (port == 0) return yaml;
         var root = parse(yaml);

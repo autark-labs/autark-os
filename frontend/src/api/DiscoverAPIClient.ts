@@ -1,4 +1,4 @@
-import type { ImagePlatform, ProjectUsage, ProjectAction, ProjectDraft, ProjectReview, ProjectSettings, ProjectTemplate } from '@/types/compose';
+import type { ImagePlatform, ProjectAudience, ProjectUsage, ProjectAction, ProjectDraft, ProjectReview, ProjectSettings, ProjectTemplate } from '@/types/compose';
 import { httpClient } from './httpClient';
 import type { AutarkOsJob } from '@/types/jobs';
 
@@ -23,6 +23,12 @@ export const DiscoverAPIClient = {
 
   async projectSettings(id: string) {
     return (await httpClient.get<ProjectSettings>(projects + '/' + id + '/settings')).data;
+  },
+
+  async reviewAccess({ id, ...change }: { id: string; from: ProjectAudience; to: ProjectAudience; stopped: boolean }) {
+    return (await httpClient.post<{ id: string; address: string; manageYaml: boolean }>(
+      projects + '/' + id + '/access-preview', change,
+    )).data;
   },
 
   async reviewProject({ projectId, ...draft }: ProjectDraft) {

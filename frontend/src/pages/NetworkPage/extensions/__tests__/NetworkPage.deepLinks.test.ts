@@ -7,13 +7,13 @@ import {
   findAccessDeepLinkTarget,
   parseAccessDeepLink,
 } from '../NetworkPage.deepLinks';
-import type { ReachabilityService } from '../NetworkPage.types';
+
 
 const managedService = {
   id: 'vaultwarden',
   type: 'managed-app',
   label: 'Vaultwarden',
-} as ReachabilityService;
+};
 
 test('access deep links default to the matrix tab and parse service focus', () => {
   assert.deepEqual(parseAccessDeepLink(''), {

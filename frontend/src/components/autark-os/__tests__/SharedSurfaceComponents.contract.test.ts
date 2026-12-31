@@ -95,7 +95,7 @@ test('active pages delegate status and metadata badges to the shared semantic pr
   const pages = [
     'src/pages/BackupsPage/BackupsPage.tsx',
     'src/pages/MonitoringPage/MonitoringActivitySections.tsx',
-    'src/pages/NetworkPage/NetworkPage.tsx',
+    'src/pages/NetworkPage/ReachabilityMatrix.tsx',
     'src/pages/SettingsPage/SettingsPage.tsx',
     'src/pages/StoragePage/StoragePage.tsx',
     'src/pages/SupportPage/SupportPage.tsx',

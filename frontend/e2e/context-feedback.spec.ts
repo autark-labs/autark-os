@@ -9,7 +9,7 @@ for (const width of [320, 390, 640, 768, 1024, 1280, 1440]) {
     for (const collapsed of width >= 1024 ? [false, true] : [false]) {
       for (const [route, title, metrics] of [
         ['/apps', 'My Apps', ['Managed apps', 'Needs review']],
-        ['/access', 'Access', ['Reachable services', 'Needs review']],
+        ['/access', 'Access', []],
         ['/backups', 'Backups', ['This server']],
         ['/storage', 'Storage', ['Used', 'Free']],
         ['/activity', 'Activity Log', []],
@@ -41,7 +41,7 @@ for (const width of [320, 390, 640, 768, 1024, 1280, 1440]) {
         }
         if (route === '/access') {
           const refresh = (await header.getByRole('button', { name: 'Refresh', exact: true }).boundingBox())!;
-          const status = (await header.getByText('Auto-updates every 10s', { exact: true }).boundingBox())!;
+          const status = (await header.getByRole('button', { name: /Tailscale|Enable private access/ }).boundingBox())!;
           expect(refresh.y).toBeLessThan(status.y + status.height);
           expect(status.y).toBeLessThan(refresh.y + refresh.height);
         }
@@ -66,34 +66,18 @@ for (const width of [320, 390, 1024, 1440]) {
       return route.fulfill({ json: { ok: true, message: 'Removed' } });
     });
     await page.goto('/access');
-    const matrix = page.getByRole('heading', { name: 'Reachability matrix', exact: true });
-    await expect(matrix).toBeVisible();
-    if (width < 1280) {
-      const zones = page.getByRole('tablist').filter({ has: page.getByRole('tab', { name: 'Server', exact: true }) });
-      const bounds = (await zones.boundingBox())!;
-      for (const tab of await zones.getByRole('tab').all()) {
-        const tabBounds = (await tab.boundingBox())!;
-        expect(tabBounds.y + tabBounds.height).toBeLessThanOrEqual(bounds.y + bounds.height);
-      }
-    }
-    const before = await matrix.boundingBox();
-    const chip = page.getByRole('button', { name: '1 unused link', exact: true });
-    await chip.click();
-    const popover = page.getByRole('dialog', { name: 'Access / Unused private links' });
-    await expect(popover).toBeVisible();
-    const bounds = (await popover.boundingBox())!;
-    expect(bounds.width).toBeLessThanOrEqual(300);
-    expect(bounds.x).toBeGreaterThanOrEqual(0);
-    expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
-    expect(await matrix.boundingBox()).toEqual(before);
-    await expect(popover).toContainText('Ownership is unknown');
-    await expect(popover.getByRole('button', { name: 'Remove stale link' })).toHaveCount(0);
-    expect(deleted).toBe(false);
-    await page.keyboard.press('Escape');
-    await expect(chip).toBeFocused();
-    await page.getByRole('tab', { name: 'Issues', exact: true }).click();
-    await page.getByRole('button', { name: 'Review unused links', exact: true }).click();
-    await expect(popover).toBeVisible();
+    const lane = page.getByRole('region', { name: 'Home network' });
+    await expect(lane).toBeVisible();
+    const before = await lane.boundingBox();
+    await page.getByRole('tab', { name: /^Issues/ }).click();
+    await expect(page.getByText(/Ownership is unknown/)).toBeVisible();
+    await expect(page.getByText(/https:\/\/fixture.ts.net:12078/)).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Remove stale link' })).toHaveCount(0);
+    await expectNoHorizontalOverflow(page);
+    await page.getByRole('tab', { name: 'Apps', exact: true }).click();
+    await expect(lane).toBeVisible();
+    expect(await lane.boundingBox()).toEqual(before);
     expect(deleted).toBe(false);
     await expectNoHorizontalOverflow(page);
   });
@@ -119,21 +103,17 @@ test('failed Access action has one result, not a false page-load error or layout
   await page.setViewportSize({ width: 1440, height: 960 });
   await installMockApi(page, 'idle');
   await page.route('**/api/jobs', route => route.fulfill({ json: [] }));
-  await page.route('**/api/apps/vaultwarden/settings-plan', route => route.fulfill({ json: { planId: 'failed-review', headline: 'Review access', summary: 'Private to LAN.', saveAllowed: true, changes: [], warnings: [], blockedReasons: [] } }));
-  await page.route('**/api/apps/vaultwarden/settings', route => route.fulfill({ status: 500, json: { message: 'Fixture access change failed.' } }));
+  await page.route('**/project-example/access-preview', route => route.fulfill({ json: { id: 'review', address: 'http://192.168.1.7:18080', manageYaml: false } }));
+  await page.route('**/project-example/redeploy', route => route.fulfill({ status: 500, json: { message: 'Fixture access change failed.' } }));
   await page.goto('/access');
-  const matrix = page.getByRole('heading', { name: 'Reachability matrix', exact: true });
-  await expect(matrix).toBeVisible();
-  const before = await matrix.boundingBox();
-  const service = page.getByRole('button', { name: /^Review Vaultwarden/ });
+  const service = page.getByRole('button', { name: 'Change access for Vaultwarden' });
   await service.click();
-  await service.locator('xpath=ancestor::*[@id][1]').getByRole('button', { name: 'Details and actions', exact: true }).click();
-  await page.getByRole('group', { name: /^Security posture for Vaultwarden/ }).getByRole('radio', { name: 'Home', exact: true }).click();
-  await page.getByRole('button', { name: 'Save settings', exact: true }).click();
-  await expect(page.locator('[data-sonner-toast]')).toContainText('Access change could not be confirmed');
+  await page.getByRole('button', { name: 'Home network', exact: true }).click();
+  await page.getByRole('button', { name: 'Apply change' }).click();
+  await expect(page.getByText('Fixture access change failed.', { exact: true })).toHaveCount(1);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(page.getByText('Access status could not load', { exact: true })).toHaveCount(0);
-  expect(await matrix.boundingBox()).toEqual(before);
+  await expect(service).toBeFocused();
+  await expect(page.getByRole('region', { name: 'Tailscale' }).getByRole('article')).toBeVisible();
 });
 
 test('Discover initial ownership failure is unavailable, not an endless catalog spinner', async ({ page }) => {

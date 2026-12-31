@@ -1,11 +1,6 @@
-import { applicationOpenUrl, isManagedApplication } from '@/repositories/applicationStateRepository.logic';
-import type { ApplicationView } from '@/types/applicationState';
 import { MonitorSmartphone, ShieldCheck } from 'lucide-react';
-import { catalogAppImageUrl, preferredAppImageUrl } from '@/lib/appImage';
-import type { AppRuntimeView } from '@/types/app';
-import type { NetworkDiagnosticsReport, PrivateAccessReconciliationItem, PrivateAccessReconciliationReport, TailscaleDevice, TailscaleStatus } from '@/types/network';
-import type { NetworkDeviceView, NetworkIssueView, NetworkNodeStatus, ReachabilityService, ReachabilityZoneId } from './NetworkPage.types';
-import { privateAccessUrlForApp } from './NetworkPage.privateAccess';
+import type { NetworkDiagnosticsReport, PrivateAccessReconciliationReport, TailscaleDevice, TailscaleStatus } from '@/types/network';
+import type { NetworkDeviceView, NetworkIssueView, NetworkNodeStatus } from './NetworkPage.types';
 
 export function buildNetworkIssues(diagnostics: NetworkDiagnosticsReport | null, reconciliation?: PrivateAccessReconciliationReport | null): NetworkIssueView[] {
   const diagnosticIssues = diagnostics
@@ -23,7 +18,7 @@ export function buildNetworkIssues(diagnostics: NetworkDiagnosticsReport | null,
     : [];
   const staleIssues = (reconciliation?.staleMappings || []).map((mapping) => ({
     actionLabel: mapping.actionLabel,
-    detail: mapping.detail,
+    detail: [mapping.endpoint, mapping.target, mapping.detail].filter(Boolean).join(' · '),
     id: `stale-${mapping.id}`,
     label: `Unassigned link on port ${mapping.servePort ?? 'unknown'}`,
     message: mapping.message,
@@ -43,90 +38,6 @@ export function buildNetworkIssues(diagnostics: NetworkDiagnosticsReport | null,
       status: 'warning' as const,
     }));
   return [...diagnosticIssues, ...privateLinkIssues, ...staleIssues];
-}
-
-export function buildReachabilityServices({
-  applications,
-  reconciliation,
-  tailscale,
-}: {
-  applications: ApplicationView[];
-  reconciliation: PrivateAccessReconciliationReport | null;
-  tailscale: TailscaleStatus | null;
-}): ReachabilityService[] {
-  const reconciliationByAppId = new Map((reconciliation?.apps || []).map((item) => [item.appId, item]));
-  const managed = applications.filter(isManagedApplication).map((application) => {
-    const app = application.runtime;
-    const reconciliationItem = reconciliationByAppId.get(app.appId) || null;
-    const privateUrl = privateAccessUrlForApp(app, reconciliationItem);
-    const localUrl = app.observedAccess?.localUrl || app.accessRoute?.localUrl || app.accessUrl || app.settings?.accessUrl || null;
-    const zone = classifyAppExposure(app, tailscale);
-    const issue = reachabilityIssue(app, reconciliationItem);
-    const status: NetworkNodeStatus = issue ? 'warning' : zone === 'tailnet' && reconciliationItem?.status === 'healthy' ? 'connected' : 'neutral';
-    return {
-      app,
-      detail: reachabilityDetail(zone, app),
-      draggable: true,
-      iconUrl: managedAppIconUrl(app),
-      id: app.appId,
-      issue,
-      label: app.appName,
-      localUrl,
-      openUrl: applicationOpenUrl(application) ?? null,
-      privateUrl,
-      status,
-      statusLabel: issue ? 'Needs attention' : reachabilityStatusLabel(zone),
-      type: 'managed-app' as const,
-      zone,
-    };
-  });
-
-  return managed.sort((left, right) => left.label.localeCompare(right.label));
-}
-
-function managedAppIconUrl(app: AppRuntimeView) {
-  return preferredAppImageUrl(app.image, catalogAppImageUrl(app.appId));
-}
-
-function reachabilityIssue(app: AppRuntimeView, reconciliationItem: PrivateAccessReconciliationItem | null) {
-  if (app.state === 'degraded' || app.state === 'missing' || app.state === 'unknown') {
-    return app.remediation?.summary || app.healthSnapshot?.message || 'This app needs review.';
-  }
-  if (reconciliationItem && reconciliationItem.status !== 'healthy') {
-    return reconciliationItem.message || 'Private link needs review.';
-  }
-  if (app.accessRoute?.privateLinkStatus === 'port_conflict') {
-    return 'Private link has a port conflict.';
-  }
-  return null;
-}
-
-function reachabilityDetail(zone: ReachabilityZoneId, app: AppRuntimeView) {
-  if (zone === 'tailnet') {
-    return app.settings?.desiredAccessMode === 'local-and-private' ? 'LAN + private: reachable on this home network and through Tailscale.' : 'Private only: LAN dashboard access is off.';
-  }
-  if (zone === 'lan') {
-    return 'Available from this home network.';
-  }
-  if (zone === 'public') {
-    return 'Review public exposure carefully.';
-  }
-  return app.accessRoute?.localUrl || app.observedAccess?.localUrl || app.accessUrl
-    ? 'Available from this server.'
-    : 'No open link configured yet.';
-}
-
-function reachabilityStatusLabel(zone: ReachabilityZoneId) {
-  if (zone === 'tailnet') {
-    return 'Private';
-  }
-  if (zone === 'lan') {
-    return 'Home';
-  }
-  if (zone === 'public') {
-    return 'Public';
-  }
-  return 'Server';
 }
 
 export function buildDeviceViews(tailscale: TailscaleStatus | null, tailnetDevices: TailscaleDevice[]): NetworkDeviceView[] {
@@ -160,72 +71,6 @@ export function buildDeviceViews(tailscale: TailscaleStatus | null, tailnetDevic
       statusLabel: device.online ? 'Online' : 'Offline',
     };
   });
-}
-
-function classifyAppExposure(app: AppRuntimeView, tailscale: TailscaleStatus | null): ReachabilityZoneId {
-  const desiredMode = app.settings?.desiredAccessMode || app.desiredAccess?.mode;
-  if (desiredMode === 'public') {
-    return 'public';
-  }
-  if (desiredMode === 'private' || desiredMode === 'local-and-private' || app.settings?.tailscaleEnabled) {
-    const routeVerified = app.accessRoute?.privateLinkStatus === 'verified' && Boolean(app.accessRoute.privateUrl);
-    const observedVerified = app.observedAccess?.privateLinkStatus === 'verified' && Boolean(app.observedAccess.privateUrl);
-    if (routeVerified || observedVerified) {
-      return 'tailnet';
-    }
-  }
-  if (desiredMode === 'network') {
-    if (app.accessRoute?.dashboardScope) return app.accessRoute.dashboardScope === 'network' ? 'lan' : 'local';
-    return 'lan';
-  }
-  if (desiredMode === 'local' || desiredMode === 'none') {
-    if (app.accessRoute?.dashboardScope) return app.accessRoute.dashboardScope === 'network' ? 'lan' : 'local';
-    return 'local';
-  }
-
-  const accessUrl = app.accessUrl || app.settings?.accessUrl;
-  if (!accessUrl) {
-    return 'local';
-  }
-
-  try {
-    const hostname = new URL(accessUrl).hostname.toLowerCase();
-    const tailscaleHost = tailscale?.dnsName?.replace(/\.$/, '').toLowerCase();
-    if (tailscaleHost && hostname === tailscaleHost) {
-      return 'tailnet';
-    }
-    if (isLocalhost(hostname)) {
-      return 'local';
-    }
-    if (isPrivateNetworkHost(hostname)) {
-      return hostname.endsWith('.ts.net') ? 'tailnet' : 'lan';
-    }
-    return 'public';
-  } catch {
-    return 'local';
-  }
-}
-
-function isLocalhost(hostname: string) {
-  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1' || hostname === '0.0.0.0';
-}
-
-function isPrivateNetworkHost(hostname: string) {
-  if (hostname.endsWith('.local') || hostname.endsWith('.ts.net')) {
-    return true;
-  }
-  if (/^[a-z0-9-]+$/i.test(hostname)) {
-    return true;
-  }
-  if (hostname.startsWith('10.') || hostname.startsWith('192.168.')) {
-    return true;
-  }
-  const match = hostname.match(/^172\.(\d{1,2})\./);
-  if (match) {
-    const secondOctet = Number(match[1]);
-    return secondOctet >= 16 && secondOctet <= 31;
-  }
-  return false;
 }
 
 function friendlyConnectionType(device: TailscaleDevice) {

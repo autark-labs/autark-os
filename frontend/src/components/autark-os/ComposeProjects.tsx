@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+import { accessDeepLinkForManagedApp } from '@/pages/NetworkPage/extensions/NetworkPage.deepLinks';
 import { Boxes, Code2, ExternalLink, FileCode2, Play, RotateCcw, Settings2, Square, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { apiErrorMessage } from '@/api/httpClient';
@@ -178,8 +180,8 @@ export function ProjectControls({
                           </a>
                         </Button>
                       ) : (
-                        <Button className="project-primary" onClick={() => onEdit(!!project.ownerManaged)}>
-                          Change access
+                        <Button className="project-primary" asChild>
+                          <Link to={accessDeepLinkForManagedApp(project.id)}>Change access</Link>
                         </Button>
                       ))}
                     <Button variant="outline" onClick={() => setConfirm('restart')}>
@@ -209,7 +211,7 @@ export function ProjectControls({
           </Button>
         </div>
         {project.ownerManaged && (
-          <p className="text-sm text-slate-700">You manage the Compose file. Use Edit Compose for settings and access.</p>
+          <p className="text-sm text-slate-700">You manage the Compose file. Use Edit Compose for settings or Access to change who can connect.</p>
         )}
       </fieldset>
       <div className="grid grid-cols-1 [&_details+details]:border-t-0">

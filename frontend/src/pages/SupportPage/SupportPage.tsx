@@ -1,3 +1,6 @@
+import { useNetworkDiagnostics } from '@/repositories/networkRepository';
+import { HostSetupPanel } from '../NetworkPage/HostSetupPanel';
+import { DiagnosticRow } from '../NetworkPage/NetworkPage.shared';
 import { isManagedApplication } from '@/repositories/applicationStateRepository.logic';
 import '@/components/autark-os/project-surface.css';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -43,6 +46,15 @@ type NotebookHealthCheck = {
 };
 
 const supportLogsKey = ['system', 'support-logs', 160] as const;
+
+function ConnectionChecks() {
+  const checks = useNetworkDiagnostics();
+  if (!checks.data) return <p>{checks.isPending ? 'Checking network…' : 'Connection checks unavailable.'}</p>;
+  return <div className="grid gap-2 md:grid-cols-2">
+    {checks.isError && <p role="alert">Refresh failed. Showing the last connection checks.</p>}
+    {[...checks.data.checks, ...checks.data.appChecks].map(item => <DiagnosticRow item={item} key={item.id} />)}
+  </div>;
+}
 
 function SupportPage() {
   const queryClient = useQueryClient();
@@ -137,6 +149,10 @@ function SupportPage() {
               </TabsList>
               <TabsContent className="space-y-5" value="health">
                 <HealthChecksWorkspace conflict={conflict} findings={findings} healthChecks={healthChecks} />
+                <AdvancedSection icon={LockKeyhole} title="Connection checks" defaultOpen={false}>
+                  <ConnectionChecks />
+                  <HostSetupPanel setup={setup} />
+                </AdvancedSection>
                 <AdvancedSection icon={Server} title="System details">
                   <SystemDetailsWorkspace dockerResources={dockerResources} onOpenSettings={() => openSettings('advanced')} ownershipResources={ownershipResources} repairResources={repairResources} setup={setup} summary={summary} tailscaleCheck={tailscaleCheck?.message || summary.tailscaleStatus || 'Unknown'} />
                 </AdvancedSection>

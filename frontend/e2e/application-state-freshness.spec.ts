@@ -159,9 +159,9 @@ test('Access keeps network troubleshooting usable without app inventory', async 
   await installMockApi(page, 'app-state-unavailable');
   await page.goto('/access?tab=devices');
   await expect(page.getByText('Your devices', { exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: 'Diagnostics', exact: true }).click();
-  await expect(page.getByText('Tailscale setup', { exact: true })).toBeVisible();
-  await page.getByRole('tab', { name: 'Matrix', exact: true }).click();
+  await page.getByRole('tab', { name: 'Tailscale setup', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Tailscale setup', exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Apps', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('Current app information is unavailable');
 });
 
@@ -186,8 +186,8 @@ test('one inventory keeps foreign evidence separate from managed controls, prote
   await expect(page.getByRole('link', { name: 'Review Immich', exact: true }).first()).toHaveAttribute('href', /immich/);
   await expect(page.getByRole('button', { name: 'Set up Immich' })).toHaveCount(0);
   await page.goto('/access');
-  await expect(page.getByRole('button', { name: /^Review Vaultwarden/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Review Immich/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Change access for Vaultwarden/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Change access for Immich/ })).toHaveCount(0);
 
   await page.goto('/settings');
   const dialog = page.getByRole('dialog', { name: 'Autark-OS settings' });

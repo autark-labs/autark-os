@@ -7,7 +7,7 @@ import { NetworkInset, NetworkPanel } from './NetworkPage.shared';
 export function NetworkDevicesPanel({ devices }: { devices: NetworkDeviceView[] }) {
   return (
     <NetworkPanel
-      description="Phones, laptops, and hosts that can use private links."
+      description="Devices on your Tailscale network. Your Tailscale rules decide which apps each device can reach."
       title="Your devices"
     >
       <div className="grid gap-3 md:grid-cols-2">

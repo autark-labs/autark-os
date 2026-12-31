@@ -7,7 +7,7 @@ import { statusTone } from './extensions/NetworkPage.theme';
 import type { NetworkIssueView } from './extensions/NetworkPage.types';
 import { EmptyState, NetworkInset, NetworkPanel } from './NetworkPage.shared';
 
-export function NetworkIssuesPanel({ issues, stale, onReviewPrivateLinks, onReviewServices }: { issues: NetworkIssueView[]; stale?: boolean; onReviewPrivateLinks: () => void; onReviewServices: (appId?: string) => void }) {
+export function NetworkIssuesPanel({ issues, stale, onReviewServices }: { issues: NetworkIssueView[]; stale?: boolean; onReviewServices: (appId?: string) => void }) {
   return (
     <NetworkPanel
       description="Only items that need attention appear here."
@@ -21,7 +21,7 @@ export function NetworkIssuesPanel({ issues, stale, onReviewPrivateLinks, onRevi
               <span className={cn('mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg border', statusTone(issue.status, 'soft'))}>
                 <AlertTriangle className="size-4" />
               </span>
-              <div className="min-w-0">
+              <div className="min-w-0 break-words">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-semibold text-slate-50">{issue.label}</span>
                   <MetadataBadge>{issue.source === 'app' ? 'App link' : 'Network'}</MetadataBadge>
@@ -29,9 +29,9 @@ export function NetworkIssuesPanel({ issues, stale, onReviewPrivateLinks, onRevi
                 <span className="mt-1 block text-sm text-sky-100/75">{issue.message}</span>
                 {issue.detail && <span className="mt-1 block text-xs text-sky-100/70">{issue.detail}</span>}
                 <div className="mt-3 flex flex-wrap items-center gap-2">
-                  {issue.source === 'app' || issue.id.startsWith('stale-') ? (
-                    <ProjectPrimaryButton onClick={issue.id.startsWith('stale-') ? onReviewPrivateLinks : () => onReviewServices(issue.appId)} size="sm" type="button">
-                      {issue.id.startsWith('stale-') ? 'Review unused links' : issue.appId ? 'Review app' : 'Review services'}
+                  {issue.source === 'app' ? (
+                    <ProjectPrimaryButton onClick={() => onReviewServices(issue.appId)} size="sm" type="button">
+                      {issue.appId ? 'Review app' : 'Review services'}
                     </ProjectPrimaryButton>
                   ) : (
                     <ProjectDarkControlButton asChild size="sm">

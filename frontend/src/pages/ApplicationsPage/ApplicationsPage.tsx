@@ -1,3 +1,4 @@
+import { accessDeepLinkForManagedApp } from '../NetworkPage/extensions/NetworkPage.deepLinks';
 import { useState, type CSSProperties } from 'react';
 import { AppWindow, ArchiveRestore, ArrowUpRight, ChevronRight, Clock3, LoaderCircle, Plus, RefreshCw, Settings2 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -103,7 +104,7 @@ function ProjectCard({
           ) : (
             app.port > 0 &&
             app.status === 'Running' && (
-              <Link className={quick} to={manage}>
+              <Link className={quick} to={accessDeepLinkForManagedApp(app.id)}>
                 Access
               </Link>
             )

@@ -1,390 +1,215 @@
-import axios from 'axios';
-import { ProjectPrimaryButton } from '@/components/primitives/ProjectButtons';
-import { PageHeader } from '@/components/layout/PageHeader';
-import { Network } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { useLocation, useNavigate } from 'react-router-dom';
-import { RefreshStatus } from '@/components/RefreshStatus';
-import { ContextChip } from '@/components/autark-os/ContextChip';
+import { useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { RefreshCw, ShieldCheck } from 'lucide-react';
 import { ApplicationStateContent } from '@/components/autark-os/ApplicationStateNotice';
-import type { ReactNode } from 'react';
+import { LibraryHeader } from '@/components/autark-os/ProjectLibrary';
+import '@/components/autark-os/project-surface.css';
 import { PageShell } from '@/components/layout/PageShell';
-import { ExtensionActionTarget } from '@/extensions/ExtensionActionTarget';
-import { SearchFilterBar } from '@/components/primitives/SearchFilterBar';
-import { appBrowserAccessReason } from '@/lib/appBrowserAccess';
-import { PageLoadError } from '@/components/autark-os/PageLoadError';
-import { SettingsChangeReview } from '@/components/autark-os/SettingsChangeReview';
-import type { AppSettingsChangePlan, InstallSettings } from '@/types/app';
-import { useAutarkOsJobsQuery, activeJobs } from '@/repositories/jobRepository';
+import {
+  ProjectDarkControlButton as Control,
+  ProjectPrimaryButton as Primary,
+} from '@/components/primitives/ProjectButtons';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { MultiSelect } from '@/components/ui/multi-select';
-import { InstalledAppsAPIClient } from '@/api/InstalledAppsAPIClient';
-import { apiErrorMessage } from '@/api/httpClient';
-import { showActionErrorNotification, showActionNotification } from '@/lib/actionNotifications';
-import { copyText } from '@/lib/copyText';
-import {
-  useApplicationStateRepository,
-} from '@/repositories/applicationStateRepository';
-import { syncCanonicalAppMutationResult } from '@/repositories/canonicalAppMutationRepository';
-import {
-  invalidateNetworkQueries,
-  useAccessNetworkRepository,
-} from '@/repositories/networkRepository';
-import type { PrivateAccessReconciliationReport } from '@/types/network';
-import { applicationDeepLinkForManagedApp } from '@/pages/ApplicationsPage/extensions/ApplicationsPage.deepLinks';
-import { HostSetupPanel } from './HostSetupPanel';
+import { ExtensionActionTarget } from '@/extensions/ExtensionActionTarget';
+import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
+import { useAccessNetworkRepository } from '@/repositories/networkRepository';
+import { applicationDeepLinkForManagedApp } from '../ApplicationsPage/extensions/ApplicationsPage.deepLinks';
 import { NetworkAdvancedPanel } from './NetworkAdvancedPanel';
 import { NetworkDevicesPanel } from './NetworkDevicesPanel';
 import { NetworkIssuesPanel } from './NetworkIssuesPanel';
 import { ReachabilityMatrix } from './ReachabilityMatrix';
-import { AccessLine, AccessPageErrorState, AccessPageLoadingState } from './NetworkPage.shared';
-import {
-  buildDeviceViews,
-  buildNetworkIssues,
-  buildReachabilityServices,
-} from './extensions/NetworkPage.logic';
-import {
-  accessDeepLinkForService,
-  accessDeepLinkForTab,
-  findAccessDeepLinkTarget,
-  parseAccessDeepLink,
-  type AccessDeepLinkTab,
-} from './extensions/NetworkPage.deepLinks';
-import type { ReachabilityService, ReachabilityTypeFilter, ReachabilityZoneId } from './extensions/NetworkPage.types';
-import { filterReachabilityServices, settingsForReachabilityZone } from './extensions/NetworkPage.reachability';
+import { AccessPageErrorState, AccessPageLoadingState, NetworkPanel } from './NetworkPage.shared';
+import { buildDeviceViews, buildNetworkIssues } from './extensions/NetworkPage.logic';
+import { accessDeepLinkForTab, parseAccessDeepLink, type AccessDeepLinkTab } from './extensions/NetworkPage.deepLinks';
 
-function NetworkPage() {
-  const queryClient = useQueryClient();
+export default function NetworkPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const appState = useApplicationStateRepository();
+  const state = useApplicationStateRepository();
   const network = useAccessNetworkRepository();
-  const jobsQuery = useAutarkOsJobsQuery();
-  const [review, setReview] = useState<{ appId: string; settings: InstallSettings; plan: AppSettingsChangePlan } | null>(null);
-  const [reviewBusy, setReviewBusy] = useState(false);
-  const [reviewError, setReviewError] = useState<string | null>(null);
-  const [planningAppId, setPlanningAppId] = useState<string | null>(null);
-  const reviewRequestRef = useRef(0);
-  const [copiedLinkKey, setCopiedLinkKey] = useState<string | null>(null);
-  const [privateLinksOpen, setPrivateLinksOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<string | null>(null);
-  const [focusedServiceId, setFocusedServiceId] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
-  const [typeFilters, setTypeFilters] = useState<ReachabilityTypeFilter[]>([]);
-  const appliedDeepLinkKeyRef = useRef('');
-  const deepLinkTarget = useMemo(() => parseAccessDeepLink(location.search), [location.search]);
-
-  const pageRefreshing = network.isFetching || appState.isFetching;
-  const pageError = (network.error ? apiErrorMessage(network.error, 'Unable to load network status.') : null);
-
-  const refreshAll = useCallback(async () => {
-    await Promise.all([
-      network.refresh(),
-      appState.refresh(),
-    ]);
-  }, [appState, network]);
-
-  const reviewRoutes = useMemo(() => new Map(appState.applications.map(application => {
-    const action = application.issues.find(issue => issue.id === `private-access-${application.id}`)?.primaryAction;
-    const route = action?.route || (action?.method === 'GET' ? action.href : null);
-    return [application.id, route || applicationDeepLinkForManagedApp(application.id, { panel: 'manage' })];
-  })), [appState.applications]);
-
-  const devices = useMemo(() => buildDeviceViews(network.tailscale, network.tailnetDevices), [network.tailnetDevices, network.tailscale]);
-  const issues = useMemo(() => buildNetworkIssues(network.diagnostics, network.reconciliation), [network.diagnostics, network.reconciliation]);
-  const reachabilityServices = useMemo(() => buildReachabilityServices({
-    applications: appState.applications,
-    reconciliation: network.reconciliation,
-    tailscale: network.tailscale,
-  }).map(service => ({ ...service, reviewHref: reviewRoutes.get(service.id) })), [appState.applications, network.reconciliation, network.tailscale, reviewRoutes]);
-  const filteredReachabilityServices = useMemo(
-    () => filterReachabilityServices(reachabilityServices, query, typeFilters),
-    [reachabilityServices, query, typeFilters],
+  const [query, search] = useState('');
+  const { tab, id } = parseAccessDeepLink(location.search);
+  const projects = state.applicationState?.projects ?? [];
+  const services = state.applications.filter(
+    app => app.evidence && !['managed', 'available'].includes(app.relationship),
   );
-  const loadingServiceIds = useMemo(() => Object.fromEntries(appState.applications.map(application => [application.id,
-    planningAppId === application.id || reviewBusy && review?.appId === application.id
-    || !['idle', 'failed'].includes(application.operation.kind)
-    || activeJobs(jobsQuery.data ?? []).some(job => job.subjectId === application.id),
-  ])), [appState.applications, planningAppId, reviewBusy, review, jobsQuery.data]);
-  const selectedTab = activeTab ?? deepLinkTarget.tab ?? 'matrix';
-  const focusedService = useMemo(() => reachabilityServices.find((service) => service.id === focusedServiceId) ?? null, [reachabilityServices, focusedServiceId]);
+  const other = projects.filter(app => !app.port);
+  const matches = projects.filter(app => app.port && app.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const stale = state.freshness.phase === 'stale';
   const issuesStale = Boolean(network.diagnosticsError || network.reconciliationError);
-  const issuesUnavailable = Boolean(network.diagnosticsError && !network.diagnostics || network.reconciliationError && !network.reconciliation);
-  const needsReviewCount = issuesStale ? null : issues.length;
-
-  const copyAccessLink = useCallback(async (appId: string, linkKind: string, url: string | null) => {
-    if (!url) return;
-    const reason = appBrowserAccessReason(url);
-    if (reason) {
-      showActionNotification({ ok: false, severity: 'info', title: 'Server-only link', message: reason }, 'Server-only link');
-      return;
-    }
-    const result = await copyText(url);
-    if (!result.ok) {
-      showActionNotification({ ok: false, severity: 'warning', title: 'Copy unavailable', message: result.message }, 'Copy unavailable');
-      return;
-    }
-    showActionNotification({ ok: true, severity: 'success', title: 'Link copied', message: 'Ready to paste.' }, 'Link copied');
-    const copiedKey = `${appId}:${linkKind}`;
-    setCopiedLinkKey(copiedKey);
-    window.setTimeout(() => setCopiedLinkKey((current) => current === copiedKey ? null : current), 1600);
-  }, []);
-
-  const moveReachabilityService = useCallback(async (service: ReachabilityService, targetZone: ReachabilityZoneId | 'lan-and-private') => {
-    if (!service.app || targetZone === 'public' || loadingServiceIds[service.id]) return;
-    const settings = settingsForReachabilityZone(service.app, targetZone);
-    if (settings.desiredAccessMode === service.app.settings?.desiredAccessMode) return;
-    const requestId = ++reviewRequestRef.current;
-    setPlanningAppId(service.id);
-    setReviewError(null);
-    try {
-      const plan = await InstalledAppsAPIClient.settingsChangePlan(service.app.appId, settings);
-      if (requestId === reviewRequestRef.current) setReview({ appId: service.app.appId, settings, plan });
-    } catch (error) {
-      showActionErrorNotification(error, 'Access review unavailable');
-    } finally {
-      if (requestId === reviewRequestRef.current) setPlanningAppId(null);
-    }
-  }, [loadingServiceIds]);
-
-  async function applyAccessReview() {
-    if (!review || reviewBusy) return;
-    setReviewBusy(true);
-    setReviewError(null);
-    try {
-      const result = await InstalledAppsAPIClient.updateSettings(review.appId, review.settings, review.plan.planId);
-      syncCanonicalAppMutationResult(queryClient, result);
-      showActionNotification(result);
-      setReview(null);
-      void invalidateNetworkQueries(queryClient);
-    } catch (error) {
-      const message = axios.isAxiosError(error) && !error.response
-        ? 'The response was lost. The job may still be running. Check Activity; submitting this same review again retrieves the accepted job.'
-        : apiErrorMessage(error, 'The change could not be confirmed. Review the current settings before trying again.');
-      setReviewError(message);
-      showActionNotification({ ok: false, severity: 'error', title: 'Access change could not be confirmed', message });
-      void appState.refresh().catch(() => {});
-    } finally {
-      setReviewBusy(false);
-    }
+  const issuesUnavailable =
+    (network.diagnosticsError && !network.diagnostics) || (network.reconciliationError && !network.reconciliation);
+  const issues = buildNetworkIssues(network.diagnostics, network.reconciliation);
+  for (const app of projects) {
+    if (app.accessIssue)
+      issues.push({
+        label: app.name,
+        id: 'access-' + app.id,
+        appId: app.id,
+        status: 'warning',
+        source: 'app',
+        message: app.accessIssue,
+        detail: '',
+        actionLabel: null,
+      });
   }
-
-  const handleTabChange = useCallback((tab: string) => {
-    const nextTab = tab as AccessDeepLinkTab;
-    setActiveTab(nextTab);
-    navigate(accessDeepLinkForTab(nextTab, focusedService), { replace: true });
-  }, [focusedService, navigate]);
-
-  const focusReachabilityService = useCallback((service: ReachabilityService) => {
-    setFocusedServiceId(service.id);
-    setActiveTab('matrix');
-    navigate(accessDeepLinkForService(service, { tab: 'matrix' }), { replace: true });
-  }, [navigate]);
-
-  useEffect(() => {
-    if (appliedDeepLinkKeyRef.current === deepLinkTarget.key) {
-      return;
-    }
-    setActiveTab(deepLinkTarget.tab);
-    if (!deepLinkTarget.kind || !deepLinkTarget.id) {
-      setFocusedServiceId(null);
-      appliedDeepLinkKeyRef.current = deepLinkTarget.key;
-      return;
-    }
-    if (!reachabilityServices.length) {
-      return;
-    }
-    const targetService = findAccessDeepLinkTarget(reachabilityServices, deepLinkTarget);
-    if (!targetService) {
-      return;
-    }
-    setQuery('');
-    setTypeFilters([]);
-    setFocusedServiceId(targetService.id);
-    appliedDeepLinkKeyRef.current = deepLinkTarget.key;
-  }, [deepLinkTarget, reachabilityServices]);
+  const ts = network.tailscale;
+  const ready = ts?.connected && ts.magicDnsReady && ts.httpsReady;
+  const refreshing = network.isFetching || state.isFetching;
+  const refresh = () => void Promise.all([network.refresh(), state.refresh()]).catch(() => undefined);
+  const select = (next: string) => {
+    search('');
+    navigate(accessDeepLinkForTab(next as AccessDeepLinkTab), { replace: true });
+  };
 
   return (
-    <PageShell
-      className="lg:h-[calc(100dvh-7.25rem)] lg:min-h-0"
-      contained
-      contentClassName="gap-3 lg:h-full lg:min-h-0 lg:!overflow-hidden"
-    >
-      <SettingsChangeReview open={Boolean(review)} onOpenChange={open => { if (!open && !reviewBusy) setReview(null); }} plan={review?.plan ?? null} busy={reviewBusy} error={reviewError} onConfirm={() => void applyAccessReview()} />
+    <PageShell className="library-page">
       <ExtensionActionTarget actionId="review-access" routeId="access">
-        <AccessPageHeader
-          error={pageError}
-          context={<StalePrivateLinksPanel open={privateLinksOpen} onOpenChange={setPrivateLinksOpen} reconciliation={network.reconciliation} error={Boolean(network.reconciliationError)} />}
-          needsReviewCount={needsReviewCount}
-          onRefresh={() => void refreshAll().catch(() => {})}
-          refreshing={pageRefreshing}
-          serviceCount={appState.freshness.hasUsableData ? reachabilityServices.length : null}
-          updatedAt={network.updatedAt}
-        />
+        <LibraryHeader title="Access" search={query} onSearch={search} hideSearch={tab !== 'matrix'}>
+          {tab !== 'advanced' &&
+            (ready ? (
+              <Control size="sm" onClick={() => select('advanced')}>
+                <ShieldCheck />
+                Tailscale <span className="text-emerald-300">Connected</span>
+              </Control>
+            ) : (
+              <Primary size="sm" onClick={() => select('advanced')}>
+                {ts?.connected
+                  ? 'Finish Tailscale setup'
+                  : ts?.state === 'needs_approval'
+                    ? 'Review approval'
+                    : ts
+                      ? 'Enable private access'
+                      : 'Check Tailscale'}
+              </Primary>
+            ))}
+          <Control aria-label="Refresh" title="Refresh" size="icon" onClick={refresh} disabled={refreshing}>
+            <RefreshCw className={refreshing ? 'animate-spin motion-reduce:animate-none' : ''} />
+          </Control>
+        </LibraryHeader>
       </ExtensionActionTarget>
-
-      {network.isLoading ? (
-        <AccessPageLoadingState label="Loading Access" sublabel="Checking private app links, local links, and Tailscale status." />
-      ) : pageError && (!network.reconciliation || !network.tailscale) ? (
-        <AccessPageErrorState message={pageError} onRetry={() => void refreshAll().catch(() => {})} title="Access status could not load" />
-      ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-3">
-          <Tabs className="flex min-h-0 flex-1 flex-col gap-3" onValueChange={handleTabChange} value={selectedTab}>
-            <SearchFilterBar
-              actions={(
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  {network.tailscale && !network.tailscale.connected && selectedTab !== 'advanced' && (
-                    <ProjectPrimaryButton size="sm" onClick={() => handleTabChange('advanced')}>{network.tailscale.state === 'needs_approval' ? 'Review approval' : 'Enable private access'}</ProjectPrimaryButton>
-                  )}
-                  <ServiceTypeFilterDropdown filters={typeFilters} onChange={setTypeFilters} />
-                  <TabsList className="min-w-0 max-w-full justify-start overflow-x-auto rounded-lg border border-sky-400/20 bg-slate-800 p-1" variant="default">
-                    <TabsTrigger className="px-3 py-1.5 text-xs text-sky-100/60 data-active:bg-cyan-300/15 data-active:text-cyan-100" value="matrix">Matrix</TabsTrigger>
-                    <TabsTrigger className="px-3 py-1.5 text-xs text-sky-100/60 data-active:bg-cyan-300/15 data-active:text-cyan-100" value="issues">Issues</TabsTrigger>
-                    <TabsTrigger className="px-3 py-1.5 text-xs text-sky-100/60 data-active:bg-cyan-300/15 data-active:text-cyan-100" value="devices">Devices</TabsTrigger>
-                    <TabsTrigger className="px-3 py-1.5 text-xs text-sky-100/60 data-active:bg-cyan-300/15 data-active:text-cyan-100" value="advanced">Diagnostics</TabsTrigger>
-                  </TabsList>
+      <Tabs value={tab} onValueChange={select} className="gap-5">
+        <TabsList className="library-tabs" aria-label="Access sections">
+          <TabsTrigger value="matrix">Apps</TabsTrigger>
+          {(other.length + services.length > 0 || tab === 'other') && (
+            <TabsTrigger value="other">Other services</TabsTrigger>
+          )}
+          {(issues.length > 0 || issuesStale || tab === 'issues') && (
+            <TabsTrigger value="issues">Issues{issues.length ? ' · ' + issues.length : ''}</TabsTrigger>
+          )}
+          <TabsTrigger value="devices">Devices</TabsTrigger>
+          <TabsTrigger value="advanced">Tailscale setup</TabsTrigger>
+        </TabsList>
+        <TabsContent value="matrix" className="space-y-4">
+          <ApplicationStateContent>
+            {stale && (
+              <p role="alert" className="text-amber-200">
+                App status is out of date. Refresh before changing access.
+              </p>
+            )}
+            {!!network.error && (
+              <p role="alert" className="text-amber-200">
+                Some network checks are unavailable. Refresh to try again.
+              </p>
+            )}
+            {matches.length ? (
+              <ReachabilityMatrix key={id} projects={matches} stale={stale} focus={id} />
+            ) : (
+              <div className="library-panel space-y-3 p-6 text-center">
+                {query ? (
+                  <>
+                    <p>No matching apps.</p>
+                    <Control onClick={() => search('')}>Clear search</Control>
+                  </>
+                ) : (
+                  <>
+                    <p>No apps with web access yet.</p>
+                    <Primary asChild>
+                      <Link to="/discover">Browse Discover</Link>
+                    </Primary>
+                  </>
+                )}
+              </div>
+            )}
+          </ApplicationStateContent>
+        </TabsContent>
+        <TabsContent value="other">
+          <ApplicationStateContent>
+            <NetworkPanel
+              title="Other services"
+              description="Apps without a web page and services outside Autark’s control."
+            >
+              {other.map(app => (
+                <div key={app.id} className="text-sm">
+                  <b>{app.name}</b> · {app.status} · No web page
+                  <p>{app.internalPorts?.join(', ')}</p>
+                  <Link className="text-cyan-200 underline" to={applicationDeepLinkForManagedApp(app.id)}>
+                    Manage app
+                  </Link>
                 </div>
-              )}
-              className="p-2"
-              filterAriaLabel="Filter reachability services"
-              onSearchChange={setQuery}
-              searchAriaLabel="Search services"
-              searchPlaceholder="Search services"
-              searchValue={query}
+              ))}
+              {services.map(app => (
+                <div key={app.id} className="text-sm">
+                  <b>{app.name}</b> · {app.relationshipLabel}
+                  <p>{app.evidence?.summary}</p>
+                  <p className="break-all">{app.evidence?.url}</p>
+                </div>
+              ))}
+              {!services.length && !other.length && <p>No other services found.</p>}
+            </NetworkPanel>
+          </ApplicationStateContent>
+        </TabsContent>
+        <TabsContent value="issues">
+          {!!issuesUnavailable && (
+            <AccessPageErrorState
+              title="Issue checks unavailable"
+              message="Some checks could not run."
+              onRetry={refresh}
             />
-            <TabsContent className="m-0 min-h-0 flex-1 overflow-hidden" value="matrix">
-              <ApplicationStateContent>
-              <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto overscroll-contain pr-1">
-                <ReachabilityMatrix
-                  className="min-h-[32rem] xl:min-h-0 xl:flex-1"
-                  copiedLinkKey={copiedLinkKey}
-                  focusedServiceId={focusedServiceId}
-                  items={filteredReachabilityServices}
-                  loadingServiceIds={loadingServiceIds}
-                  onCopyLink={copyAccessLink}
-                  onFocusService={focusReachabilityService}
-                  onMoveService={moveReachabilityService}
-                />
-              </div>
-              </ApplicationStateContent>
-            </TabsContent>
-            <TabsContent className="m-0 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1" value="issues">
-              {issuesUnavailable ? (
-                <PageLoadError model={{ title: 'Issue checks unavailable', message: 'Autark-OS could not check every source. Refresh to try again.' }} onRetry={() => void refreshAll()} />
-              ) : (
-                <NetworkIssuesPanel
-                  stale={issuesStale}
-                  issues={issues}
-                  onReviewPrivateLinks={() => setPrivateLinksOpen(true)}
-                  onReviewServices={appId => {
-                    if (appId) navigate(reviewRoutes.get(appId) || applicationDeepLinkForManagedApp(appId, { panel: 'manage' }));
-                    else handleTabChange('matrix');
-                  }}
-                />
-              )}
-            </TabsContent>
-            <TabsContent className="m-0 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1" value="devices">
-              {network.devicesError && !network.hasDeviceData ? (
-                <PageLoadError model={{ title: 'Device list unavailable', message: 'Tailscale devices could not be read. Refresh to try again.' }} onRetry={() => void refreshAll()} />
-              ) : <NetworkDevicesPanel devices={devices} />}
-            </TabsContent>
-            <TabsContent className="m-0 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1" value="advanced">
-              <div className="grid gap-3">
-                <NetworkAdvancedPanel diagnostics={network.diagnostics} tailscale={network.tailscale} />
-                <HostSetupPanel setup={network.setupStatus} />
-              </div>
-            </TabsContent>
-          </Tabs>
-        </div>
-      )}
+          )}
+          {(!issuesUnavailable || issues.length > 0) && (
+            <NetworkIssuesPanel
+              stale={issuesStale}
+              issues={issues}
+              onReviewServices={appId => {
+                const waiting = network.reconciliation?.apps.some(
+                  link => link.appId === appId && link.status === 'waiting',
+                );
+                if (appId && !waiting && projects.some(app => app.id === appId))
+                  navigate(applicationDeepLinkForManagedApp(appId, { panel: 'manage' }));
+                else select(appId ? 'advanced' : 'matrix');
+              }}
+            />
+          )}
+        </TabsContent>
+        <TabsContent value="devices">
+          {network.devicesError && !network.hasDeviceData ? (
+            <AccessPageErrorState
+              title="Device list unavailable"
+              message="Tailscale devices could not be read."
+              onRetry={refresh}
+            />
+          ) : (
+            <NetworkDevicesPanel devices={buildDeviceViews(ts, network.tailnetDevices)} />
+          )}
+        </TabsContent>
+        <TabsContent value="advanced" className="space-y-4">
+          {ts ? (
+            <NetworkAdvancedPanel tailscale={ts} />
+          ) : network.isLoading ? (
+            <AccessPageLoadingState label="Checking Tailscale" sublabel="Reading this server’s connection status." />
+          ) : (
+            <AccessPageErrorState
+              title="Tailscale status unavailable"
+              message="Refresh to try again."
+              onRetry={refresh}
+            />
+          )}
+          <Link to="/diagnostics" className="inline-block text-sm text-cyan-200 underline">
+            View connection checks in Diagnostics
+          </Link>
+        </TabsContent>
+      </Tabs>
     </PageShell>
   );
 }
-
-function AccessPageHeader({
-  context,
-  error,
-  needsReviewCount,
-  onRefresh,
-  refreshing,
-  serviceCount,
-  updatedAt,
-}: {
-  context: ReactNode;
-  error: string | null;
-  needsReviewCount: number | null;
-  onRefresh: () => void;
-  refreshing: boolean;
-  serviceCount: number | null;
-  updatedAt: Date | null;
-}) {
-  return (
-    <PageHeader icon={Network} title="Access" description="Private links, home-network access, and service reachability." metrics={[
-      { label: 'Reachable services', value: serviceCount },
-      { label: 'Needs review', value: needsReviewCount },
-    ]}>
-      {context}
-      <RefreshStatus error={error} intervalLabel="Auto-updates every 10s" onRefresh={onRefresh} refreshing={refreshing} tone="info" updatedAt={updatedAt} />
-    </PageHeader>
-  );
-}
-
-function StalePrivateLinksPanel({
-  open,
-  onOpenChange,
-  reconciliation,
-  error,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  reconciliation: PrivateAccessReconciliationReport | null;
-  error: boolean;
-}) {
-  const mappings = reconciliation?.staleMappings ?? [];
-  return (
-    <ContextChip open={open} onOpenChange={onOpenChange} className="w-40" label={error ? reconciliation ? 'Links stale' : 'Links unavailable' : mappings.length ? `${mappings.length} unused link${mappings.length === 1 ? '' : 's'}` : 'Private links'} title="Access / Unused private links" tone={error || mappings.length ? 'warning' : 'muted'}>
-      {error && <p className="text-xs text-amber-200">Private-link checks could not refresh.{reconciliation ? ' Showing the last confirmed links.' : ' Use Refresh to try again.'}</p>}
-      <p className="text-xs text-muted-foreground">{!reconciliation ? 'Private links have not been checked yet.' : mappings.length ? 'These links no longer match an app’s private-access settings. Ownership must be confirmed before a mapping can be changed.' : 'No unused private links were found.'}</p>
-      {mappings.map((mapping) => (
-        <div className="grid gap-3 border-t border-border pt-3" key={mapping.id}>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-semibold text-slate-50">HTTPS port {mapping.servePort ?? 'unknown'}</h3>
-            </div>
-            <div className="mt-2 grid gap-2 text-xs">
-              <AccessLine label="Endpoint" value={mapping.endpoint || 'Unknown endpoint'} />
-              <AccessLine label="Routes to" value={mapping.target || 'Unknown target'} />
-            </div>
-          </div>
-          <p className="text-xs text-muted-foreground">{mapping.detail || 'Ownership could not be confirmed. Autark-OS leaves this mapping unchanged; review it in Tailscale diagnostics.'}</p>
-        </div>
-      ))}
-    </ContextChip>
-  );
-}
-
-function ServiceTypeFilterDropdown({
-  filters,
-  onChange,
-}: {
-  filters: ReachabilityTypeFilter[];
-  onChange: (filters: ReachabilityTypeFilter[]) => void;
-}) {
-  const options: Array<{ label: string; value: ReachabilityTypeFilter }> = [
-    { label: 'Managed apps', value: 'managed' },
-    { label: 'Needs attention', value: 'attention' },
-  ];
-
-  return (
-    <MultiSelect
-      onValueChange={(value) => onChange(value as ReachabilityTypeFilter[])}
-      options={options}
-      placeholder="All service types"
-      searchPlaceholder="Filter service types"
-      value={filters}
-    />
-  );
-}
-
-export default NetworkPage;

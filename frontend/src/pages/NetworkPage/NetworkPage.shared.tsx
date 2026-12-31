@@ -80,15 +80,6 @@ export function AccessPageErrorState({
   return <PageLoadError model={{ message, title }} onRetry={onRetry} />;
 }
 
-export function AccessLine({ label, value }: { label: string; value: string }) {
-  return (
-    <NetworkInset className="grid gap-1 rounded-md px-3 py-2">
-      <span className="text-xs font-semibold uppercase tracking-wide text-sky-100/55">{label}</span>
-      <span className="truncate font-mono text-xs text-slate-100">{value}</span>
-    </NetworkInset>
-  );
-}
-
 export function EmptyState({ icon: Icon, text, title }: { icon: LucideIcon; text: string; title: string }) {
   return (
     <ProjectEmptyState

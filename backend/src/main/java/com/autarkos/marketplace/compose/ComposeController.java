@@ -23,7 +23,7 @@ import static com.autarkos.marketplace.compose.ComposePlan.require;
 @RequestMapping("/api/discover/projects")
 class ComposeController {
     record Review(String id, String template, ComposePlan plan, String editableYaml, Instant expires,
-                  String projectId, String revision, List<String> changes) {}
+                  String projectId, String revision, List<String> changes, Boolean keepStopped) {}
     record Approval(String reviewId, boolean approved, boolean manageYaml) {}
     private final Map<String, Review> pending = new LinkedHashMap<>();
     private final Map<String, Review> installing = new HashMap<>();
@@ -129,13 +129,36 @@ class ComposeController {
                 ? projects.access.preview(plan, saved.plan()) : plan, saved);
     }
 
+    record AccessChange(String from, String to, boolean stopped) {}
+    record AccessReview(String id, String address, int port, boolean manageYaml) {}
+
+    @PostMapping("/{id}/access-preview")
+    synchronized AccessReview previewAccess(@PathVariable String id, @RequestBody AccessChange change) {
+        var saved = editable(id, null);
+        var previous = saved.plan();
+        require(previous.audience().equals(change.from()), "Access changed. Refresh the page and try again.");
+        require(Set.of("server", "lan", "private").contains(Objects.toString(change.to(), "")),
+                "Choose this server, home network or Tailscale.");
+        var plan = previous.withAddress("lan".equals(change.to()) ? address(true) : address(false));
+        if ("private".equals(change.to())) plan = projects.access.preview(plan, previous);
+        require(!previous.address().equals(plan.address()) || !Objects.equals(previous.privateUrl(), plan.privateUrl()),
+                "This app already has that access.");
+        var review = remember(saved.template(), plan, saved, change.stopped());
+        return new AccessReview(review.id(), plan.privateUrl() == null ? "http://" + plan.address() + ":" + plan.port()
+                : plan.privateUrl(), plan.port(), plan.ownerManaged());
+    }
+
     private Review remember(String template, ComposePlan plan, ComposeProjects.Registration saved) {
+        return remember(template, plan, saved, null);
+    }
+
+    private Review remember(String template, ComposePlan plan, ComposeProjects.Registration saved, Boolean keepStopped) {
         var changes = saved == null ? List.<String>of() : ProjectEdit.changes(saved.plan(), plan);
         pending.values().removeIf(r -> r.expires().isBefore(Instant.now()));
         if (pending.size() >= 32) pending.remove(pending.keySet().iterator().next());
         String id = "project-" + UUID.randomUUID().toString().replace("-", "");
         var review = new Review(id, template, plan, plan.editableYaml(), Instant.now().plusSeconds(900),
-                saved == null ? null : saved.id(), saved == null ? null : saved.revision(), changes);
+                saved == null ? null : saved.id(), saved == null ? null : saved.revision(), changes, keepStopped);
         pending.put(id, review);
         return review;
     }
@@ -192,7 +215,7 @@ class ComposeController {
         // The job's subject stays the unique project. Preserve its catalog identity across reloads.
         String stepId = !edit && review.template() != null ? "compose:" + review.template() : "compose";
         var job = jobs.startReviewedOnce(review.id(), edit ? JobType.SAVE_APP_SETTINGS : JobType.INSTALL_APP, id,
-                List.of(AutarkOsJobStep.pending(stepId, (edit ? "Redeploy " : "Install ") + plan.name())),
+                List.of(AutarkOsJobStep.pending(stepId, (review.keepStopped() != null ? "Change access for " : edit ? "Redeploy " : "Install ") + plan.name())),
                 () -> execute(id, edit ? "redeploy" : "install", review));
         pending.remove(review.id());
         installing.put(id, review);
@@ -239,7 +262,11 @@ class ComposeController {
         String failure = "Could not " + action + " this project. Check Docker and storage in Diagnostics, then refresh My Apps.";
         try {
             if ("install".equals(action)) projects.create(id, review.plan(), review.template());
-            if ("redeploy".equals(action)) projects.redeploy(id, review.revision(), review.plan());
+            if ("redeploy".equals(action)) {
+                projects.redeploy(id, review.revision(), review.plan(), review.keepStopped());
+                if (review.keepStopped() != null) return AutarkOsJobOutcome.succeeded(review.keepStopped()
+                        ? "Access saved. The app will use it next time it starts." : "App access updated.");
+            }
             else return AutarkOsJobOutcome.succeeded(projects.apply(id, action));
             return AutarkOsJobOutcome.succeeded("Compose finished. Check service status in My Apps.");
         } catch (ComposePlan.Invalid invalid) {

@@ -2,16 +2,11 @@ import { useAutarkOsJobsQuery, setAutarkOsJobCache, latestActiveJob } from './jo
 import { showActionNotification } from '@/lib/actionNotifications';
 import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { NetworkAPIClient } from '@/api/NetworkAPIClient';
-import type { NetworkDiagnosticsReport, PrivateAccessReconciliationReport, SystemSetupStatus, TailscaleDevice, TailscaleStatus } from '@/types/network';
+import type { NetworkDiagnosticsReport, PrivateAccessReconciliationReport, TailscaleDevice, TailscaleStatus } from '@/types/network';
 
 const liveNetworkQueryOptions = {
   refetchInterval: 10_000,
   staleTime: 10_000,
-};
-
-const setupNetworkQueryOptions = {
-  refetchInterval: 60_000,
-  staleTime: 60_000,
 };
 
 export const networkQueryKeys = {
@@ -20,7 +15,6 @@ export const networkQueryKeys = {
   tailscaleDevices: ['network', 'tailscale-devices'] as const,
   diagnostics: ['network', 'diagnostics'] as const,
   connectGuide: ['network', 'connect-guide'] as const,
-  setupStatus: ['network', 'setup-status'] as const,
   privateAccessReconciliation: ['network', 'private-access-reconciliation'] as const,
 };
 
@@ -37,10 +31,8 @@ export type AccessNetworkRepositoryView = {
   reconciliation: PrivateAccessReconciliationReport | null;
   reconciliationError: unknown;
   refresh: () => Promise<void>;
-  setupStatus: SystemSetupStatus | null;
   tailnetDevices: TailscaleDevice[];
   tailscale: TailscaleStatus | null;
-  updatedAt: Date | null;
 };
 
 const tailscaleStatusOptions = queryOptions({
@@ -58,6 +50,10 @@ const diagnosticsOptions = queryOptions({
   queryFn: () => NetworkAPIClient.diagnostics(),
   ...liveNetworkQueryOptions,
 });
+export function useNetworkDiagnostics() {
+  return useQuery(diagnosticsOptions);
+}
+
 export function usePrivateAccessSetup() {
   const client = useQueryClient();
   const jobs = useAutarkOsJobsQuery();
@@ -82,11 +78,6 @@ export function usePrivateAccessSetup() {
   return { guide, enable, busy: Boolean(active) || enable.isPending, failure: latest?.error?.message };
 }
 
-const setupStatusOptions = queryOptions({
-  queryKey: networkQueryKeys.setupStatus,
-  queryFn: () => NetworkAPIClient.setupStatus(),
-  ...setupNetworkQueryOptions,
-});
 const privateAccessReconciliationOptions = queryOptions({
   queryKey: privateAccessReconciliationQueryKey,
   queryFn: () => NetworkAPIClient.privateAccessReconciliation(),
@@ -97,7 +88,6 @@ export function prefetchAccess(client: QueryClient) {
   void client.prefetchQuery(tailscaleStatusOptions);
   void client.prefetchQuery(tailscaleDevicesOptions);
   void client.prefetchQuery(diagnosticsOptions);
-  void client.prefetchQuery(setupStatusOptions);
   void client.prefetchQuery(privateAccessReconciliationOptions);
 }
 
@@ -109,10 +99,9 @@ export function useAccessNetworkRepository(): AccessNetworkRepositoryView {
   const queryClient = useQueryClient();
   const tailscaleQuery = useTailscaleStatusQuery();
   const devicesQuery = useQuery(tailscaleDevicesOptions);
-  const diagnosticsQuery = useQuery(diagnosticsOptions);
-  const setupQuery = useQuery(setupStatusOptions);
+  const diagnosticsQuery = useNetworkDiagnostics();
   const reconciliationQuery = usePrivateAccessReconciliationQuery();
-  const queries = [tailscaleQuery, devicesQuery, diagnosticsQuery, setupQuery, reconciliationQuery];
+  const queries = [tailscaleQuery, devicesQuery, diagnosticsQuery, reconciliationQuery];
 
   return {
     diagnostics: diagnosticsQuery.data ?? null,
@@ -125,10 +114,8 @@ export function useAccessNetworkRepository(): AccessNetworkRepositoryView {
     reconciliation: reconciliationQuery.data ?? null,
     reconciliationError: reconciliationQuery.error,
     refresh: () => invalidateNetworkQueries(queryClient),
-    setupStatus: setupQuery.data ?? null,
     tailnetDevices: devicesQuery.data ?? [],
     tailscale: tailscaleQuery.data ?? null,
-    updatedAt: oldestUpdatedAt(queries.map((query) => query.dataUpdatedAt)),
   };
 }
 
@@ -138,9 +125,4 @@ export function usePrivateAccessReconciliationQuery() {
 
 export function invalidateNetworkQueries(queryClient: QueryClient) {
   return queryClient.invalidateQueries({ queryKey: networkQueryKeys.all });
-}
-
-function oldestUpdatedAt(timestamps: number[]) {
-  const oldest = Math.min(...timestamps);
-  return Number.isFinite(oldest) && oldest > 0 ? new Date(oldest) : null;
 }

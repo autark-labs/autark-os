@@ -360,9 +360,13 @@ public class ComposeProjects {
         return saved;
     }
 
-    private void prepare(Path compose, String project) {
+    private void validate(Path compose, String project) {
         require(commands.run("docker", "compose", "-p", project, "-f", compose.toString(), "config", "--quiet").successful(),
                 "Docker could not validate the Compose file. Check the service settings and generated keys before retrying.");
+    }
+
+    private void prepare(Path compose, String project) {
+        validate(compose, project);
         var pull = docker.pull(compose, project);
         if (!pull.successful()) throw new ComposePlan.Invalid(failureHint(pull.output(),
                 "Could not download the image. Check the image name, tag and server connection, then retry."));
@@ -383,6 +387,11 @@ public class ComposeProjects {
     }
 
     void redeploy(String id, String revision, ComposePlan plan) throws IOException {
+        redeploy(id, revision, plan, null);
+    }
+
+    // Ordinary edits redeploy. Access reviews pin the app's state and never pull a new image.
+    void redeploy(String id, String revision, ComposePlan plan, Boolean keepStopped) throws IOException {
         var saved = current(id, revision);
         ProjectEdit.changes(saved.plan(), plan);
         String project = owner.composeProject(id);
@@ -394,9 +403,18 @@ public class ComposeProjects {
         Path registration = Files.createTempFile(dir, "proposed-", ".json");
         try {
             Files.writeString(staged, plan.runtimeYaml(owner.labels(id, id, project)));
-            prepare(staged, project);
+            if (keepStopped == null) prepare(staged, project);
+            else validate(staged, project);
             current(id, revision);
             var original = containers(id, inventory.requireFresh());
+            boolean start = !Boolean.TRUE.equals(keepStopped);
+            if (keepStopped != null) {
+                boolean stopped = original.stream().allMatch(c -> "exited".equals(c.runtimeStatus().state()));
+                boolean running = original.size() == plan.images().size()
+                        && original.stream().allMatch(c -> "running".equals(c.runtimeStatus().state()));
+                require(keepStopped ? stopped : running, "App status changed. Refresh Access and review the change again.");
+            }
+            boolean recreate = keepStopped == null || (start && !published(original, plan));
             boolean changingLink = !Objects.equals(saved.plan().privateUrl(), plan.privateUrl());
             access.check(plan, !changingLink && ownsLink(dir, saved.plan()));
             if (changingLink) disconnect(dir, saved.plan());
@@ -407,18 +425,20 @@ public class ComposeProjects {
                 Files.move(staged, compose, ATOMIC_MOVE);
                 var next = new Registration(id, saved.instance(), plan, checksum(dir), saved.template(), UUID.randomUUID().toString());
                 Files.write(registration, JSON.writeValueAsBytes(next));
-                var result = docker.up(compose, project);
-                if (!result.successful()) {
-                    throw new ComposePlan.Invalid("Redeploy failed. The previous configuration was restored. "
-                            + failureHint(result.output(), "Check service logs in My Apps before trying again."));
+                if (recreate) {
+                    var result = docker.up(compose, project);
+                    if (!result.successful()) {
+                        throw new ComposePlan.Invalid("Redeploy failed. The previous configuration was restored. "
+                                + failureHint(result.output(), "Check service logs in My Apps before trying again."));
+                    }
                 }
                 Files.move(registration, dir.resolve("project.json"), ATOMIC_MOVE);
                 committed = true;
-                connect(dir, id, plan);
+                if (start) connect(dir, id, plan);
             } finally {
                 if (!committed) {
                     Files.move(backup, compose, ATOMIC_MOVE);
-                    restoreServices(id, original, compose, project);
+                    if (recreate) restoreServices(id, original, compose, project);
                     if (original.stream().anyMatch(c -> "running".equals(c.runtimeStatus().state()))) connect(dir, id, saved.plan());
                 }
                 Files.deleteIfExists(backup);

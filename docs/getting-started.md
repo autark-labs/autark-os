@@ -63,6 +63,16 @@ block uninstall before deletion. Back up and manually correct the layout or
 unmount the affected drive before retrying. Password recovery signs out existing
 sessions but does not remove apps, backups, or data.
 
+## Change who can reach an app
+
+Open **Access → Apps**. Drag an app to a column or select its card and choose where to move it. Check the address in the destination column, then select **Apply change**. Cancel leaves access unchanged.
+
+- **This server** keeps the web page on the machine running Autark-OS.
+- **Home network** allows devices on your local network to connect over HTTP.
+- **Tailscale** uses a private HTTPS link. Finish **Tailscale setup** first and check that your device has permission to connect.
+
+Changing the network binding can briefly interrupt the app. Stopped apps stay stopped. Open the card for technical details or follow **Manage app** to edit Compose. Apps without a web page appear under **Other services**. For troubleshooting, open **Diagnostics → Connection checks**.
+
 ## Private Access And Backups
 
 Tailscale is optional for local use. Configure it later in **Access** after the

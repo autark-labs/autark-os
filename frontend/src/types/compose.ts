@@ -100,10 +100,15 @@ export type ProjectAction =
   | { id: string; action: 'delete'; name: string; confirmed: true }
   | { id: string; action: 'start' | 'stop' | 'restart' | 'remove' };
 
+export function projectZone(project: ProjectView): ProjectAudience | null {
+  if (!project.port) return null;
+  if (project.privateAccess) return 'private';
+  return project.address === '127.0.0.1' ? 'server' : 'lan';
+}
+
 export function projectAudience(project: ProjectView) {
-  if (!project.port) return 'No web page';
-  if (project.privateAccess) return 'Tailscale';
-  return project.address === '127.0.0.1' ? 'Server only' : 'Home network';
+  const zone = projectZone(project);
+  return zone ? { private: 'Tailscale', server: 'Server only', lan: 'Home network' }[zone] : 'No web page';
 }
 
 // A dashboard behind a proxy does not tell us which LAN the browser can reach.

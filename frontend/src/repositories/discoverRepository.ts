@@ -52,6 +52,10 @@ export function useProjectLogs(id: string, service: string) {
   });
 }
 
+export function useAccessPreview() {
+  return useMutation({ mutationFn: DiscoverAPIClient.reviewAccess });
+}
+
 export function useProjectPreview() {
   return useMutation({ mutationFn: DiscoverAPIClient.reviewProject });
 }
