@@ -166,10 +166,10 @@ function StoragePanel() {
 
 function BackupsPanel() {
   return (
-    <SettingsGroup description="App backups are manual. Make a new copy after important changes." title="Backups">
+    <SettingsGroup description="Save a copy now or schedule regular backups in Backups." title="Backups">
       <div className="space-y-3 p-4 text-sm leading-6">
-        <p>Each backup keeps the app’s settings, keys and saved folders on this server. Removing an app keeps its backups.</p>
-        <p>Local copies share the server’s storage and cannot protect you from drive failure.</p>
+        <p>Each backup keeps the app’s settings, keys and saved folders on your backup drive. Removing an app keeps its backups.</p>
+        <p>Keep a separate copy on another drive in case this one fails.</p>
         <Button asChild variant="outline"><Link to="/backups">Open Backups</Link></Button>
       </div>
     </SettingsGroup>

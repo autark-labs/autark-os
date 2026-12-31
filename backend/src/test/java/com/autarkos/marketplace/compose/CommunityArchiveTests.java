@@ -54,14 +54,14 @@ class CommunityArchiveTests {
         var jobs = mock(AutarkOsJobService.class);
         var projects = mock(ComposeProjects.class);
         var state = mock(ApplicationStateService.class);
-        var controller = new ComposeController(templates, ports, jobs, projects, state);
+        var controller = new ComposeController(templates, ports, jobs, projects, state, mock(BackupSchedule.class));
         when(state.snapshot()).thenReturn(new ApplicationState(List.of(), java.time.Instant.now()));
         when(ports.isAvailable(anyInt(), eq("tcp"))).thenReturn(true);
         assertThat(controller.templates()).extracting(ProjectTemplates.Template::id)
                 .contains("demo", "task", "redmine").doesNotContain("homebox").doesNotHaveDuplicates();
         assertThat(controller.templates()).filteredOn(t -> t.source().equals("Community"))
                 .extracting(ProjectTemplates.Template::id).containsExactlyInAnyOrder("demo", "task");
-        verifyNoInteractions(ports, jobs, projects, state);
+        verifyNoInteractions(ports, jobs, projects, state, mock(BackupSchedule.class));
         var request = new MockHttpServletRequest();
         request.setContent("{\"template\":\"demo\"}".getBytes(StandardCharsets.UTF_8));
         var web = controller.preview(request).plan();

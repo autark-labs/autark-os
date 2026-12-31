@@ -18,6 +18,7 @@ async function setup(page: Page) {
   await page.route('**/api/backups/**', route => {
     const request = route.request();
     const url = request.url().split('/api/backups/')[1];
+    if (url === 'schedule') return route.fallback();
     requests.push({ url, method: request.method(), body: request.postDataJSON() });
     if (url.startsWith('projects/')) {
       const app = projects.find(project => project.id === url.slice(9))!;
@@ -119,4 +120,77 @@ test('a queued backup appears on completion without a reload', async ({ page }) 
   job!.status = 'succeeded';
   await expect(page.locator('.backup-item')).toContainText('Latest', { timeout: 6000 });
   await expect(page.getByRole('button', { name: 'Back up now' })).toBeEnabled();
+});
+
+for (const width of [320, 1366]) {
+  test('schedule selected apps, change retention and turn off automatic backups at ' + width, async ({ page }) => {
+    await setup(page);
+    await page.setViewportSize({ width, height: 760 });
+    const config = {
+      plan: null, nextRun: null, drive: 'internal', location: 'This server',
+      drives: [{ identity: 'usb', label: 'Archive', path: '/media/archive', usableBytes: 15000000000 }],
+    };
+    const saves: unknown[] = [];
+    await page.route('**/api/backups/schedule', route => {
+      const req = route.request();
+      if (req.method() === 'PUT') {
+        const update = req.postDataJSON();
+        saves.push(update);
+        Object.assign(config, { plan: update.plan, nextRun: update.plan.enabled ? '2099-07-02T02:00:00Z' : null });
+        if (update.changeDriveTo) Object.assign(config, { location: 'Archive', drive: '/media/archive' });
+      }
+      return route.fulfill({ json: config });
+    });
+    await page.goto('/backups');
+    const open = page.getByRole('button', { name: 'Schedule', exact: true });
+    await open.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('button', { name: 'Save schedule' })).toBeDisabled();
+    await dialog.getByRole('checkbox', { name: 'Homebox' }).click();
+    await dialog.getByLabel('Frequency').selectOption('weekly');
+    await dialog.getByLabel('Day of week').selectOption('3');
+    await dialog.getByLabel('Backup time').fill('03:15');
+    await dialog.getByLabel('Keep scheduled copies').selectOption('count');
+    await dialog.getByLabel('Retention limit').fill('4');
+    await dialog.getByLabel('Drive for all backups').selectOption('usb');
+    await expect(dialog).toContainText('Previous copies stay on the original drive');
+    await expect(dialog).toContainText('Manual and safety copies are always kept');
+    expect(await dialog.locator('.project-scroll').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await dialog.getByRole('button', { name: 'Save schedule' }).click();
+    await expect(page.getByText(/Next backup · .*Archive/)).toBeVisible();
+    expect(saves[0]).toMatchObject({ changeDriveTo: 'usb', plan: { projectIds: ['project-1'], frequency: 'weekly',
+      weekday: 3, time: '03:15', zone: 'America/Chicago', retention: 'count', limit: 4 } });
+    await open.click();
+    await expect(dialog.getByRole('checkbox', { name: 'Homebox' })).toBeChecked();
+    await dialog.getByLabel('Frequency').selectOption('hourly');
+    await dialog.getByLabel('Minute of the hour').selectOption('35');
+    await dialog.getByLabel('Keep scheduled copies').selectOption('days');
+    await dialog.getByRole('button', { name: 'Save schedule' }).click();
+    await expect(dialog).toHaveCount(0);
+    expect(saves[1]).toMatchObject({ changeDriveTo: null, plan: { frequency: 'hourly', time: '03:35', retention: 'days' } });
+    await open.click();
+    await dialog.getByRole('checkbox', { name: 'Automatic backups' }).click();
+    await dialog.getByRole('button', { name: 'Save changes' }).click();
+    await expect(page.getByText(/Next backup ·/)).toHaveCount(0);
+    expect(saves[2]).toMatchObject({ plan: { enabled: false } });
+  });
+}
+
+test('an unavailable drive leaves the schedule and recent results accessible', async ({ page }) => {
+  await setup(page);
+  await page.route('**/api/backups', route => route.fulfill({ status: 400, json: { message: 'Drive unavailable' } }));
+  await page.route('**/api/backups/schedule', route => route.fulfill({ json: {
+    plan: null, nextRun: null, drive: '/mnt/save', location: 'Backup drive', drives: [], warning: 'Reconnect the backup drive',
+  } }));
+  await page.route('**/api/jobs', route => route.fulfill({ json: [{
+    type: 'backup', status: 'failed', subjectId: 'project-0', jobId: 'job-1', updatedAt: new Date().toISOString(),
+    steps: [{ id: 'scheduled-backup', label: 'Scheduled backup · Vaultwarden' }], error: { message: 'Storage disconnected' },
+  }] }));
+  await page.goto('/backups');
+  await expect(page.getByText('Reconnect the backup drive')).toBeVisible();
+  await page.getByRole('button', { name: 'Schedule' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Storage disconnected');
+  await dialog.getByLabel('Drive for all backups').selectOption('internal');
+  await expect(dialog).toContainText('Previous copies stay on the original drive');
 });

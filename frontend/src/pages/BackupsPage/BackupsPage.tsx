@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  ArrowDown, ArrowUp, ChevronRight, Folder, FolderOpen, HardDrive, History, Info, LayoutGrid, List,
+  ArrowDown, ArrowUp, CalendarClock, ChevronRight, Folder, FolderOpen, HardDrive, History, Info, LayoutGrid, List,
   Plus, RefreshCw, Search, Trash2, X,
 } from 'lucide-react';
 import { apiErrorMessage } from '@/api/httpClient';
@@ -21,7 +21,7 @@ import { ExtensionActionTarget } from '@/extensions/ExtensionActionTarget';
 import { formatLocalizedDateTime } from '@/lib/dateTime';
 import { cn } from '@/lib/utils';
 import { useApplicationStateRepository } from '@/repositories/applicationStateRepository';
-import { useAppBackups, useBackupAction } from '@/repositories/backupRepository';
+import { useAppBackups, useBackupAction, useBackupSchedule } from '@/repositories/backupRepository';
 import { useProjectCatalog } from '@/repositories/discoverRepository';
 import { activeJobs, JOB_FAMILIES, useAutarkOsJobsQuery } from '@/repositories/jobRepository';
 import type { AppBackup, BackupAction } from '@/types/backup';
@@ -29,6 +29,7 @@ import { projectStopped, type ProjectView } from '@/types/compose';
 import { applicationDeepLinkForManagedApp } from '../ApplicationsPage/extensions/ApplicationsPage.deepLinks';
 import { formatStorageBytes as size } from '../StoragePage/StoragePage.presentation';
 import { backupFolders, folderEntries, type AppFolder, type Entry, type SortKey } from './BackupsPage.logic';
+import { BackupScheduleDialog } from './BackupScheduleDialog';
 import './backups.css';
 
 type Panel =
@@ -41,8 +42,8 @@ function fullDate(copy: AppBackup) {
   return new Date(copy.created).toLocaleString();
 }
 
-function BackupDetails({ entry: { folder, copy }, onAction, show, disabled }: {
-  entry: Entry; onAction: (action: BackupAction) => void; show: (panel: Panel) => void; disabled: boolean;
+function BackupDetails({ entry: { folder, copy }, onAction, show, disabled, drive }: {
+  entry: Entry; onAction: (action: BackupAction) => void; show: (panel: Panel) => void; disabled: boolean; drive: string;
 }) {
   const { app } = folder;
   return <>
@@ -50,7 +51,7 @@ function BackupDetails({ entry: { folder, copy }, onAction, show, disabled }: {
       <dl className="divide-y divide-current/10 text-xs">
         <div><dt>Created</dt><dd>{fullDate(copy)}</dd></div>
         <div><dt>Size</dt><dd>{size(copy.bytes)}</dd></div>
-        <div><dt>Location</dt><dd>This server</dd></div>
+        <div><dt>Location</dt><dd>{drive}</dd></div>
       </dl>
       {app && <Primary disabled={disabled} onClick={() => show({ kind: 'replace', copy })}><History />Restore app</Primary>}
       <Button className={app ? '' : 'project-primary'} variant={app ? 'outline' : 'default'}
@@ -58,7 +59,7 @@ function BackupDetails({ entry: { folder, copy }, onAction, show, disabled }: {
       <button disabled={disabled} className="flex items-center justify-center gap-2 py-2 text-sm font-medium text-rose-300 disabled:opacity-50"
         onClick={() => show({ kind: 'delete', copy })}><Trash2 className="size-4" />Delete backup</button>
     </> : app && <>
-      <p className="text-sm">Save this app’s settings, keys and data folders on this server.</p>
+      <p className="text-sm">Save this app’s settings, keys and data folders on the backup drive.</p>
       <p className="rounded-xl bg-sky-400/10 p-3 text-[13px]">{backupNotice(app)}</p>
       <Primary disabled={disabled} onClick={() => onAction({ kind: 'create', projectId: app.id })}><Plus />Back up {app.name}</Primary>
     </>}
@@ -69,6 +70,9 @@ function BackupDetails({ entry: { folder, copy }, onAction, show, disabled }: {
 export default function BackupsPage() {
   const state = useApplicationStateRepository();
   const backups = useAppBackups();
+  const schedule = useBackupSchedule();
+  const [scheduling, setScheduling] = useState(false);
+  const drive = schedule.data?.location ?? 'This server';
   const catalog = useProjectCatalog();
   const jobs = useAutarkOsJobsQuery();
   const mutation = useBackupAction();
@@ -86,7 +90,7 @@ export default function BackupsPage() {
   const missing = folders.filter(folder => !folder.copies.length);
   const location = params.get('app') ?? '';
   const current = folders.find(folder => folder.id === location);
-  const locationName = current?.name ?? (location === 'missing' ? 'No backup' : 'This server');
+  const locationName = current?.name ?? (location === 'missing' ? 'No backup' : drive);
   const entries = folderEntries(folders, current?.id ?? (location === 'missing' ? location : ''), query, sort, descending);
   const selection = entries.find(row => row.id === selected) ?? entries[0];
   const active = activeJobs(jobs.data);
@@ -100,6 +104,7 @@ export default function BackupsPage() {
   const refresh = () => {
     void state.refresh().catch(() => {});
     void backups.refetch();
+    void schedule.refetch();
     void jobs.refetch();
   };
 
@@ -136,7 +141,7 @@ export default function BackupsPage() {
   }
 
   const failed = mutation.error && <p role="alert" className="text-sm">{apiErrorMessage(mutation.error)}</p>;
-  const details = (entry: Entry) => <BackupDetails entry={entry} show={show} onAction={execute} disabled={blocked(entry.folder)} />;
+  const details = (entry: Entry) => <BackupDetails entry={entry} show={show} drive={drive} onAction={execute} disabled={blocked(entry.folder)} />;
   const files = entries.flatMap(row => row.copy ?? []);
   const total = files.reduce((bytes, copy) => bytes + copy.bytes, 0);
   const appCount = apps.length - missing.length;
@@ -147,22 +152,36 @@ export default function BackupsPage() {
   const actionDisabled = busy || active.some(job => job.subjectId === scope)
     || (panelCopy && !backups.data?.some(copy => copy.id === panelCopy.id));
 
+  const scheduled = jobs.data?.filter(job => job.steps[0]?.id === 'scheduled-backup') ?? [];
+  const scheduleControl = <>
+    <Button variant="outline" disabled={schedule.isPending}
+      onClick={() => schedule.isError ? void schedule.refetch() : setScheduling(true)}>
+      <CalendarClock />{schedule.isError ? 'Retry schedule' : 'Schedule'}
+    </Button>
+    {scheduling && schedule.data && <BackupScheduleDialog folders={folders} schedule={schedule.data}
+      recent={scheduled} close={() => setScheduling(false)} />}
+  </>;
+  const next = schedule.data?.nextRun;
   if (backups.isPending || state.freshness.phase === 'checking') return <PageShell className="library-page">
-    <PageLoadingState model={{ title: 'Checking backups', description: 'Reading saved copies on this server.' }} />
+    <PageLoadingState model={{ title: 'Checking backups', description: 'Reading saved copies.' }} />
   </PageShell>;
   if (!backups.data) return <PageShell className="library-page">
-    <PageLoadError model={{ title: 'Backups unavailable', message: apiErrorMessage(backups.error) }} onRetry={refresh} />
+    <PageLoadError model={{ title: 'Backups unavailable', message: schedule.data?.warning || apiErrorMessage(backups.error) }} onRetry={refresh} />
+    {scheduleControl}
   </PageShell>;
 
   return <PageShell className="library-page">
     <ExtensionActionTarget actionId="review-backups" routeId="backups" className="grid min-w-0 gap-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold tracking-tight sm:text-4xl">Backups</h1>
-        <DisabledAction disabled={busy || !apps.length} reason={stale ? 'Refresh app status first.' : !apps.length ? 'Install an app to back it up.' : 'Waiting for the current operation to finish.'}>
-          <Primary size="lg" disabled={busy || !apps.length} onClick={() => show(current?.app ? { kind: 'create', app: current.app } : { kind: 'choose' })}>
-            <Plus />{current?.app ? 'Back up now' : 'New backup'}
-          </Primary>
-        </DisabledAction>
+        <div className="flex flex-wrap items-center gap-2">
+          {scheduleControl}
+          <DisabledAction disabled={busy || !apps.length} reason={stale ? 'Refresh app status first.' : !apps.length ? 'Install an app to back it up.' : 'Waiting for the current operation to finish.'}>
+            <Primary size="lg" disabled={busy || !apps.length} onClick={() => show(current?.app ? { kind: 'create', app: current.app } : { kind: 'choose' })}>
+              <Plus />{current?.app ? 'Back up now' : 'New backup'}
+            </Primary>
+          </DisabledAction>
+        </div>
       </header>
       <div className="flex items-center gap-4 rounded-2xl border border-white/10 bg-linear-to-r from-sky-900 to-teal-900 p-4 sm:px-6">
         <FolderOpen className="hidden size-14 shrink-0 -rotate-6 fill-cyan-300/40 text-cyan-100 sm:block" />
@@ -170,12 +189,15 @@ export default function BackupsPage() {
           <h2 className="font-semibold sm:text-xl">
             {stale ? 'Refresh to check app status' : apps.length ? appCount + ' of ' + apps.length + (apps.length === 1 ? ' app backed up' : ' apps backed up') : 'Local app backups'}
           </h2>
-          <p className="mt-1 text-[13px] text-cyan-50/90">Keep as many copies as space allows. Local backups can be lost if this drive fails.</p>
+          <p className="mt-1 text-[13px] text-cyan-50/90">{next
+            ? (Date.parse(next) <= Date.now() ? 'Scheduled backups due' : 'Next backup · ' + new Date(next).toLocaleString()) + ' · ' + drive
+            : 'Keep as many copies as space allows. Backups can be lost if this drive fails.'}</p>
         </div>
         <button className="flex shrink-0 items-center gap-1 text-sm font-semibold text-cyan-100" aria-label="How backups work"
           onClick={() => show({ kind: 'help' })}><span className="hidden lg:inline">How backups work</span><Info className="size-5" /></button>
       </div>
-      {stale && <p role="alert">Backup actions paused. Check the connection and refresh status.</p>}
+      {schedule.data?.warning && <p role="alert" className="text-amber-200">{schedule.data.warning}</p>}
+      {stale && !schedule.data?.warning && <p role="alert">Backup actions paused. Check the connection and refresh status.</p>}
       {running && <JobProgress job={running} compact />}
       {!panel && failed}
       <section className="backup-browser" aria-label="Backup explorer">
@@ -204,7 +226,7 @@ export default function BackupsPage() {
         <div className="backup-panes">
           <nav aria-label="Backup folders" className={cn('backup-folders', !browse && 'hidden md:block')}>
             <h3>Locations</h3>
-            <button aria-pressed={!location} onClick={() => openFolder('')}><HardDrive />This server<span>{backups.data.length}</span></button>
+            <button aria-pressed={!location} onClick={() => openFolder('')}><HardDrive /><b className="truncate font-medium">{drive}</b><span>{backups.data.length}</span></button>
             <button aria-pressed={location === 'missing'} onClick={() => openFolder('missing')}><FolderOpen />No backup<span>{missing.length}</span></button>
             <h3>App folders</h3>
             {folders.map(folder => <button key={folder.id} aria-pressed={location === folder.id} onClick={() => openFolder(folder.id)}>
@@ -234,7 +256,7 @@ export default function BackupsPage() {
                   onClick={() => inspect(entry)} onDoubleClick={() => show({ kind: 'details', entry })}>
                   <span>{icon(folder, grid ? 'size-11' : 'size-8')}
                     <span className="min-w-0"><b>{folder.name}</b><small>{!folder.app ? 'Removed app' : !copy ? folder.app.status
-                      : copy.id === folder.copies[0].id ? 'Latest' : 'Earlier'}</small></span>
+                      : (copy.id === folder.copies[0].id ? 'Latest' : 'Earlier') + (copy.scheduled ? ' · Scheduled' : '')}</small></span>
                   </span>
                   {copy ? <>
                     <time dateTime={copy.created} title={fullDate(copy)}>{formatLocalizedDateTime(copy.created)}</time>
@@ -254,7 +276,7 @@ export default function BackupsPage() {
               <div className="grid justify-items-center gap-1 text-center">
                 {icon(selection.folder, 'mb-1 size-12')}
                 <h2 className="text-lg font-semibold">{selection.folder.name}</h2>
-                <span className={selection.copy ? 'text-xs text-emerald-200' : 'text-xs text-slate-300'}>{selection.copy ? 'Local backup' : 'No backup yet'}</span>
+                <span className={selection.copy ? 'text-xs text-emerald-200' : 'text-xs text-slate-300'}>{selection.copy ? selection.copy.scheduled ? 'Scheduled backup' : 'Local backup' : 'No backup yet'}</span>
               </div>
               {details(selection)}
             </> : <p>Select a backup or app</p>}
@@ -277,10 +299,10 @@ export default function BackupsPage() {
               : panel.kind === 'create' ? 'Back up ' + panel.app.name : panel.kind === 'details' ? panel.entry.folder.name
               : panel.kind === 'delete' ? 'Delete this backup?' : panel.kind === 'replace' ? 'Restore app?' : 'Restore as new app'}</DialogTitle>
             <DialogDescription>{panelCopy ? panelCopy.name + ' · ' + fullDate(panelCopy) + ' · ' + size(panelCopy.bytes) + ' · Copy ' + panelCopy.id.slice(-8)
-              : 'App settings, keys and data folders on this server'}</DialogDescription>
+              : 'App settings, keys and data folders · ' + drive}</DialogDescription>
           </DialogHeader>
           {panel.kind === 'help' && <>
-            <p>Every backup adds a separate copy. You can delete a single copy or keep as many as space allows. Backups remain available even if you delete the app.</p>
+            <p>Every backup adds a separate copy. Use Schedule to choose apps, a time and how many automatic copies to keep. Manual and safety copies stay until you delete them. Backups remain available even if you delete the app.</p>
             <p>Running apps stop during the copy and restart automatically. A stopped app stays stopped.</p>
             <div className="project-decision">Only local named volumes are included. Files inside containers and external services are excluded. Keep separate copies off the server in case the drive fails.</div>
           </>}

@@ -40,9 +40,9 @@ Redeploy starts the app, even if it was stopped. It keeps the same project, name
 
 ## Storage and removal
 
-**Storage** shows the capacity of the drive that holds Docker volumes. Other files and images can also occupy this drive. Each app’s saved folder total covers its named volumes. An unavailable measurement means Autark could not verify the folders or read their contents. Create manual backups from **Backups** or **My Apps**.
+**Storage** shows the capacity of the drive that holds Docker volumes. Other files and images can also occupy this drive. Each app’s saved folder total covers its named volumes. An unavailable measurement means Autark could not verify the folders or read their contents. Create manual backups from **Backups** or **My Apps**. Set up automatic copies for selected apps in **Backups → Schedule**.
 
-**Remove containers** keeps the app in My Apps with its saved folders, keys and port reserved. **Delete app permanently** also removes its saved folders, settings, and generated keys. Native backups stay available until explicitly deleted. After deletion you can install a fresh copy from Discover. This action is available even if the initial download failed.
+**Remove containers** keeps the app in My Apps with its saved folders, keys and port reserved. **Delete app permanently** also removes its saved folders, settings, and generated keys. Deleting an app removes it from the schedule and keeps its backups. After deletion you can install a fresh copy from Discover. This action is available even if the initial download failed.
 
 ## Troubleshooting a project
 

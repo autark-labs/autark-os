@@ -204,7 +204,7 @@ function OnboardingWizard({ onComplete }: OnboardingWizardProps) {
                 <DeviceStep deviceName={draft.deviceName} onDeviceNameChange={deviceName => updateDraft({ deviceName })} />
                 <div className="text-sm leading-6 text-slate-300">
                   <h3 className="flex items-center gap-2 font-semibold text-white"><HardDrive className="size-5 text-cyan-300" />App storage and backups</h3>
-                  Docker stores saved folders on this server. Backups are manual. After setup, use Backups to save local copies of your apps.
+                  Docker stores saved folders on this server. After setup, open Backups to save copies manually or set a schedule.
                 </div>
                 <details className="rounded-xl border border-sky-400/25 p-4">
                   <summary className="cursor-pointer font-semibold text-cyan-200">Access options</summary>

@@ -21,7 +21,7 @@ class ComposeControllerTests {
     private final ComposeController controller;
 
     ComposeControllerTests() throws Exception {
-        controller = new ComposeController(new ProjectTemplates(), ports, jobs, projects, state);
+        controller = new ComposeController(new ProjectTemplates(), ports, jobs, projects, state, mock(BackupSchedule.class));
         when(state.snapshot()).thenReturn(new ApplicationState(List.of(), Instant.now()));
         when(ports.isAvailable(anyInt(), eq("tcp"))).thenReturn(true);
     }

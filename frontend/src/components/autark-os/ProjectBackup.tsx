@@ -20,7 +20,7 @@ export function ProjectBackup({ project, busy }: { project: ProjectView; busy: b
   const count = copies.data?.filter(copy => copy.projectId === project.id).length;
   return (
     <ProjectDisclosure icon={Archive} title="Backups" onOpenChange={setOpen}>
-      <p>Save settings, keys and data folders on this server. Earlier backups stay available.</p>
+      <p>Save settings, keys and data folders on your backup drive. Earlier backups stay available.</p>
       <p className="project-decision">{backupNotice(project)}</p>
       {action.error && <p role="alert" className="text-red-800">{apiErrorMessage(action.error)}</p>}
       <div className="flex flex-wrap gap-2">

@@ -192,7 +192,7 @@ test('one inventory keeps foreign evidence separate from managed controls, prote
   await page.goto('/settings');
   const dialog = page.getByRole('dialog', { name: 'Autark-OS settings' });
   await dialog.getByRole('button', { name: /^Backups/ }).click();
-  await expect(dialog.getByText(/App backups are manual/)).toBeVisible();
+  await expect(dialog.getByText(/schedule regular backups/)).toBeVisible();
   await page.goto('/backups');
   await expect(page.getByRole('region', { name: 'Backup explorer' })).toBeVisible();
   await page.goto('/storage?tab=apps&app=vaultwarden');

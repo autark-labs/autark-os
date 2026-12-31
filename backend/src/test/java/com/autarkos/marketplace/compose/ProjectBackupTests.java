@@ -110,8 +110,11 @@ class ProjectBackupTests {
         when(state.snapshot()).thenReturn(snapshot);
         var settings = new AutarkOsRuntimeProperties();
         settings.setRuntimeRoot(root.toString());
-        var jobs = new AutarkOsJobService(JpaTestRepositories.jobRepository(new RuntimeLayout(settings)), Runnable::run, false);
-        var controller = new ProjectBackupController(backups, new RecoveryOperationCoordinator(), jobs, state, mock(ComposeController.class));
+        var layout = new RuntimeLayout(settings);
+        var jobs = new AutarkOsJobService(JpaTestRepositories.jobRepository(layout), Runnable::run, false);
+        var runner = new ProjectBackupJobs(new RecoveryOperationCoordinator(), jobs, state);
+        var schedule = new BackupSchedule(JpaTestRepositories.projectSettingsRepository(layout), backups, destination, runner);
+        var controller = new ProjectBackupController(backups, schedule, runner, state, mock(ComposeController.class));
         var mvc = MockMvcBuilders.standaloneSetup(controller).build();
         mvc.perform(post("/api/backups/projects/" + ID).contentType("application/json").content("{}")).andExpect(status().isOk());
         assertThat(backups.list()).isEmpty();
@@ -131,6 +134,52 @@ class ProjectBackupTests {
         jobs.runQueuedJobsNow();
         assertThat(backups.list()).hasSize(1);
         assertThat(jobs.list()).hasSize(3).allMatch(job -> "succeeded".equals(job.status()));
+
+        when(destination.current()).thenReturn(new com.autarkos.backups.BackupModels.BackupDestination(
+                "internal", "ready", root.toString(), "/", "local", "ext4", true, true, 1L << 30,
+                false, "Ready", "", Instant.now()));
+        var request = """
+                {"plan":{"enabled":true,"projectIds":["%s"],"frequency":"daily","time":"02:15",
+                  "weekday":1,"zone":"UTC","retention":"count","limit":1}}
+                """;
+        mvc.perform(put("/api/backups/schedule").contentType("application/json").content(request.formatted(NEW)))
+                .andExpect(status().isBadRequest());
+        mvc.perform(put("/api/backups/schedule").contentType("application/json").content(request.formatted(ID)))
+                .andExpect(status().isOk());
+        var due = schedule.view().nextRun();
+        mvc.perform(get("/api/backups/schedule")).andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.nextRun").value(due.toString()));
+        running = true;
+        schedule.dispatch(due);
+        jobs.runQueuedJobsNow();
+        assertThat(running).isTrue();
+        assertThat(backups.list()).hasSize(2).filteredOn(ProjectBackups.Copy::scheduled).hasSize(1);
+        assertThat(jobs.list()).hasSize(4).allMatch(job -> "succeeded".equals(job.status()));
+    }
+
+    @Test
+    void retentionOnlyPrunesScheduledCopiesAfterSuccess() throws Exception {
+        backups.backup(ID);
+        var manual = backups.list().getFirst();
+        backups.restore(manual.id(), ID, true, () -> 1234);
+        var protectedCopies = backups.list();
+        assertThat(protectedCopies).hasSize(2).noneMatch(ProjectBackups.Copy::scheduled);
+        for (int i = 0; i < 3; i++) backups.scheduledBackup(ID, BackupSchedule.Retention.all, 1);
+        assertThat(backups.list()).hasSize(5);
+        backups.scheduledBackup(ID, BackupSchedule.Retention.count, 2);
+        assertThat(backups.list()).hasSize(4).containsAll(protectedCopies);
+        var aged = backups.list().getFirst();
+        var index = root.resolve("backups/projects/" + aged.id() + "/index.json");
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var data = json.readTree(index.toFile());
+        ((com.fasterxml.jackson.databind.node.ObjectNode)data.get("copy")).put("created", "2000-01-01T00:00:00Z");
+        json.writeValue(index.toFile(), data);
+        backups.scheduledBackup(ID, BackupSchedule.Retention.days, 7);
+        assertThat(backups.list()).hasSize(4).containsAll(protectedCopies).noneMatch(c -> c.id().equals(aged.id()));
+        var saved = backups.list();
+        Files.delete(env);
+        assertThatThrownBy(() -> backups.scheduledBackup(ID, BackupSchedule.Retention.count, 1)).isInstanceOf(Exception.class);
+        assertThat(backups.list()).isEqualTo(saved);
     }
 
     @Test

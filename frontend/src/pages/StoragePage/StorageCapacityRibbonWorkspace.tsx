@@ -382,7 +382,7 @@ function BackupWorkspace() {
   const copies = useAppBackups();
   return (
     <Surface className="p-4" tone="inset">
-      <WorkspaceHeading description="Each backup keeps a separate copy of an app’s settings, keys and saved folders on this server." icon={Archive} title="App backups" />
+      <WorkspaceHeading description="Each backup keeps a separate copy of an app’s settings, keys and saved folders on your backup drive." icon={Archive} title="App backups" />
       <p className="mt-3 text-sm">{copies.isError ? 'Backup sizes unavailable' : copies.data ? formatStorageBytes(copies.data.reduce((sum, copy) => sum + copy.bytes, 0)) + ' in local backups' : 'Checking backups…'}</p>
       <Link className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-cyan-200 hover:text-cyan-100" to={appRoutes.backups}>Open Backups <ArrowUpRight aria-hidden="true" className="size-3.5" /></Link>
     </Surface>

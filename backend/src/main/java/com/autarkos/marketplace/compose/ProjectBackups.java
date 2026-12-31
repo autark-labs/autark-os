@@ -28,7 +28,7 @@ public class ProjectBackups {
     private final BackupDestinationService destination;
     private final Path root;
 
-    public record Copy(String id, String projectId, String name, Instant created, long bytes) {}
+    public record Copy(String id, String projectId, String name, Instant created, long bytes, boolean scheduled) {}
     private record Index(Copy copy, String checksum) {}
 
     ProjectBackups(ComposeProjects projects, ProjectVolumes volumes, RuntimeLayout layout, BackupDestinationService destination) {
@@ -90,13 +90,34 @@ public class ProjectBackups {
     }
 
     void backup(String id) throws IOException {
-        Path base = folder(true);
-        try (var pause = projects.new Pause(id)) {
-            save(base, pause.stop(), pause);
+        backup(id, false);
+    }
+
+    void scheduledBackup(String id, BackupSchedule.Retention retention, int limit) throws IOException {
+        backup(id, true);
+        if (retention == BackupSchedule.Retention.all) return;
+        try {
+            var copies = list().stream().filter(c -> c.scheduled() && id.equals(c.projectId())).toList();
+            var cutoff = Instant.now().minus(java.time.Duration.ofDays(limit));
+            for (int i = 1; i < copies.size(); i++) {
+                var copy = copies.get(i);
+                if (retention == BackupSchedule.Retention.count ? i >= limit : copy.created().isBefore(cutoff)) {
+                    delete(copy.id());
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            throw new ComposePlan.Invalid("Backup saved. Could not clear older scheduled copies. Check the backup drive.");
         }
     }
 
-    private void save(Path base, ComposeProjects.Registration saved, ComposeProjects.Pause resumeAfterCopy) throws IOException {
+    private void backup(String id, boolean scheduled) throws IOException {
+        Path base = folder(true);
+        try (var pause = projects.new Pause(id)) {
+            save(base, pause.stop(), pause, scheduled);
+        }
+    }
+
+    private void save(Path base, ComposeProjects.Registration saved, ComposeProjects.Pause resumeAfterCopy, boolean scheduled) throws IOException {
         String id = saved.id();
         var plan = saved.plan();
         var contents = new ProjectArchive.Contents(id, plan.name(), plan.editableYaml(),
@@ -119,7 +140,7 @@ public class ProjectBackups {
                 }
             }
             require(contents.equals(ProjectArchive.read(file, checksum, null)), "Backup verification failed.");
-            var copy = new Copy(key, id, plan.name(), Instant.now(), Files.size(file));
+            var copy = new Copy(key, id, plan.name(), Instant.now(), Files.size(file), scheduled);
             JSON.writeValue(staged.resolve("index.json").toFile(), new Index(copy, checksum));
             Files.move(staged, base.resolve(key), ATOMIC_MOVE);
             if (restartFailure != null) {
@@ -188,7 +209,7 @@ public class ProjectBackups {
             projects.writeRegistration(staged, id, plan, saved.template(), contents.env());
             Path link = project.resolve("private-link");
             if (Files.isRegularFile(link, NOFOLLOW_LINKS)) Files.copy(link, staged.resolve("private-link"));
-            save(base, saved, null);
+            save(base, saved, null, false);
             change.publish();
             try {
                 pause.resumeRestored();

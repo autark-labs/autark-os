@@ -35,7 +35,7 @@ export const settingsGroups: SettingsGroup[] = [
   {
     id: 'backups',
     label: 'Backups',
-    description: 'Manual backups and app storage',
+    description: 'App backups and schedules',
     sections: ['backups', 'storage'],
   },
   {

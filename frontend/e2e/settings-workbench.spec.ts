@@ -161,7 +161,7 @@ test('Settings directs owners to Backups and Storage without offering schedules 
   await openSettings(page);
   const dialog = page.getByRole('dialog', { name: 'Autark-OS settings' });
   await dialog.getByRole('button', { name: /^Backups/ }).click();
-  await expect(dialog.getByText(/App backups are manual/)).toBeVisible();
+  await expect(dialog.getByText(/schedule regular backups/)).toBeVisible();
   await expect(dialog.getByText(/Each backup keeps/)).toBeVisible();
   await expect(dialog.getByRole('link', { name: /Open Backups/ })).toHaveAttribute('href', '/backups');
   await expect(dialog.getByRole('link', { name: /Open Storage/ })).toHaveAttribute('href', '/storage');

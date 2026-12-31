@@ -18,7 +18,7 @@ Enter that code in the browser and choose a password with at least 12 characters
 
 On **Server**, name your device and check the drive selected during installation. Apps and their data stay on that drive. Setup leaves existing services and files in place.
 
-After setup, open **Backups** to save a copy of an app. A local copy helps you undo mistakes but shares the risk of drive failure. See [Backups and recovery](./backups-and-recovery.md).
+After setup, open **Backups** to save a copy of an app or schedule regular copies. A local copy helps you undo mistakes but shares the risk of drive failure. See [Backups and recovery](./backups-and-recovery.md).
 
 Open **Access and optional apps** to request private access or shortlist apps. You can leave the list empty. Choose **Review setup** to save your choices. Reloading resumes at the saved step. Check any warnings, then choose **Finish setup**. Setup installs no apps.
 

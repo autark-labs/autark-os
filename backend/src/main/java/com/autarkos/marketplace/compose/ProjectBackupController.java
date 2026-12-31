@@ -5,11 +5,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import com.autarkos.api.AutarkOsStates.JobType;
 import com.autarkos.apps.ApplicationStateService;
-import com.autarkos.backups.RecoveryOperationCoordinator;
 import com.autarkos.backups.RecoveryOperationCoordinator.Operation;
-import com.autarkos.jobs.*;
+import com.autarkos.jobs.AutarkOsJob;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -19,18 +17,28 @@ import static com.autarkos.marketplace.compose.ComposePlan.require;
 @RequestMapping("/api/backups")
 class ProjectBackupController {
     private final ProjectBackups backups;
-    private final RecoveryOperationCoordinator recovery;
-    private final AutarkOsJobService jobs;
+    private final BackupSchedule schedule;
+    private final ProjectBackupJobs jobs;
     private final ApplicationStateService state;
     private final ComposeController compose;
 
-    ProjectBackupController(ProjectBackups backups, RecoveryOperationCoordinator recovery, AutarkOsJobService jobs,
+    ProjectBackupController(ProjectBackups backups, BackupSchedule schedule, ProjectBackupJobs jobs,
                             ApplicationStateService state, ComposeController compose) {
         this.backups = backups;
-        this.recovery = recovery;
+        this.schedule = schedule;
         this.jobs = jobs;
         this.state = state;
         this.compose = compose;
+    }
+
+    @GetMapping("/schedule")
+    BackupSchedule.View schedule() throws IOException {
+        return schedule.view();
+    }
+
+    @PutMapping(value = "/schedule", consumes = "application/json")
+    BackupSchedule.View configure(@RequestBody BackupSchedule.Update update) throws IOException {
+        return schedule.configure(update, java.time.Instant.now());
     }
 
     @GetMapping
@@ -44,7 +52,7 @@ class ProjectBackupController {
         require(!snapshot.stale(), "Refresh My Apps first.");
         var app = snapshot.projects().stream().filter(p -> p.id().equals(projectId)).findFirst()
                 .orElseThrow(() -> new ComposePlan.Invalid("Refresh My Apps first."));
-        return submit(projectId, "backup", "Back up " + app.name(), Operation.APP_BACKUP, () -> {
+        return jobs.submit(projectId, "backup", "Back up " + app.name(), Operation.APP_BACKUP, () -> {
             backups.backup(projectId);
             return app.name() + " backed up and verified.";
         });
@@ -57,7 +65,7 @@ class ProjectBackupController {
         var copy = backups.info(id);
         require(!request.replace() || request.confirmed(), "Confirm replacement of the app’s data and settings.");
         String target = request.replace() ? copy.projectId() : "project-" + UUID.randomUUID().toString().replace("-", "");
-        return submit(target, "restore", "Restore " + copy.name(), Operation.RESTORE, () -> {
+        return jobs.submit(target, "restore", "Restore " + copy.name(), Operation.RESTORE, () -> {
             backups.restore(id, target, request.replace(), () -> compose.allocate(0));
             return request.replace() ? "App restored. The previous version is saved in Backups."
                     : "Restored as a stopped app. Review it in My Apps before starting it.";
@@ -68,33 +76,10 @@ class ProjectBackupController {
     AutarkOsJob delete(@PathVariable String id, @RequestParam boolean confirmed) throws IOException {
         require(confirmed, "Confirm deletion of this backup.");
         var copy = backups.info(id);
-        return submit(copy.projectId(), "delete-backup", "Delete backup for " + copy.name(), Operation.BACKUP_RETENTION, () -> {
+        return jobs.submit(copy.projectId(), "delete-backup", "Delete backup for " + copy.name(), Operation.BACKUP_RETENTION, () -> {
             backups.delete(id);
             return "Backup deleted.";
         });
-    }
-
-    private interface Action {
-        String run() throws IOException;
-    }
-
-    private AutarkOsJob submit(String project, String step, String label, Operation operation, Action action) {
-        String type = operation == Operation.RESTORE ? JobType.BACKUP_RESTORE : JobType.BACKUP;
-        return jobs.startWithJob(type, project, List.of(AutarkOsJobStep.pending(step, label)), UUID.randomUUID().toString(),
-                job -> recovery.runExclusive(operation, () -> {
-                    if (operation != Operation.BACKUP_RETENTION) recovery.expectCheckpointDowntime(project);
-                    try {
-                        String result = action.run();
-                        return AutarkOsJobOutcome.succeeded(result, List.of(AutarkOsJobStep.succeeded(step, label, result)));
-                    } catch (IOException | RuntimeException failure) {
-                        String message = failure instanceof ComposePlan.Invalid ? failure.getMessage()
-                                : "Could not finish this operation. Check storage and app status before retrying.";
-                        if (failure.getSuppressed().length > 0) message += " Check the app in My Apps before resuming use.";
-                        return AutarkOsJobOutcome.failed(message, List.of(AutarkOsJobStep.failed(step, label, message)));
-                    } finally {
-                        if (operation != Operation.BACKUP_RETENTION) state.refreshNowExclusively();
-                    }
-                }));
     }
 
     @ExceptionHandler(ComposePlan.Invalid.class)

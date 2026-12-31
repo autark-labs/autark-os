@@ -4,6 +4,7 @@ import { BackupAPIClient } from '@/api/BackupAPIClient';
 import { syncCanonicalAppMutationResult } from './canonicalAppMutationRepository';
 import { terminalJob } from './jobRepository';
 import { invalidateStorageCleanupQueries } from './storageRepository';
+import { systemQueryKeys } from './systemRepository';
 
 export const backupOptions = queryOptions({
   queryKey: ['backups'] as const,
@@ -26,6 +27,28 @@ export function useBackupAction() {
         showJobNotification(job);
         void invalidateStorageCleanupQueries(queryClient);
       }
+    },
+  });
+}
+
+const scheduleOptions = queryOptions({
+  queryKey: ['backups', 'schedule'] as const,
+  queryFn: BackupAPIClient.schedule,
+  refetchInterval: 30_000,
+});
+
+export function useBackupSchedule() {
+  return useQuery(scheduleOptions);
+}
+
+export function useSaveBackupSchedule() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: BackupAPIClient.saveSchedule,
+    onSuccess: (schedule, update) => {
+      client.setQueryData(scheduleOptions.queryKey, schedule);
+      if (update.changeDriveTo) void invalidateStorageCleanupQueries(client);
+      else void client.invalidateQueries({ queryKey: systemQueryKeys.summary });
     },
   });
 }

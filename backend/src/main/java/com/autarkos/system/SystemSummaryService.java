@@ -13,6 +13,7 @@ import com.autarkos.apps.ApplicationRuntimeState;
 import com.autarkos.apps.ApplicationView;
 import com.autarkos.apps.ApplicationViews;
 import com.autarkos.marketplace.compose.ComposeProjects.View;
+import com.autarkos.marketplace.compose.BackupSchedule;
 import com.autarkos.backups.BackupDestinationService;
 import com.autarkos.backups.BackupModels;
 import com.autarkos.api.AutarkOsAction;
@@ -24,6 +25,7 @@ public class SystemSummaryService implements SystemSummaryProvider {
 
     private final Supplier<List<ApplicationView>> appViews;
     private ApplicationStateService applicationState;
+    private BackupSchedule schedule;
     private final Supplier<ProjectSettings> settings;
     private final Supplier<AutarkOsIdentity> identity;
     private final Supplier<SystemSetupModels.SystemSetupStatus> setupStatus;
@@ -39,10 +41,11 @@ public class SystemSummaryService implements SystemSummaryProvider {
             InstanceIdentityService identityService,
             SystemSetupService setupService,
             SetupProgressService setupProgressService,
-            BackupDestinationService backupDestinationService,
+            BackupDestinationService backupDestinationService, BackupSchedule schedule,
             @org.springframework.beans.factory.annotation.Value("${server.port:8082}") String port) {
         this(() -> ApplicationViews.managed(applicationStateService.snapshot()), settingsService::current, identityService::current, setupService::status, setupProgressService::status, () -> "http://" + com.autarkos.network.HostAddress.lanAddress() + ":" + port, Instant::now, backupDestinationService::current);
         applicationState = applicationStateService;
+        this.schedule = schedule;
     }
 
     public SystemSummaryService(
@@ -161,6 +164,9 @@ public class SystemSummaryService implements SystemSummaryProvider {
         BackupModels.BackupDestination destination = backupDestination.get();
         if (destination != null && !destination.ready()) {
             return new SystemSummaryModels.BackupSummary("destination_unavailable", destination.message());
+        }
+        if (schedule != null && schedule.enabled()) {
+            return new SystemSummaryModels.BackupSummary("scheduled", "Open Backups to check the selected apps and recent results.");
         }
         return new SystemSummaryModels.BackupSummary("manual", "Open Backups to save an app or restore a previous copy.");
     }

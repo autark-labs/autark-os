@@ -8,6 +8,7 @@ import com.autarkos.apps.ApplicationState;
 import com.autarkos.apps.ApplicationStateService;
 import com.autarkos.backups.BackupDestinationService;
 import com.autarkos.marketplace.compose.ComposeProjects;
+import com.autarkos.marketplace.compose.BackupSchedule;
 
 import java.time.Instant;
 import java.util.List;
@@ -41,13 +42,16 @@ class SystemSummaryServiceTests {
         when(settings.current()).thenReturn(ProjectSettings.defaults("test"));
         when(identity.current()).thenReturn(new AutarkOsIdentity("test", "test", "/runtime", "hash", Instant.now(), 1));
         when(setup.status()).thenReturn(setupStatus("ready", "Docker"));
+        var schedule = mock(BackupSchedule.class);
         var service = new SystemSummaryService(inventory, settings, identity, setup, mock(SetupProgressService.class),
-                mock(BackupDestinationService.class), "8082");
+                mock(BackupDestinationService.class), schedule, "8082");
         var summary = service.summary();
         assertThat(summary.apps().installed()).isOne();
         assertThat(summary.apps().running()).isOne();
         assertThat(summary.backups().state()).isEqualTo("manual");
         assertThat(summary.backups().summary()).contains("Backups", "restore");
+        when(schedule.enabled()).thenReturn(true);
+        assertThat(service.summary().backups().state()).isEqualTo("scheduled");
         assertThat(summary.access().mode()).isEqualTo("local_only");
     }
 

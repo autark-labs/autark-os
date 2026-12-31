@@ -103,6 +103,16 @@ public class BackupDestinationService {
     }
 
     /** Validates, probes, then persists the new destination. */
+    public void selectDrive(String identity) {
+        if ("internal".equals(identity)) {
+            configure(internalRoot().toString());
+            return;
+        }
+        var drive = mountedDrives().stream().filter(d -> d.identity().equals(identity)).findFirst()
+                .orElseThrow(() -> new InstallationException("Reconnect the selected backup drive and try again."));
+        configure(drive.path(), identity);
+    }
+
     public BackupModels.BackupDestination configure(String requestedPath) {
         return configure(requestedPath, null);
     }

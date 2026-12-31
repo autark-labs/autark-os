@@ -280,7 +280,7 @@ public class SystemSupportService {
             var copies = backupService.list();
             long projects = copies.stream().map(ProjectBackups.Copy::projectId).distinct().count();
             return new SupportModels.SupportDomainSummary(
-                    "backups", "Backups", "manual", "Local app backups",
+                    "backups", "Backups", "available", "App backups",
                     "%d saved copies across %d projects.".formatted(copies.size(), projects));
         } catch (java.io.IOException | RuntimeException exception) {
             return failedSummary("backups", "Backups", exception);

@@ -52,6 +52,7 @@ function accessMetric(mode: string | null | undefined, detail: string | null | u
 }
 
 function backupMetric(state: string | null | undefined, detail: string | null | undefined): HomeSystemMetric {
+  if (state === 'scheduled') return metric('Scheduled backups', detail || 'Open Backups to see recent results.', 'info');
   if (state === 'manual') return metric('Manual backups', detail || 'Open Backups to save or restore an app.', 'info');
   if (state === 'backup_unknown') return metric('Copy not confirmed', detail || 'Review Backups.', 'warning');
   if (state === 'protected_by_restore_point') return metric('Verified copy', detail || 'Later changes need a new backup.', 'success');

@@ -32,14 +32,16 @@ class ComposeController {
     private final AutarkOsJobService jobs;
     private final ComposeProjects projects;
     private final ApplicationStateService state;
+    private final BackupSchedule schedule;
 
     ComposeController(ProjectTemplates templates, PortAllocator ports, AutarkOsJobService jobs,
-                      ComposeProjects projects, ApplicationStateService state) {
+                      ComposeProjects projects, ApplicationStateService state, BackupSchedule schedule) {
         this.templates = templates;
         this.ports = ports;
         this.jobs = jobs;
         this.projects = projects;
         this.state = state;
+        this.schedule = schedule;
     }
 
     @GetMapping
@@ -207,6 +209,7 @@ class ComposeController {
                 List.of(AutarkOsJobStep.pending("compose", "Delete " + saved.plan().name())), () -> {
             try {
                 projects.delete(id, saved.revision());
+                schedule.forget(id, Instant.now());
                 return AutarkOsJobOutcome.succeeded("App and local data deleted. You can install it again from Discover.");
             } catch (ComposePlan.Invalid invalid) {
                 return AutarkOsJobOutcome.failed(invalid.getMessage(), List.of());

@@ -62,7 +62,7 @@ export function actionNotificationFromError(error: unknown, fallbackTitle = 'Act
 // Project IDs are opaque. Compose supplies an owner-facing action label in its first step.
 export function projectJobName(job: ActionNotificationJob) {
   const label = job.steps?.[0]?.label ?? '';
-  return label.match(/^(?:Install|Redeploy|start|stop|restart|remove|Back up|Restore|Delete backup for) (.+)$/i)?.[1];
+  return label.match(/^(?:Install|Redeploy|start|stop|restart|remove|Back up|Scheduled backup ·|Restore|Delete backup for) (.+)$/i)?.[1];
 }
 
 export function installationTemplate(job: ActionNotificationJob) {
