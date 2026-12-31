@@ -73,7 +73,7 @@ function ServerStatus({ desktop, doctor }: { desktop: boolean; doctor: ReturnTyp
       <PopoverTrigger asChild>
         <button ref={trigger} className="shell-action shell-server" type="button" aria-label="Open system status"
           aria-description={description} title={[description, checked].filter(Boolean).join(' · ')}>
-          <Server className="hidden shrink-0 min-[375px]:block" />
+          {desktop && <Server className="shrink-0" />}
           <span className="truncate font-semibold">{deviceName}</span>
           <span className={cn('flex shrink-0 items-center gap-1.5 text-xs',
             doctor.isLoading ? 'text-slate-400' : unavailable ? 'text-amber-200' : 'text-emerald-300')}>

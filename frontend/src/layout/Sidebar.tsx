@@ -19,15 +19,8 @@ export function MobileNavigation(props: NavigationProps) {
       <SheetTrigger asChild>
         <button type="button" aria-label="Open navigation" className="shell-action"><Menu /></button>
       </SheetTrigger>
-      <SheetContent side="left" aria-describedby={undefined} className="gap-0 overflow-hidden border-white/10 p-0 data-[side=left]:w-[min(85vw,16rem)]"
-        onEscapeKeyDown={event => {
-          // Radix handles Escape before the browser dismisses the native intro.
-          const intro = event.target instanceof Element && event.target.closest('dialog[open]');
-          if (intro instanceof HTMLDialogElement) {
-            event.preventDefault();
-            intro.close();
-          }
-        }}>
+      <AutarkLogo compact className="size-9 p-1.5" />
+      <SheetContent side="left" aria-describedby={undefined} className="gap-0 overflow-hidden border-white/10 p-0 data-[side=left]:w-[min(85vw,16rem)]">
         <SheetTitle className="sr-only">Navigation</SheetTitle>
         <Sidebar {...props} collapsed={false} onNavigate={() => setOpen(false)} />
       </SheetContent>

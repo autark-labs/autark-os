@@ -4,7 +4,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { createBrowserRouter, RouterProvider } from 'react-router-dom';
 import App from './App';
 import { queryClient } from './repositories/queryClient';
-import favicon from '../../docs/branding/logos/symbol-on-dark.svg';
+import favicon from '../../docs/branding/logos/favicon.svg';
 import './styles.css';
 
 const icon = document.createElement('link');

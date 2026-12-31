@@ -17,10 +17,10 @@ export function revealSetupDetails(event: SyntheticEvent<HTMLDetailsElement>) {
 
 export function SetupPanel({ step, title, children, actions }: SetupPanelProps) {
   return (
-    <main className="relative isolate flex min-h-dvh items-center justify-center overflow-hidden bg-indigo-950 px-3 py-4">
+    <main className="relative isolate flex min-h-dvh items-center justify-center overflow-hidden bg-indigo-950 px-3 pt-18 pb-4">
       <HomeScene className="pointer-events-none absolute right-0 bottom-0 -z-10 w-full min-w-[94rem] mask-t-from-75%" />
+      <AutarkLogo className="absolute top-4 left-5 h-9 w-40 sm:left-6" />
       <div className="w-full min-w-0 max-w-[30.625rem]">
-        <AutarkLogo className="mx-auto mb-5 h-9 w-48" />
         <section aria-labelledby="setup-heading" className="project-light flex max-h-[calc(100dvh-5.5rem)] flex-col overflow-hidden rounded-3xl text-sm shadow-2xl">
           <div key={step} className="project-scroll min-h-0 leading-5">
             {step && <SetupProgress current={step} />}

@@ -177,7 +177,7 @@ function parts(svg) {
   return [svg.slice(start, end), svg.slice(end, close)];
 }
 
-export function makeRenderer(labs, os) {
+export function makeRenderer(labs, os, { inline = false } = {}) {
   const [d3, labsType] = parts(labs);
   const [c1, osType] = parts(os);
   return (motion, time, full = true) => {
@@ -185,9 +185,6 @@ export function makeRenderer(labs, os) {
     const arrive = full ? ease(t, -lead, 0) : 1;
     const leave = full ? ease(t, motion.ms, motion.ms + tail) : 0;
     const intro = 1 - arrive;
-    const scale = 2.45 - (intro + leave) * 1.23;
-    const x =
-      480 - (1.22 * (intro * (558 - 96) + leave * (509 - 96))) / 2;
     const symbol =
       t <= 0
         ? (motion.initial ?? d3)
@@ -207,6 +204,14 @@ export function makeRenderer(labs, os) {
         move(-12 * (1 - leave), 0),
         ease(t, motion.ms + 205, motion.ms + tail),
       );
+    if (inline) {
+      // Keep the bays anchored in the logo slot as the longer Labs name fades.
+      const fit = 509 / mix(509, 558, intro);
+      return group(symbol + type, `${move(0, 48 * (1 - fit))} scale(${fit})`);
+    }
+    const scale = 2.45 - (intro + leave) * 1.23;
+    const x =
+      480 - (1.22 * (intro * (558 - 96) + leave * (509 - 96))) / 2;
     return group(
       symbol + type,
       `${move(x, 270)} scale(${scale}) translate(-48 -48)`,

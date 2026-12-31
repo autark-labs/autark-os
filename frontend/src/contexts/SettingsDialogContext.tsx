@@ -1,7 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { IntroPlayingContext } from '@/layout/Brand';
 import SettingsPage from '@/pages/SettingsPage/SettingsPage';
 import type { SettingsGroupId } from '@/pages/SettingsPage/SettingsPage.sections';
 
@@ -13,8 +12,6 @@ const SettingsDialogContext = createContext<SettingsDialogContextValue | null>(n
 
 export function SettingsDialogProvider({ children }: { children: ReactNode }) {
   const location = useLocation();
-  // A Settings deep link can load behind the intro, but only one dialog should take focus.
-  const introPlaying = useContext(IntroPlayingContext);
   const [open, setOpen] = useState(false);
   const [group, setGroup] = useState<SettingsGroupId>('general');
   const closeSettings = useCallback(() => setOpen(false), []);
@@ -47,7 +44,7 @@ export function SettingsDialogProvider({ children }: { children: ReactNode }) {
   return (
     <SettingsDialogContext.Provider value={value}>
       {children}
-      <Dialog onOpenChange={(nextOpen) => (nextOpen ? setOpen(true) : requestDismiss())} open={open && !introPlaying}>
+      <Dialog onOpenChange={(nextOpen) => (nextOpen ? setOpen(true) : requestDismiss())} open={open}>
         <DialogContent
           aria-describedby={undefined}
           className="project-light flex h-[min(38rem,calc(100dvh-1.5rem))] max-w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden rounded-3xl p-0 sm:max-w-[35rem]"

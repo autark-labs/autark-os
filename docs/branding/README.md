@@ -18,8 +18,9 @@ sign-in concept.
 
 ## Artwork
 
-Use the C1 “Twin bays” logo when introducing the product. Use the square
-symbol for a favicon or a collapsed sidebar. Keep the supplied proportions
+Use the C1 “Twin bays” logo when introducing the product. The [favicon](logos/favicon.svg)
+puts the bays on a black rounded square. Use the transparent symbol in a
+collapsed sidebar or mobile header. Keep the supplied proportions
 and space around the mark. The SVGs include outlined lettering.
 
 | Surface | Full logo | Symbol |
@@ -63,10 +64,10 @@ the bays, the case turns cyan and the Autark-OS name fades in.
 Both silent MP4s are 1600 × 900 at 60 fps. They hold the opening and closing
 frames for viewing. The durations above describe the animation itself.
 
-The console plays **Door to bays** on the first visit in each browser profile
-at each server address. The app loads in parallel. Select **Skip intro** or
-press Escape to close it. Select the Autark-OS logo on sign-in, during setup
-or in the sidebar to replay it without leaving the current page.
+The top-left logo plays **Door to bays** on the first visit in each browser
+profile at each server address. You can type, open Settings or change pages
+during playback. Select the logo to replay it. The collapsed sidebar and
+mobile header use the symbol-only transition.
 
 Reduced motion disables automatic playback. If browser storage is unavailable,
 the intro stays off until you request a replay. The shorter **Into the bays**
@@ -87,6 +88,9 @@ const finalFrame = render(doorToBays, duration(doorToBays));
 const symbolOnly = render(intoTheBays, 800, false);
 ```
 
-The second argument is elapsed time in milliseconds. Pass `false` to both
+For a fixed logo slot, pass `{ inline: true }` as the third argument to
+`makeRenderer` and use a `0 0 509 96` viewBox, or `0 0 96 96` for the symbol.
+
+The second argument to `render` is elapsed time in milliseconds. Pass `false` to both
 `render` and `duration` for the symbol alone. The full version includes
 480 ms for the Labs name to leave and 500 ms for the product name to appear.

@@ -11,7 +11,6 @@ import { AdminSessionControlsProvider } from './contexts/AdminSessionContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { ProjectPrimaryButton } from './components/primitives/ProjectButtons';
 import AppShell from './layout/AppShell';
-import { FirstVisitIntro } from './layout/Brand';
 import { routeAliases } from './layout/navigationModel';
 import { pageLoaders } from './routePreload';
 import { appRoutes, specialRoutes } from './appRouteManifest';
@@ -92,9 +91,7 @@ function App() {
   return (
     <ThemeProvider>
       <NotificationHostProvider>
-        <FirstVisitIntro>
-          <AppContent />
-        </FirstVisitIntro>
+        <AppContent />
         <Toaster closeButton position="bottom-right" visibleToasts={1} />
       </NotificationHostProvider>
     </ThemeProvider>
