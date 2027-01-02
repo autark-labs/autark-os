@@ -2,7 +2,6 @@
 import importlib.util
 import os
 import sqlite3
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -31,7 +30,12 @@ class CheckpointTests(unittest.TestCase):
         (self.runtime / "config/identity.json").write_text('{"instanceId":"test"}')
         self.inventory.write_text('{"ownerInstanceId":"test","managedApps":[]}')
         db = sqlite3.connect(self.database)
-        db.execute("create table records (value)")
+        db.executescript("""
+            create table flyway_schema_history(version, success);
+            insert into flyway_schema_history values (38, 1);
+            create table installed_apps(compose_source, revision);
+            create table records(value);
+        """)
         db.close()
         self.paths = (self.snapshot, self.runtime, root / "install", root / "config", root / "service", root / "cli")
 
@@ -51,6 +55,23 @@ class CheckpointTests(unittest.TestCase):
         self.assertEqual(self.live, self.database.read_bytes())
         self.assertEqual("new", self.jar.read_text())
 
+    def test_legacy_folders_and_pre_registration_databases_block_updates(self):
+        folder = self.runtime / "projects/project-legacy"
+        folder.mkdir(parents=True)
+        legacy = folder / "project.json"
+        legacy.write_text("preserve")
+        with self.assertRaisesRegex(ValueError, "beta.39"):
+            self.create()
+        self.assertEqual(legacy.read_text(), "preserve")
+        legacy.unlink()
+        db = sqlite3.connect(self.database)
+        db.execute("update flyway_schema_history set version=35")
+        db.commit()
+        db.close()
+        with self.assertRaisesRegex(ValueError, "previous release"):
+            self.create()
+        self.assertFalse(self.snapshot.exists())
+
     def test_missing_database_or_unflushed_writes_cannot_publish(self):
         wal = self.database.with_suffix(".db-wal")
         wal.write_bytes(b"pending")
@@ -58,7 +79,7 @@ class CheckpointTests(unittest.TestCase):
             self.create()
         wal.unlink()
         self.database.unlink()
-        with self.assertRaises(subprocess.CalledProcessError):
+        with self.assertRaisesRegex(ValueError, "no database"):
             self.create()
         self.assertFalse(self.snapshot.exists())
 

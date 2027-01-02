@@ -53,6 +53,26 @@ def check_database(database):
                 "Database verification failed.")
 
 
+def compatible(runtime):
+    guidance = ("This release requires a beta.39 or newer SQLite installation. "
+                "Keep the previous release and its backups. Export your app data there before setting up a separate installation.")
+    projects = runtime / "projects"
+    require(not projects.is_symlink(), "Cannot verify the projects folder.")
+    if projects.is_dir():
+        for project in projects.iterdir():
+            require(not project.is_symlink() and not os.path.lexists(project / "project.json"), guidance)
+    database = runtime / "autark-os.db"
+    if not os.path.lexists(database):
+        require(not (runtime / "config/identity.json").exists(), "Existing installation has no database. Recover it first.")
+        return
+    require(database.is_file() and not database.is_symlink(), "Cannot verify the installation database.")
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+        version = db.execute("SELECT max(cast(version AS integer)) FROM flyway_schema_history WHERE success=1").fetchone()[0]
+        require(version and version >= 38, guidance)
+        require(not db.execute("SELECT 1 FROM installed_apps WHERE compose_source IS NULL OR revision IS NULL LIMIT 1").fetchone(),
+                guidance)
+
+
 def check_sidecars(runtime):
     for suffix in ("-wal", "-journal"):
         path = runtime / ("autark-os.db" + suffix)
@@ -152,6 +172,7 @@ def main(action, snapshot, runtime, install, config, service, cli, *args):
              "cli-link": Path(cli), "identity.json": runtime / "config/identity.json",
              "database/autark-os.db": runtime / "autark-os.db"}
     if action == "create":
+        compatible(runtime)
         check_sidecars(runtime)
         create(root, files, *args)
     else:
@@ -165,6 +186,9 @@ def main(action, snapshot, runtime, install, config, service, cli, *args):
 
 if __name__ == "__main__":
     try:
-        main(*sys.argv[1:])
+        if sys.argv[1] == "compatible":
+            compatible(Path(sys.argv[2]))
+        else:
+            main(*sys.argv[1:])
     except (OSError, ValueError, AttributeError, sqlite3.Error, subprocess.CalledProcessError) as error:
         sys.exit(f"Autark-OS checkpoint failed: {error}")

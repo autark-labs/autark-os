@@ -836,6 +836,8 @@ main() {
 
   python3 "${SCRIPT_DIR}/validate-install-layout.py" "${INSTALL_DIR}" "${RUNTIME_DIR}" "${CONFIG_DIR}" "${LOG_DIR}" \
     --service-file "${SERVICE_FILE}" --cli-link "${CLI_LINK}" --remove "${INSTALL_DIR}/runtime"
+  # Also reached by the previous release's updater, before it replaces service files.
+  python3 "${SCRIPT_DIR}/update-snapshot.py" compatible "${RUNTIME_DIR}"
   log "Installing Autark-OS root appliance runtime."
   preflight_host
   preflight_install_collision

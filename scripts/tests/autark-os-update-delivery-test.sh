@@ -19,7 +19,15 @@ mkdir -p "${install_dir}/backend" "${install_dir}/bin" "${runtime_dir}/config" "
 printf 'old backend jar\n' >"${current_jar}"
 printf 'old autark-os helper\n' >"${install_dir}/bin/autark-os"
 printf 'old bootstrap\n' >"${install_dir}/bin/bootstrap-autark-os.sh"
-python3 -c "import sqlite3,sys; sqlite3.connect(sys.argv[1]).execute('create table fixture_old(data)')" "${runtime_dir}/autark-os.db"
+python3 - "${runtime_dir}/autark-os.db" <<'PYTHON'
+import sqlite3, sys
+sqlite3.connect(sys.argv[1]).executescript("""
+    create table flyway_schema_history(version, success);
+    insert into flyway_schema_history values (38, 1);
+    create table installed_apps(compose_source, revision);
+    create table fixture_old(data);
+""")
+PYTHON
 printf '{"instanceId":"pos_current"}\n' >"${runtime_dir}/config/identity.json"
 printf 'local-update-secret\n' >"${runtime_dir}/config/admin-local-secret"
 cat >"${fake_bin}/systemctl" <<'SH'

@@ -32,7 +32,15 @@ printf 'old backend\n' >"${install_dir}/backend/autark-os-backend.jar"
 printf 'old runtime\n' >"${install_dir}/runtime/bin/java"
 printf 'old cli\n' >"${install_dir}/bin/autark-os"
 chmod +x "${install_dir}/bin/autark-os"
-python3 -c "import sqlite3,sys; sqlite3.connect(sys.argv[1]).execute('create table fixture_old(data)')" "${runtime_dir}/autark-os.db"
+python3 - "${runtime_dir}/autark-os.db" <<'PYTHON'
+import sqlite3, sys
+sqlite3.connect(sys.argv[1]).executescript("""
+    create table flyway_schema_history(version, success);
+    insert into flyway_schema_history values (38, 1);
+    create table installed_apps(compose_source, revision);
+    create table fixture_old(data);
+""")
+PYTHON
 printf '{"instanceId":"pos_current"}\n' >"${runtime_dir}/config/identity.json"
 printf 'local-update-secret\n' >"${runtime_dir}/config/admin-local-secret"
 printf 'managed app data\n' >"${runtime_dir}/apps/vaultwarden/data/preserved.txt"

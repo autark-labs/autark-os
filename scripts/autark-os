@@ -1624,6 +1624,7 @@ apply_release_bundle_update() {
     service_was_enabled=1
   fi
   [[ "${service_was_active}" -eq 1 ]] || die "Autark-OS must be running so its managed-app inventory can be verified before updating. Start the service and retry."
+  python3 "${SCRIPT_DIR}/update-snapshot.py" compatible "${UPDATE_RUNTIME_DIR}" || die "Update stopped before changing the installation."
   inventory_before="$(mktemp)"
   if ! capture_update_inventory "${inventory_before}"; then
     rm -f "${inventory_before}"

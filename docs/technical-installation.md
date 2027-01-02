@@ -41,6 +41,12 @@ Do not continue if a checksum fails.
 
 ## Install
 
+### Before upgrading
+
+In-place upgrades require the SQLite app registry introduced in beta.39. An earlier installation can report zero apps even while its containers are running. Check the version first. Keep the previous release, its original runtime and its backups together. Export app data using that release and verify the exports before setting up a separate installation. Keep the old software available to read older backups.
+
+Use the new installer for the first upgrade. It checks the existing database and project folders before proceeding. If it detects an earlier project registration, stop there. Removing registration files, deleting containers or forcing an update will not convert those apps.
+
 ### Portable Installer (Recommended)
 
 ```bash

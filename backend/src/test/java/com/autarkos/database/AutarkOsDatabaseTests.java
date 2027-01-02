@@ -312,6 +312,32 @@ class AutarkOsDatabaseTests {
         }
     }
 
+    @Test
+    void rejectsAnOlderApplianceBeforeRetiringItsBackups() throws Exception {
+        RuntimeLayout layout = runtimeLayout();
+        String url = "jdbc:sqlite:" + layout.databasePath();
+        Flyway.configure().dataSource(url, null, null).target("35").load().migrate();
+        try (var connection = java.sql.DriverManager.getConnection(url); var statement = connection.createStatement()) {
+            statement.executeUpdate("insert into project_settings(setting_key,setting_value,updated_at) values ('backupTime','03:00','2026-01-01')");
+        }
+        assertThatThrownBy(() -> new AutarkOsDatabase(layout).migrate()).hasMessageContaining("beta.39");
+        try (var connection = java.sql.DriverManager.getConnection(url); var statement = connection.createStatement()) {
+            assertThat(tableExists(statement, "app_backups")).isTrue();
+            assertThat(statement.executeQuery("select setting_value from project_settings where setting_key='backupTime'")
+                    .getString(1)).isEqualTo("03:00");
+        }
+    }
+
+    @Test
+    void legacyProjectCannotDisappearEvenWhenNoContainerOrRegistrationRemains() throws Exception {
+        RuntimeLayout layout = runtimeLayout();
+        new AutarkOsDatabase(layout).migrate();
+        Path project = Files.createDirectories(layout.runtimeRoot().resolve("projects/project-old")).resolve("project.json");
+        Files.writeString(project, "old registration");
+        assertThatThrownBy(() -> new AutarkOsDatabase(layout).migrate()).hasMessageContaining("previous release");
+        assertThat(Files.readString(project)).isEqualTo("old registration");
+    }
+
     private boolean tableExists(Statement statement, String tableName) throws Exception {
         try (ResultSet resultSet = statement.executeQuery("select name from sqlite_master where type = 'table' and name = '" + tableName + "'")) {
             return resultSet.next();
