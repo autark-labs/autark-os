@@ -305,7 +305,7 @@ if [[ "${1:-}" == "upgrade" ]] && [[ -d /etc/autark-os || -f /etc/systemd/system
   [[ -n "${server_port:-}" ]] || server_port=8082
   checkpoint_dir="${runtime_dir}/backups/package-upgrades"
   mkdir -p "${checkpoint_dir}"
-  checkpoint="${checkpoint_dir}/pre-upgrade-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
+  checkpoint="${checkpoint_dir}/pre-upgrade-$(date -u +%Y%m%dT%H%M%SZ)-$$"
   inventory="${checkpoint}.managed-app-inventory.json"
   local_secret_file="${runtime_dir}/config/admin-local-secret"
   [[ -r "${local_secret_file}" ]] || { echo "Autark-OS: cannot verify managed apps because the local update credential is missing." >&2; exit 1; }
@@ -338,24 +338,27 @@ if [[ "${1:-}" == "upgrade" ]] && [[ -d /etc/autark-os || -f /etc/systemd/system
       || { rm -f "${inventory}"; echo "Autark-OS: the managed-app inventory response was invalid." >&2; exit 1; }
     echo "Autark-OS: this update will establish the complete managed-app continuity baseline used by newer releases." >&2
   fi
-  checkpoint_paths=()
-  for path in "${install_dir}" "${config_dir}" /etc/systemd/system/autark-os.service "${runtime_dir}/config/identity.json" "${runtime_dir}/autark-os.db" "${runtime_dir}/autark-os.db-shm" "${runtime_dir}/autark-os.db-wal"; do
-    [[ -e "${path}" || -L "${path}" ]] && checkpoint_paths+=("${path}")
-  done
-  service_was_active=0
-  if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet autark-os.service; then
-    service_was_active=1
-    systemctl stop autark-os.service >/dev/null 2>&1 || true
-  fi
+  enabled=0
   rm -f /run/autark-os-package-upgrade-service-enabled
   if systemctl is-enabled --quiet autark-os.service 2>/dev/null; then
+    enabled=1
     : >/run/autark-os-package-upgrade-service-enabled
   fi
-  if ! tar -czf "${checkpoint}" "${checkpoint_paths[@]}"; then
+  save_checkpoint() {
+    python3 - create "${checkpoint}" "${runtime_dir}" "${install_dir}" "${config_dir}" \
+      /etc/systemd/system/autark-os.service /usr/local/bin/autark-os "${inventory}" "${enabled}" package <<'PYTHON'
+PREINST
+  cat "${SCRIPT_DIR}/update-snapshot.py" >>"${deb_root}/DEBIAN/preinst"
+  cat >>"${deb_root}/DEBIAN/preinst" <<'PREINST'
+PYTHON
+  }
+  if ! systemctl stop autark-os.service || systemctl is-active --quiet autark-os.service || ! save_checkpoint; then
     rm -f "${inventory}" /run/autark-os-package-upgrade-service-enabled
-    [[ "${service_was_active}" -eq 0 ]] || systemctl start autark-os.service >/dev/null 2>&1 || true
+    systemctl start autark-os.service
     exit 1
   fi
+  rm -f "${inventory}"
+  inventory="${checkpoint}/managed-app-inventory.json"
   printf '%s\n' "${checkpoint}" >"${checkpoint_dir}/latest"
   printf '%s\n' "${checkpoint}" >/run/autark-os-package-upgrade-checkpoint
   printf '%s\n' "${inventory}" >/run/autark-os-package-upgrade-inventory
@@ -409,6 +412,7 @@ if [[ "\${1:-configure}" == "configure" ]]; then
     echo "Autark-OS: the bundled ${ARCHITECTURE} Java runtime cannot execute on this host." >&2
     exit 1
   fi
+  installed=1
   AUTARK_OS_BACKEND_JAR=/usr/lib/autark-os/release/backend/autark-os-backend.jar \\
   AUTARK_OS_RUNTIME_DIR="\${runtime_dir}" \\
   AUTARK_OS_INSTALL_DIR="\${install_dir}" \\
@@ -422,9 +426,10 @@ if [[ "\${1:-configure}" == "configure" ]]; then
   AUTARK_OS_INSTALL_METHOD=package \\
   AUTARK_OS_UPDATE_REPOSITORY=autark-labs/autark-os \\
   AUTARK_OS_JAVA_BIN=/usr/lib/autark-os/release/runtime/bin/java \\
-    /usr/lib/autark-os/release/scripts/install-autark-os-service.sh
+    /usr/lib/autark-os/release/scripts/install-autark-os-service.sh || installed=0
   ready=0
   for _attempt in \$(seq 1 60); do
+    [[ "\${installed}" -eq 1 ]] || break
     if curl --fail --silent "http://127.0.0.1:\${server_port}/api/health" >/dev/null 2>&1; then
       ready=1
       break
@@ -466,12 +471,12 @@ if [[ "\${1:-configure}" == "configure" ]]; then
     checkpoint_file=/run/autark-os-package-upgrade-checkpoint
     if [[ -r "\${checkpoint_file}" ]]; then
       checkpoint="\$(cat "\${checkpoint_file}")"
-      if [[ -f "\${checkpoint}" ]]; then
-        systemctl stop autark-os.service >/dev/null 2>&1 || true
-        rm -rf "\${install_dir}" "\${config_dir}"
-        rm -f /etc/systemd/system/autark-os.service
-        rm -f "\${runtime_dir}/autark-os.db" "\${runtime_dir}/autark-os.db-shm" "\${runtime_dir}/autark-os.db-wal"
-        tar -xzf "\${checkpoint}" -C /
+      if [[ -d "\${checkpoint}" ]]; then
+        inventory="\$(cat "\${inventory_file}")"
+        systemctl stop autark-os.service
+        if systemctl is-active --quiet autark-os.service; then exit 1; fi
+        python3 /usr/lib/autark-os/release/scripts/update-snapshot.py restore "\${checkpoint}" \\
+          "\${runtime_dir}" "\${install_dir}" "\${config_dir}" /etc/systemd/system/autark-os.service /usr/local/bin/autark-os
         systemctl daemon-reload
         if [[ -f "\${service_enabled_file}" ]]; then
           systemctl enable autark-os.service >/dev/null 2>&1 || true

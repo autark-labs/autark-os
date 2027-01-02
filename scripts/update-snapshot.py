@@ -1,0 +1,170 @@
+"""Private, stopped-service checkpoints for both the portable and Debian installers."""
+import ctypes
+import hashlib
+import json
+import os
+import sqlite3
+import stat
+import subprocess
+import sys
+import tempfile
+from contextlib import ExitStack, closing
+from pathlib import Path
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def copy(source, destination):
+    subprocess.run(["cp", "-a", "--", source, destination], check=True)
+
+
+def sync(path):
+    subprocess.run(["sync", "-f", path], check=True)
+
+
+def digest(path):
+    info = path.lstat()
+    metadata = f"{info.st_mode}:{info.st_uid}:{info.st_gid}:"
+    if stat.S_ISLNK(info.st_mode):
+        return metadata + os.readlink(path)
+    if stat.S_ISDIR(info.st_mode):
+        return {name: digest(path / name) for name in os.listdir(path)} | {"": metadata}
+    require(stat.S_ISREG(info.st_mode), "Unexpected file in checkpoint.")
+    value = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            value.update(chunk)
+    return metadata + value.hexdigest()
+
+
+def manifest(root):
+    return {name: digest(root / name) for name in os.listdir(root) if name != "manifest.json"}
+
+
+def check_database(database):
+    # Never let SQLite create an empty replacement or sidecars inside a sealed checkpoint.
+    require(database.stat().st_size > 0, "Empty database.")
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro&immutable=1", uri=True)) as db:
+        require(db.execute("PRAGMA quick_check").fetchall() == [("ok",)]
+                and db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone(),
+                "Database verification failed.")
+
+
+def check_sidecars(runtime):
+    for suffix in ("-wal", "-journal"):
+        path = runtime / ("autark-os.db" + suffix)
+        require(not path.exists() or not path.stat().st_size,
+                "Database still has pending writes. Start Autark-OS and stop it cleanly before retrying.")
+
+
+def validate(root):
+    for name in ("install/backend/autark-os-backend.jar", "install/bin/autark-os",
+                 "config/autark-os.env", "service-file", "identity.json",
+                 "database/autark-os.db", "managed-app-inventory.json"):
+        path = root / name
+        require(path.is_file() and not path.is_symlink() and path.stat().st_size, "Missing or invalid " + name)
+    identity = json.loads((root / "identity.json").read_text())
+    inventory = json.loads((root / "managed-app-inventory.json").read_text())
+    require(identity.get("instanceId") and identity["instanceId"] == inventory.get("ownerInstanceId")
+            and isinstance(inventory.get("managedApps"), list), "Installation identity or inventory mismatch.")
+    check_database(root / "database/autark-os.db")
+
+
+def create(root, files, inventory, enabled, version, release=None):
+    stage = root.with_name(root.name + ".incomplete")
+    stage.mkdir(mode=0o700)
+    (stage / "database").mkdir()
+    for name, source in files.items():
+        if name != "cli-link" or os.path.lexists(source):
+            copy(source, stage / name)
+    copy(inventory, stage / "managed-app-inventory.json")
+    if release:
+        copy(release, stage / "autark-os-release.json")
+    (stage / "target-version").write_text(version + "\n")
+    (stage / "service-was-active").touch()
+    if enabled == "1":
+        (stage / "service-was-enabled").touch()
+    validate(stage)
+    (stage / "manifest.json").write_text(json.dumps(manifest(stage)))
+    sync(stage)
+    stage.rename(root)
+    sync(root.parent)
+
+
+def verify(root):
+    require(not root.is_symlink() and root.is_dir() and (root / "manifest.json").is_file(),
+            "No verified checkpoint. Keep the current installation and use a verified backup.")
+    require(json.loads((root / "manifest.json").read_text()) == manifest(root),
+            "Checkpoint has changed or is incomplete. Keep the current installation.")
+    validate(root)
+
+
+def exchange(source, target):
+    # Linux renameat2 swaps even nonempty directories, with no missing-file window.
+    if not os.path.lexists(target):
+        source.rename(target)
+        return
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.renameat2(-100, os.fsencode(source), -100, os.fsencode(target), 2) != 0:
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error), target)
+
+
+def restore(root, files):
+    with ExitStack() as stack:
+        replacements = []
+        for name, target in files.items():
+            source = root / name
+            if name == "cli-link" and not os.path.lexists(source):
+                continue
+            # Stage on each destination filesystem. A full disk must leave all originals intact.
+            temp = stack.enter_context(tempfile.TemporaryDirectory(prefix=".autark-", dir=target.parent))
+            stage = Path(temp) / target.name
+            copy(source, stage)
+            require(digest(stage) == digest(source), "Staged replacement failed verification.")
+            sync(temp)
+            replacements.append((stage, target))
+        applied = []
+        try:
+            for stage, target in replacements:
+                exchange(stage, target)
+                applied.append((stage, target))
+                sync(target.parent)
+        except BaseException:
+            for stage, target in reversed(applied):
+                if os.path.lexists(stage):
+                    exchange(stage, target)
+                else:
+                    target.rename(stage)
+                sync(target.parent)
+            raise
+
+
+def main(action, snapshot, runtime, install, config, service, cli, *args):
+    root, runtime = Path(snapshot), Path(runtime)
+    require(root.parent.resolve() in (runtime.resolve() / "updates", runtime.resolve() / "backups/package-upgrades")
+            and root.name.startswith(("pre-update-", "pre-upgrade-")) and not root.name.endswith(".incomplete"),
+            "Select a completed checkpoint from this installation.")
+    files = {"install": Path(install), "config": Path(config), "service-file": Path(service),
+             "cli-link": Path(cli), "identity.json": runtime / "config/identity.json",
+             "database/autark-os.db": runtime / "autark-os.db"}
+    if action == "create":
+        check_sidecars(runtime)
+        create(root, files, *args)
+    else:
+        verify(root)
+        if action == "restore":
+            check_sidecars(runtime)
+            restore(root, files)
+        else:
+            require(action == "verify", "Unknown checkpoint operation.")
+
+
+if __name__ == "__main__":
+    try:
+        main(*sys.argv[1:])
+    except (OSError, ValueError, AttributeError, sqlite3.Error, subprocess.CalledProcessError) as error:
+        sys.exit(f"Autark-OS checkpoint failed: {error}")

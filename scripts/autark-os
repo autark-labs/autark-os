@@ -1066,7 +1066,7 @@ verify_release_bundle() {
     autark-os-release.json SHA256SUMS \
     backend/autark-os-backend.jar runtime/bin/java \
     scripts/autark-os \
-    scripts/bootstrap-autark-os.sh scripts/install-autark-os-service.sh scripts/validate-install-layout.py; do
+    scripts/bootstrap-autark-os.sh scripts/install-autark-os-service.sh scripts/validate-install-layout.py scripts/update-snapshot.py; do
     [[ -r "${bundle_dir}/${required_file}" ]] || die "Release bundle is incomplete: ${bundle_dir}/${required_file}"
   done
   has_command sha256sum || die "sha256sum is required to verify release bundle checksums."
@@ -1386,30 +1386,15 @@ prune_update_snapshots() {
   done
 }
 
-create_update_snapshot() {
-  local target_version="$1"
-  local timestamp snapshot_dir incomplete_dir
-  timestamp="$(date -u +%Y%m%dT%H%M%SZ)-$$"
-  snapshot_dir="${UPDATE_RUNTIME_DIR}/updates/pre-update-${timestamp}"
-  incomplete_dir="${snapshot_dir}.incomplete"
-  rm -rf "${incomplete_dir}"
-  mkdir -p "${incomplete_dir}"
-  [[ ! "${UPDATE_INSTALL_DIR}" = "${UPDATE_RUNTIME_DIR}"* ]] || die "Install directory cannot be stored inside the runtime update snapshot path."
+update_checkpoint() {
+  local action="$1" snapshot="$2"
+  shift 2
+  python3 "${SCRIPT_DIR}/update-snapshot.py" "${action}" "${snapshot}" \
+    "${UPDATE_RUNTIME_DIR}" "${UPDATE_INSTALL_DIR}" "${UPDATE_CONFIG_DIR}" "${SERVICE_FILE}" "${CLI_LINK}" "$@"
+}
 
-  [[ -d "${UPDATE_INSTALL_DIR}" ]] && cp -a "${UPDATE_INSTALL_DIR}" "${incomplete_dir}/install"
-  [[ -d "${UPDATE_CONFIG_DIR}" ]] && cp -a "${UPDATE_CONFIG_DIR}" "${incomplete_dir}/config"
-  [[ -f "${SERVICE_FILE}" ]] && cp -a "${SERVICE_FILE}" "${incomplete_dir}/service-file"
-  [[ -e "${CLI_LINK}" || -L "${CLI_LINK}" ]] && cp -a "${CLI_LINK}" "${incomplete_dir}/cli-link"
-  mkdir -p "${incomplete_dir}/database"
-  local database_file
-  for database_file in "${UPDATE_RUNTIME_DIR}"/autark-os.db "${UPDATE_RUNTIME_DIR}"/autark-os.db-shm "${UPDATE_RUNTIME_DIR}"/autark-os.db-wal; do
-    [[ -f "${database_file}" ]] && cp -a "${database_file}" "${incomplete_dir}/database/"
-  done
-  [[ -f "${UPDATE_RUNTIME_DIR}/config/identity.json" ]] \
-    && cp -a "${UPDATE_RUNTIME_DIR}/config/identity.json" "${incomplete_dir}/identity.json"
-  printf '%s\n' "${target_version}" >"${incomplete_dir}/target-version"
-  mv "${incomplete_dir}" "${snapshot_dir}"
-  printf '%s\n' "${snapshot_dir}"
+stop_for_checkpoint() {
+  systemctl stop "${SERVICE_NAME}.service" && ! systemctl is-active --quiet "${SERVICE_NAME}.service"
 }
 
 recover_interrupted_update() {
@@ -1438,43 +1423,19 @@ recover_interrupted_update() {
 
 restore_update_snapshot() {
   local snapshot_dir="$1"
-  [[ -d "${snapshot_dir}" ]] || die "Update snapshot does not exist: ${snapshot_dir}"
+  update_checkpoint verify "${snapshot_dir}" || return 1
   log "Restoring Autark-OS from ${snapshot_dir}."
+  stop_for_checkpoint || return 1
+  update_checkpoint restore "${snapshot_dir}" || return 1
   if has_command systemctl; then
-    systemctl stop "${SERVICE_NAME}.service" >/dev/null 2>&1 || true
-  fi
-
-  rm -rf "${UPDATE_INSTALL_DIR}"
-  [[ -d "${snapshot_dir}/install" ]] && cp -a "${snapshot_dir}/install" "${UPDATE_INSTALL_DIR}"
-  rm -rf "${UPDATE_CONFIG_DIR}"
-  [[ -d "${snapshot_dir}/config" ]] && cp -a "${snapshot_dir}/config" "${UPDATE_CONFIG_DIR}"
-  if [[ -f "${snapshot_dir}/service-file" ]]; then
-    cp -a "${snapshot_dir}/service-file" "${SERVICE_FILE}"
-  else
-    rm -f "${SERVICE_FILE}"
-  fi
-  rm -f "${CLI_LINK}"
-  [[ -e "${snapshot_dir}/cli-link" || -L "${snapshot_dir}/cli-link" ]] && cp -a "${snapshot_dir}/cli-link" "${CLI_LINK}"
-  rm -f "${UPDATE_RUNTIME_DIR}/autark-os.db" "${UPDATE_RUNTIME_DIR}/autark-os.db-shm" "${UPDATE_RUNTIME_DIR}/autark-os.db-wal"
-  if compgen -G "${snapshot_dir}/database/autark-os.db*" >/dev/null; then
-    cp -a "${snapshot_dir}"/database/autark-os.db* "${UPDATE_RUNTIME_DIR}/"
-  fi
-  mkdir -p "${UPDATE_RUNTIME_DIR}/config"
-  if [[ -f "${snapshot_dir}/identity.json" ]]; then
-    cp -a "${snapshot_dir}/identity.json" "${UPDATE_RUNTIME_DIR}/config/identity.json"
-  else
-    rm -f "${UPDATE_RUNTIME_DIR}/config/identity.json"
-  fi
-
-  if has_command systemctl; then
-    systemctl daemon-reload
+    systemctl daemon-reload || return 1
     if [[ -f "${snapshot_dir}/service-was-enabled" ]]; then
       systemctl enable "${SERVICE_NAME}.service" >/dev/null 2>&1 || true
     else
       systemctl disable "${SERVICE_NAME}.service" >/dev/null 2>&1 || true
     fi
     if [[ -f "${snapshot_dir}/service-was-active" ]]; then
-      systemctl start "${SERVICE_NAME}.service"
+      systemctl start "${SERVICE_NAME}.service" || return 1
     fi
   fi
   ensure_cli_command_access
@@ -1626,7 +1587,7 @@ install_release_bundle_files_only() {
   rm -rf "${UPDATE_INSTALL_DIR}/runtime"
   cp -a "${bundle_dir}/runtime" "${UPDATE_INSTALL_DIR}/runtime" || return 1
   local script_name
-  for script_name in autark-os bootstrap-autark-os.sh install-autark-os-service.sh install-autark-os.sh autark-os-gui-installer.sh supported-host-matrix.env validate-install-layout.py; do
+  for script_name in autark-os bootstrap-autark-os.sh install-autark-os-service.sh install-autark-os.sh autark-os-gui-installer.sh supported-host-matrix.env validate-install-layout.py update-snapshot.py; do
     [[ -f "${bundle_dir}/scripts/${script_name}" ]] || continue
     cp "${bundle_dir}/scripts/${script_name}" "${UPDATE_INSTALL_DIR}/bin/${script_name}" || return 1
     if [[ "${script_name}" == "supported-host-matrix.env" ]]; then
@@ -1672,15 +1633,15 @@ apply_release_bundle_update() {
     log "This update will establish the complete managed-app continuity baseline used by newer releases."
   fi
   write_update_state "running" "stopping-service" "${target_version}" "" "Preparing the installed service for update."
-  if has_command systemctl; then
-    systemctl stop "${SERVICE_NAME}.service" >/dev/null 2>&1 || true
+  snapshot_dir="${UPDATE_RUNTIME_DIR}/updates/pre-update-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+  if ! stop_for_checkpoint || ! update_checkpoint create "${snapshot_dir}" "${inventory_before}" \
+      "${service_was_enabled}" "${target_version}" "${release_json}"; then
+    rm -f "${inventory_before}"
+    systemctl start "${SERVICE_NAME}.service" || die "Checkpoint failed. Start the existing Autark-OS service and check its logs."
+    write_update_state "failed" "checkpoint" "${target_version}" "" "Could not create a verified checkpoint. Kept the existing installation."
+    die "Could not stop Autark-OS and save a verified checkpoint. Kept the existing installation."
   fi
-  snapshot_dir="$(create_update_snapshot "${target_version}")"
-  mv "${inventory_before}" "${snapshot_dir}/managed-app-inventory.json"
-  chmod 600 "${snapshot_dir}/managed-app-inventory.json" 2>/dev/null || true
-  cp "${release_json}" "${snapshot_dir}/autark-os-release.json"
-  [[ "${service_was_active}" -eq 0 ]] || : >"${snapshot_dir}/service-was-active"
-  [[ "${service_was_enabled}" -eq 0 ]] || : >"${snapshot_dir}/service-was-enabled"
+  rm -f "${inventory_before}"
   write_update_state "running" "installing-release" "${target_version}" "${snapshot_dir}" "Installing verified Autark-OS files."
 
   local install_failed=0
@@ -1695,7 +1656,7 @@ apply_release_bundle_update() {
       write_update_state "rolled_back" "complete" "${target_version}" "${snapshot_dir}" "The update failed and the previous release and managed-app inventory were restored."
       die "The update could not be installed. Autark-OS restored the previous release and verified its managed apps."
     fi
-    write_update_state "rollback_failed" "inventory-verification" "${target_version}" "${snapshot_dir}" "The release was restored, but its managed-app inventory could not be verified."
+    write_update_state "rollback_failed" "inventory-verification" "${target_version}" "${snapshot_dir}" "Rollback could not be completed or verified and its managed-app inventory could not be verified."
     die "The update failed and the restored managed-app inventory needs attention. Run 'autark-os logs' and 'autark-os support-bundle'."
   fi
   ensure_cli_command_access
@@ -1884,8 +1845,8 @@ update_rollback() {
   acquire_update_lock
   if ! restore_and_verify_update_snapshot "${snapshot_dir}"; then
     print_update_health_diagnostics "manually restored release"
-    write_update_state "rollback_failed" "manual-rollback" "" "${snapshot_dir}" "The snapshot was restored, but managed-app continuity could not be verified."
-    die "The snapshot was restored, but its managed apps could not be verified. Run 'autark-os logs'."
+    write_update_state "rollback_failed" "manual-rollback" "" "${snapshot_dir}" "Rollback could not be completed or verified and managed-app continuity could not be verified."
+    die "Rollback could not be completed or verified and its managed apps could not be verified. Run 'autark-os logs'."
   fi
   write_update_state "rolled_back" "manual-rollback" "" "${snapshot_dir}" "The recorded pre-update snapshot and managed-app inventory were restored and verified."
   log "Restored the pre-update Autark-OS snapshot and verified its managed apps."

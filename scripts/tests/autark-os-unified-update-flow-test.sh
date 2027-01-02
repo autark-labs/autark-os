@@ -2,6 +2,7 @@
 set -Eeuo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+python3 -B "${repo_root}/scripts/tests/update-snapshot-test.py"
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "${tmp_dir}"' EXIT
 
@@ -31,9 +32,9 @@ printf 'old backend\n' >"${install_dir}/backend/autark-os-backend.jar"
 printf 'old runtime\n' >"${install_dir}/runtime/bin/java"
 printf 'old cli\n' >"${install_dir}/bin/autark-os"
 chmod +x "${install_dir}/bin/autark-os"
-printf 'old database\n' >"${runtime_dir}/autark-os.db"
+python3 -c "import sqlite3,sys; sqlite3.connect(sys.argv[1]).execute('create table fixture_old(data)')" "${runtime_dir}/autark-os.db"
+printf '{"instanceId":"pos_current"}\n' >"${runtime_dir}/config/identity.json"
 printf 'local-update-secret\n' >"${runtime_dir}/config/admin-local-secret"
-printf 'stable installation identity\n' >"${runtime_dir}/config/identity.json"
 printf 'managed app data\n' >"${runtime_dir}/apps/vaultwarden/data/preserved.txt"
 printf 'old unit\n' >"${service_file}"
 printf 'active\n' >"${service_state}"
@@ -138,12 +139,13 @@ printf 'new runtime\n' >"${bundle_dir}/runtime/bin/java"
 printf 'new cli\n' >"${bundle_dir}/scripts/autark-os"
 printf 'new bootstrap\n' >"${bundle_dir}/scripts/bootstrap-autark-os.sh"
 cp "${repo_root}/scripts/validate-install-layout.py" "${bundle_dir}/scripts/validate-install-layout.py"
+cp "${repo_root}/scripts/update-snapshot.py" "${bundle_dir}/scripts/update-snapshot.py"
 cat >"${bundle_dir}/scripts/install-autark-os-service.sh" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 mkdir -p "${AUTARK_OS_INSTALL_DIR}/backend" "${AUTARK_OS_INSTALL_DIR}/runtime" "${AUTARK_OS_INSTALL_DIR}/bin"
 cp "${AUTARK_OS_BACKEND_JAR}" "${AUTARK_OS_INSTALL_DIR}/backend/autark-os-backend.jar"
-printf 'database migrated by candidate\n' >"${AUTARK_OS_RUNTIME_DIR}/autark-os.db"
+python3 -c "import sqlite3,sys; sqlite3.connect(sys.argv[1]).execute('create table if not exists fixture_migrated(data)')" "${AUTARK_OS_RUNTIME_DIR}/autark-os.db"
 if grep -q '^regressed backend$' "${AUTARK_OS_BACKEND_JAR}"; then
   printf 'candidate replaced identity\n' >"${AUTARK_OS_RUNTIME_DIR}/config/identity.json"
 fi
@@ -172,11 +174,12 @@ cat >"${bundle_dir}/autark-os-release.json" <<JSON
 JSON
 (cd "${bundle_dir}" && sha256sum \
   backend/autark-os-backend.jar runtime/bin/java \
-  scripts/autark-os scripts/bootstrap-autark-os.sh scripts/install-autark-os-service.sh scripts/validate-install-layout.py \
+  scripts/autark-os scripts/bootstrap-autark-os.sh scripts/install-autark-os-service.sh scripts/validate-install-layout.py scripts/update-snapshot.py \
   autark-os-release.json >SHA256SUMS)
 
 rollback_output="${tmp_dir}/rollback.out"
-if PATH="${fake_bin}:/usr/bin:/bin" \
+attempt_update() {
+  PATH="${fake_bin}:/usr/bin:/bin" \
   TEST_INSTALL_DIR="${install_dir}" \
   TEST_HEALTH_EXPECTED="${health_expected}" \
   TEST_CURL_CALLS="${curl_calls}" \
@@ -188,15 +191,35 @@ if PATH="${fake_bin}:/usr/bin:/bin" \
   AUTARK_OS_SERVICE_FILE="${service_file}" \
   AUTARK_OS_CLI_LINK="${cli_link}" \
   AUTARK_OS_UPDATE_HEALTH_TIMEOUT=1 \
-  "${repo_root}/scripts/autark-os" update --release-bundle "${bundle_dir}" --yes >"${rollback_output}" 2>&1; then
+  "${repo_root}/scripts/autark-os" update --release-bundle "${bundle_dir}" --yes >"${rollback_output}" 2>&1
+}
+
+cat >"${fake_bin}/cp" <<'SH'
+#!/usr/bin/env bash
+if [[ "${3:-}" == "${TEST_RUNTIME_DIR}/autark-os.db" ]]; then
+  echo "Simulated database copy failure" >&2
+  exit 1
+fi
+exec /bin/cp "$@"
+SH
+chmod +x "${fake_bin}/cp"
+if attempt_update; then exit 1; fi
+grep -q 'Simulated database copy failure' "${rollback_output}"
+grep -q '^active$' "${service_state}"
+grep -aq 'fixture_old' "${runtime_dir}/autark-os.db"
+[[ -z "$(find "${runtime_dir}/updates" -name 'pre-update-*' ! -name '*.incomplete' -print -quit)" ]]
+rm "${fake_bin}/cp"
+
+if attempt_update; then
   printf 'Expected the unhealthy update to fail after rolling back.\n' >&2
   exit 1
 fi
 
 grep -q '^old backend$' "${install_dir}/backend/autark-os-backend.jar"
 grep -q '^old runtime$' "${install_dir}/runtime/bin/java"
-grep -q '^old database$' "${runtime_dir}/autark-os.db"
-grep -q '^stable installation identity$' "${runtime_dir}/config/identity.json"
+! grep -aq 'fixture_migrated' "${runtime_dir}/autark-os.db"
+grep -aq 'fixture_old' "${runtime_dir}/autark-os.db"
+grep -q 'pos_current' "${runtime_dir}/config/identity.json"
 grep -q '^managed app data$' "${runtime_dir}/apps/vaultwarden/data/preserved.txt"
 grep -q '^old unit$' "${service_file}"
 grep -q 'AUTARK_OS_VERSION=1.0.0' "${config_file}"
@@ -362,8 +385,8 @@ PATH="${fake_bin}:/usr/bin:/bin" \
 
 grep -q '^new backend$' "${install_dir}/backend/autark-os-backend.jar"
 grep -q '^new runtime$' "${install_dir}/runtime/bin/java"
-grep -q '^database migrated by candidate$' "${runtime_dir}/autark-os.db"
-grep -q '^stable installation identity$' "${runtime_dir}/config/identity.json"
+grep -aq 'fixture_migrated' "${runtime_dir}/autark-os.db"
+grep -q 'pos_current' "${runtime_dir}/config/identity.json"
 grep -q '^managed app data$' "${runtime_dir}/apps/vaultwarden/data/preserved.txt"
 grep -q 'AUTARK_OS_VERSION=1.1.0' "${config_file}"
 grep -q '"status":"completed"' "${runtime_dir}/updates/update-state.json"
@@ -380,13 +403,13 @@ grep -q '"catalogAppId":"vaultwarden"' "${snapshot_dir}/managed-app-inventory.js
 grep -q '"safe":true' "${runtime_dir}/updates/latest-inventory-report.json"
 rm -f "${legacy_inventory}"
 
-printf 'database before inventory regression\n' >"${runtime_dir}/autark-os.db"
+python3 -c "import sqlite3,sys; sqlite3.connect(sys.argv[1]).execute('create table if not exists fixture_before_regression(data)')" "${runtime_dir}/autark-os.db"
 printf 'regressed backend\n' >"${bundle_dir}/backend/autark-os-backend.jar"
 printf 'regressed backend\n' >"${health_expected}"
 printf 'regressed backend\n' >"${inventory_regressed_backend}"
 (cd "${bundle_dir}" && sha256sum \
   backend/autark-os-backend.jar runtime/bin/java \
-  scripts/autark-os scripts/bootstrap-autark-os.sh scripts/install-autark-os-service.sh scripts/validate-install-layout.py \
+  scripts/autark-os scripts/bootstrap-autark-os.sh scripts/install-autark-os-service.sh scripts/validate-install-layout.py scripts/update-snapshot.py \
   autark-os-release.json >SHA256SUMS)
 inventory_failure_output="${tmp_dir}/inventory-failure.out"
 if PATH="${fake_bin}:/usr/bin:/bin" \
@@ -407,8 +430,8 @@ if PATH="${fake_bin}:/usr/bin:/bin" \
 fi
 
 grep -q '^new backend$' "${install_dir}/backend/autark-os-backend.jar"
-grep -q '^database before inventory regression$' "${runtime_dir}/autark-os.db"
-grep -q '^stable installation identity$' "${runtime_dir}/config/identity.json"
+grep -aq 'fixture_before_regression' "${runtime_dir}/autark-os.db"
+grep -q 'pos_current' "${runtime_dir}/config/identity.json"
 grep -q '^managed app data$' "${runtime_dir}/apps/vaultwarden/data/preserved.txt"
 grep -q '"status":"rolled_back"' "${runtime_dir}/updates/update-state.json"
 grep -q 'did not preserve the managed-app inventory' "${inventory_failure_output}"

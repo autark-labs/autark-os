@@ -581,6 +581,7 @@ ensure_directories() {
 install_setup_script() {
   run install -o root -g root -m 0750 "${SCRIPT_PATH}" "${INSTALLED_SETUP_SCRIPT}"
   run install -o root -g root -m 0644 "${SCRIPT_DIR}/validate-install-layout.py" "${INSTALL_DIR}/bin/validate-install-layout.py"
+  run install -o root -g root -m 0644 "${SCRIPT_DIR}/update-snapshot.py" "${INSTALL_DIR}/bin/update-snapshot.py"
   log "Installed setup script to ${INSTALLED_SETUP_SCRIPT}."
 }
 

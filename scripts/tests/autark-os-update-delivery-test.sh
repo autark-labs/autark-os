@@ -19,11 +19,15 @@ mkdir -p "${install_dir}/backend" "${install_dir}/bin" "${runtime_dir}/config" "
 printf 'old backend jar\n' >"${current_jar}"
 printf 'old autark-os helper\n' >"${install_dir}/bin/autark-os"
 printf 'old bootstrap\n' >"${install_dir}/bin/bootstrap-autark-os.sh"
+python3 -c "import sqlite3,sys; sqlite3.connect(sys.argv[1]).execute('create table fixture_old(data)')" "${runtime_dir}/autark-os.db"
+printf '{"instanceId":"pos_current"}\n' >"${runtime_dir}/config/identity.json"
 printf 'local-update-secret\n' >"${runtime_dir}/config/admin-local-secret"
 cat >"${fake_bin}/systemctl" <<'SH'
 #!/usr/bin/env bash
 case "${1:-}" in
-  is-active|is-enabled) exit 0 ;;
+  is-active) [[ ! -f "${TEST_RUNTIME_DIR}/stopped" ]] ;;
+  stop) touch "${TEST_RUNTIME_DIR}/stopped" ;;
+  is-enabled) exit 0 ;;
   *) exit 0 ;;
 esac
 SH
@@ -49,6 +53,7 @@ printf 'new autark-os helper\n' >"${bundle_dir}/scripts/autark-os"
 printf 'new bootstrap\n' >"${bundle_dir}/scripts/bootstrap-autark-os.sh"
 cp "${repo_root}/scripts/install-autark-os-service.sh" "${bundle_dir}/scripts/install-autark-os-service.sh"
 cp "${repo_root}/scripts/validate-install-layout.py" "${bundle_dir}/scripts/validate-install-layout.py"
+cp "${repo_root}/scripts/update-snapshot.py" "${bundle_dir}/scripts/update-snapshot.py"
 cp "$(command -v java)" "${bundle_dir}/runtime/bin/java"
 architecture="$(dpkg --print-architecture 2>/dev/null || uname -m)"
 [[ "${architecture}" != "x86_64" ]] || architecture=amd64
@@ -66,7 +71,7 @@ cat >"${bundle_dir}/autark-os-release.json" <<JSON
   "bundleUrl": "file://${bundle_dir}"
 }
 JSON
-(cd "${bundle_dir}" && sha256sum backend/autark-os-backend.jar runtime/bin/java scripts/autark-os scripts/bootstrap-autark-os.sh scripts/install-autark-os-service.sh scripts/validate-install-layout.py autark-os-release.json > SHA256SUMS)
+(cd "${bundle_dir}" && sha256sum backend/autark-os-backend.jar runtime/bin/java scripts/autark-os scripts/bootstrap-autark-os.sh scripts/install-autark-os-service.sh scripts/validate-install-layout.py scripts/update-snapshot.py autark-os-release.json > SHA256SUMS)
 
 check_json="$(AUTARK_OS_CONFIG_FILE="${config_file}" "${repo_root}/scripts/autark-os" update --check --metadata-url "file://${bundle_dir}/autark-os-release.json" --json)"
 AUTARK_OS_UPDATE_JSON="${check_json}" BUNDLE_DIR="${bundle_dir}" python3 - <<'PY'
@@ -83,6 +88,8 @@ assert check["requiresSourceCheckout"] is False
 assert check["requiresNodeYarnOrGit"] is False
 PY
 
+echo service >"${tmp_dir}/service"
+AUTARK_OS_SERVICE_FILE="${tmp_dir}/service" \
 PATH="${fake_bin}:${PATH}" \
 TEST_RUNTIME_DIR="${runtime_dir}" \
 AUTARK_OS_CONFIG_FILE="${config_file}" \
