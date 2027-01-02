@@ -37,7 +37,7 @@ import sqlite3, sys
 sqlite3.connect(sys.argv[1]).executescript("""
     create table flyway_schema_history(version, success);
     insert into flyway_schema_history values (38, 1);
-    create table installed_apps(compose_source, revision, app_id, app_instance_id,
+    create table installed_apps(compose_source, revision, app_id, app_name, app_instance_id,
                 autark_os_instance_id, compose_project, compose_checksum, ownership_status, installed_at);
     create table autark_os_jobs(status);
     create table fixture_old(data);
@@ -426,7 +426,7 @@ rm -f "${legacy_inventory}"
 python3 - "${runtime_dir}/autark-os.db" <<'PYTHON'
 import sqlite3, sys
 with sqlite3.connect(sys.argv[1]) as db:
-    db.execute("insert into installed_apps(app_id,compose_source,revision) values ('added','yaml','new')")
+    db.execute("insert into installed_apps(app_id,app_name,compose_source,revision) values ('added','IT-Tools','yaml','new')")
 PYTHON
 if PATH="${fake_bin}:/usr/bin:/bin" TEST_SERVICE_STATE="${service_state}" \
   AUTARK_OS_CONFIG_FILE="${config_file}" AUTARK_OS_SERVICE_FILE="${service_file}" AUTARK_OS_CLI_LINK="${cli_link}" \
@@ -434,7 +434,7 @@ if PATH="${fake_bin}:/usr/bin:/bin" TEST_SERVICE_STATE="${service_state}" \
   echo "Rollback discarded a newer app" >&2
   exit 1
 fi
-grep -q 'Apps or ownership changed' "${tmp_dir}/manual"
+grep -q 'Apps or ownership changed since the update (IT-Tools)' "${tmp_dir}/manual"
 grep -q '^active$' "${service_state}"
 grep -q '^new backend$' "${install_dir}/backend/autark-os-backend.jar"
 python3 - "${runtime_dir}/autark-os.db" <<'PYTHON'

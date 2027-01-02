@@ -24,7 +24,7 @@ import sqlite3, sys
 sqlite3.connect(sys.argv[1]).executescript("""
     create table flyway_schema_history(version, success);
     insert into flyway_schema_history values (38, 1);
-    create table installed_apps(compose_source, revision, app_id, app_instance_id,
+    create table installed_apps(compose_source, revision, app_id, app_name, app_instance_id,
                 autark_os_instance_id, compose_project, compose_checksum, ownership_status, installed_at);
     create table autark_os_jobs(status);
     create table fixture_old(data);

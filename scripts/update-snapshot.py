@@ -86,13 +86,25 @@ def compare_registrations(root, runtime):
         uri = path.as_uri() + "?mode=ro" + ("&immutable=1" if sealed else "")
         with closing(sqlite3.connect(uri, uri=True)) as db:
             require_idle(db)
-            return db.execute("SELECT app_id, revision, app_instance_id, autark_os_instance_id, "
-                              "compose_project, compose_checksum, ownership_status, installed_at "
-                              "FROM installed_apps ORDER BY app_id").fetchall()
+            rows = db.execute("SELECT app_id, app_name, revision, app_instance_id, autark_os_instance_id, "
+                              "compose_project, compose_checksum, ownership_status, installed_at FROM installed_apps")
+            return {row[0]: row[1:] for row in rows}
 
-    require(digest(runtime / "config/identity.json") == digest(root / "identity.json")
-            and registrations(runtime / "autark-os.db") == registrations(root / "database/autark-os.db", True),
-            "Apps or ownership changed since the update. Keep this release and back up your current apps.")
+    require(digest(runtime / "config/identity.json") == digest(root / "identity.json"),
+            "The installation identity changed. Keep this release and check ownership in My Apps.")
+    current = registrations(runtime / "autark-os.db")
+    saved = registrations(root / "database/autark-os.db", True)
+    changed = [key for key in sorted(current.keys() | saved.keys()) if current.get(key) != saved.get(key)]
+    if changed:
+        # Use the display name even for a deleted app. Keep terminal control characters out of output.
+        names = []
+        for key in changed[:5]:
+            name = (current.get(key) or saved[key])[0] or key
+            names.append("".join(c for c in name if c.isprintable())[:80])
+        if len(changed) > 5:
+            names.append(f"{len(changed) - 5} more")
+        raise ValueError("Apps or ownership changed since the update (" + ", ".join(names)
+                         + "). Keep this release and back up your current apps.")
 
 
 def check_sidecars(runtime):

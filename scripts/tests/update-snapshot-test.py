@@ -33,7 +33,7 @@ class CheckpointTests(unittest.TestCase):
         db.executescript("""
             create table flyway_schema_history(version, success);
             insert into flyway_schema_history values (38, 1);
-            create table installed_apps(compose_source, revision, app_id, app_instance_id,
+            create table installed_apps(compose_source, revision, app_id, app_name, app_instance_id,
                 autark_os_instance_id, compose_project, compose_checksum, ownership_status, installed_at);
             create table autark_os_jobs(status);
             create table records(value);
@@ -77,7 +77,7 @@ class CheckpointTests(unittest.TestCase):
     def test_manual_rollback_rechecks_both_registrations_and_jobs(self):
         db = sqlite3.connect(self.database)
         self.addCleanup(db.close)
-        db.execute("insert into installed_apps values ('yaml','r1','a','a','owner','project','sum','owned','today')")
+        db.execute("insert into installed_apps values ('yaml','r1','a','Homebox','a','owner','project','sum','owned','today')")
         db.commit()
         self.create()
         checkpoint.main("compare", *self.paths)
@@ -90,7 +90,7 @@ class CheckpointTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "changed|unfinished"):
                     checkpoint.main("compare", *self.paths)
                 db.executescript("delete from autark_os_jobs; delete from installed_apps;"
-                                 "insert into installed_apps values ('yaml','r1','a','a','owner','project','sum','owned','today');")
+                                 "insert into installed_apps values ('yaml','r1','a','Homebox','a','owner','project','sum','owned','today');")
         checkpoint.main("compare", *self.paths)
 
     def test_missing_database_or_unflushed_writes_cannot_publish(self):
