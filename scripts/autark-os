@@ -1394,7 +1394,8 @@ update_checkpoint() {
 }
 
 stop_for_checkpoint() {
-  systemctl stop "${SERVICE_NAME}.service" && ! systemctl is-active --quiet "${SERVICE_NAME}.service"
+  systemctl stop "${SERVICE_NAME}.service" && \
+    [[ "$(systemctl show --property=ActiveState --value "${SERVICE_NAME}.service")" == inactive ]]
 }
 
 recover_interrupted_update() {

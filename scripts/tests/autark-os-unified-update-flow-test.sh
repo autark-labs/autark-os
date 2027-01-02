@@ -78,6 +78,7 @@ cat >"${fake_bin}/systemctl" <<'SH'
 #!/usr/bin/env bash
 set -euo pipefail
 case "${1:-}" in
+  show) cat "${TEST_SERVICE_STATE}" ;;
   is-active)
     [[ "$(cat "${TEST_SERVICE_STATE}")" == "active" ]]
     ;;
@@ -85,6 +86,7 @@ case "${1:-}" in
     [[ "$(cat "${TEST_SERVICE_ENABLED_STATE}")" == "enabled" ]]
     ;;
   stop)
+    [[ ! -f "${TEST_RUNTIME_DIR}/stop-ignored" ]] || exit 0
     printf 'inactive\n' >"${TEST_SERVICE_STATE}"
     ;;
   start|restart)
@@ -203,6 +205,13 @@ attempt_update() {
   AUTARK_OS_UPDATE_HEALTH_TIMEOUT=1 \
   "${repo_root}/scripts/autark-os" update --release-bundle "${bundle_dir}" --yes >"${rollback_output}" 2>&1
 }
+
+touch "${runtime_dir}/stop-ignored"
+if attempt_update; then exit 1; fi
+grep -q 'Could not stop' "${rollback_output}"
+grep -q '^active$' "${service_state}"
+[[ -z "$(find "${runtime_dir}/updates" -name 'pre-update-*' -print -quit)" ]]
+rm "${runtime_dir}/stop-ignored"
 
 cat >"${fake_bin}/cp" <<'SH'
 #!/usr/bin/env bash

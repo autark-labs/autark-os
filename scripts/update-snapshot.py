@@ -119,12 +119,13 @@ def create(root, files, inventory, enabled, version, release=None):
     stage = root.with_name(root.name + ".incomplete")
     stage.mkdir(mode=0o700)
     (stage / "database").mkdir()
-    for name, source in files.items():
-        if name != "cli-link" or os.path.lexists(source):
-            copy(source, stage / name)
-    copy(inventory, stage / "managed-app-inventory.json")
+    sources = {name: path for name, path in files.items() if name != "cli-link" or os.path.lexists(path)}
+    sources["managed-app-inventory.json"] = Path(inventory)
     if release:
-        copy(release, stage / "autark-os-release.json")
+        sources["autark-os-release.json"] = Path(release)
+    for name, source in sources.items():
+        copy(source, stage / name)
+        require(digest(source) == digest(stage / name), "Incomplete checkpoint copy of " + name)
     (stage / "target-version").write_text(version + "\n")
     (stage / "service-was-active").touch()
     if enabled == "1":
@@ -190,6 +191,11 @@ def main(action, snapshot, runtime, install, config, service, cli, *args):
     require(root.parent.resolve() in (runtime.resolve() / "updates", runtime.resolve() / "backups/package-upgrades")
             and root.name.startswith(("pre-update-", "pre-upgrade-")) and not root.name.endswith(".incomplete"),
             "Select a completed checkpoint from this installation.")
+    paths = [Path(path).resolve() for path in (runtime, install, config)]
+    for index, path in enumerate(paths):
+        for other in paths[:index]:
+            require(not path.is_relative_to(other) and not other.is_relative_to(path),
+                    "Installation, configuration and runtime directories must be separate.")
     files = {"install": Path(install), "config": Path(config), "service-file": Path(service),
              "cli-link": Path(cli), "identity.json": runtime / "config/identity.json",
              "database/autark-os.db": runtime / "autark-os.db"}

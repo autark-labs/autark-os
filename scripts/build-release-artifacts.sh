@@ -352,7 +352,9 @@ PREINST
   cat >>"${deb_root}/DEBIAN/preinst" <<'PREINST'
 PYTHON
   }
-  if ! systemctl stop autark-os.service || systemctl is-active --quiet autark-os.service || ! save_checkpoint; then
+  if ! systemctl stop autark-os.service \
+      || [[ "$(systemctl show --property=ActiveState --value autark-os.service)" != inactive ]] \
+      || ! save_checkpoint; then
     rm -f "${inventory}" /run/autark-os-package-upgrade-service-enabled
     systemctl start autark-os.service
     exit 1
@@ -477,7 +479,7 @@ if [[ "\${1:-configure}" == "configure" ]]; then
       if [[ -d "\${checkpoint}" ]]; then
         inventory="\$(cat "\${inventory_file}")"
         systemctl stop autark-os.service
-        if systemctl is-active --quiet autark-os.service; then exit 1; fi
+        [[ "\$(systemctl show --property=ActiveState --value autark-os.service)" == inactive ]] || exit 1
         python3 /usr/lib/autark-os/release/scripts/update-snapshot.py restore "\${checkpoint}" \\
           "\${runtime_dir}" "\${install_dir}" "\${config_dir}" /etc/systemd/system/autark-os.service /usr/local/bin/autark-os
         systemctl daemon-reload

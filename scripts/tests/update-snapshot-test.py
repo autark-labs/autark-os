@@ -104,6 +104,26 @@ class CheckpointTests(unittest.TestCase):
             self.create()
         self.assertFalse(self.snapshot.exists())
 
+    def test_successful_but_short_copy_never_publishes(self):
+        original = checkpoint.copy
+
+        def short_copy(source, target):
+            original(source, target)
+            if target.name == "install":
+                (target / "backend/autark-os-backend.jar").write_text("o")
+
+        with patch.object(checkpoint, "copy", short_copy), self.assertRaisesRegex(ValueError, "Incomplete checkpoint"):
+            self.create()
+        self.assertFalse(self.snapshot.exists())
+        self.assertEqual("old", self.jar.read_text())
+
+    def test_overlapping_runtime_is_never_copied_into_itself(self):
+        alias = self.runtime.parent / "alias"
+        alias.symlink_to(self.runtime)
+        with self.assertRaisesRegex(ValueError, "separate"):
+            checkpoint.main("create", self.snapshot, self.runtime, alias, *self.paths[3:], self.inventory, "1", "test")
+        self.assertFalse(self.snapshot.exists())
+
     def test_damaged_checkpoint_cannot_replace_live_files(self):
         self.changed()
         (self.snapshot / "database/autark-os.db").write_bytes(b"")

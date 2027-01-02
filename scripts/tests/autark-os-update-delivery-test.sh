@@ -35,6 +35,7 @@ printf 'local-update-secret\n' >"${runtime_dir}/config/admin-local-secret"
 cat >"${fake_bin}/systemctl" <<'SH'
 #!/usr/bin/env bash
 case "${1:-}" in
+  show) [[ -f "${TEST_RUNTIME_DIR}/stopped" ]] && echo inactive ;;
   is-active) [[ ! -f "${TEST_RUNTIME_DIR}/stopped" ]] ;;
   stop) touch "${TEST_RUNTIME_DIR}/stopped" ;;
   is-enabled) exit 0 ;;
