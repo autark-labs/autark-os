@@ -6,6 +6,12 @@ Open **Backups → New backup**, choose an app and select **Back up now**. You c
 
 Each successful run adds a dated copy to the app’s folder. Keep as many as storage allows. Autark checks the saved data before listing a copy. Check **Activity** for the result and **My Apps** if a service fails to restart.
 
+### If a backup stops unexpectedly
+
+When Autark-OS starts again, it checks which services were running before the copy. It restarts only those it can still identify and leaves stopped services off. Check **Activity → History** for the result. If Autark-OS could not confirm a safe restart, review the app in **My Apps**. Choose **Start** only if all its services should run.
+
+An interrupted job stays marked as failed, even if the app is running again. Check **Backups** for a saved copy before trying again. Autark-OS removes temporary files only when it can verify they belong to the interrupted copy.
+
 ## Schedule backups
 
 Open **Backups → Schedule**. Choose **Selected apps** to pick individual apps. **Select all** checks every app installed now. Choose **Complete Autark-OS** to include preferences, the schedule and every app present at each run, including future installations.

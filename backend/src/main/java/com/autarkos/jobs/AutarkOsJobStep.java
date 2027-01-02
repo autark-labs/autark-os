@@ -1,8 +1,10 @@
 package com.autarkos.jobs;
 
 import java.time.Instant;
+import java.util.List;
 
 import com.autarkos.api.AutarkOsStates;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 public record AutarkOsJobStep(
         String id,
@@ -11,12 +13,30 @@ public record AutarkOsJobStep(
         String message,
         Instant startedAt,
         Instant finishedAt,
-        Recovery recovery) {
+        Recovery recovery,
+        @JsonIgnore BackupPause backupPause) {
+
+    // Saved in the active job only. Container identities and staging details stay out of the API.
+    public record PausedService(String service, String container, String startedAt) {}
+    public record BackupPause(String appId, String appName, String revision, List<PausedService> running,
+                              String stagingName, long stagingInode) {
+        public BackupPause {
+            running = List.copyOf(running);
+        }
+    }
+
+    AutarkOsJobStep withBackupPause(BackupPause pause) {
+        return new AutarkOsJobStep(id, label, status, message, startedAt, finishedAt, recovery, pause);
+    }
 
     public record Recovery(String appId, String appInstanceId, boolean resumeAllowed) { }
 
     public AutarkOsJobStep(String id, String label, String status, String message, Instant startedAt, Instant finishedAt) {
         this(id, label, status, message, startedAt, finishedAt, null);
+    }
+
+    public AutarkOsJobStep(String id, String label, String status, String message, Instant startedAt, Instant finishedAt, Recovery recovery) {
+        this(id, label, status, message, startedAt, finishedAt, recovery, null);
     }
 
     public static AutarkOsJobStep pending(String id, String label) {

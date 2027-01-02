@@ -42,6 +42,7 @@ final class AutarkOsJobs {
                     value.put("startedAt", step.startedAt() == null ? "" : step.startedAt().toString());
                     value.put("finishedAt", step.finishedAt() == null ? "" : step.finishedAt().toString());
                     if (step.recovery() != null) value.put("recovery", step.recovery());
+                    if (step.backupPause() != null) value.put("backupPause", step.backupPause());
                     return value;
                 }).toList();
         try {
@@ -81,10 +82,21 @@ final class AutarkOsJobs {
                             value.hasNonNull("recovery") ? new AutarkOsJobStep.Recovery(
                                     value.path("recovery").path("appId").asText(),
                                     value.path("recovery").path("appInstanceId").asText(),
-                                    value.path("recovery").path("resumeAllowed").asBoolean()) : null))
+                                    value.path("recovery").path("resumeAllowed").asBoolean()) : null,
+                            backupPause(value.get("backupPause"), objectMapper)))
                     .toList();
         } catch (JsonProcessingException exception) {
             throw new InstallationException("Unable to read Autark-OS job steps.", exception);
+        }
+    }
+
+    private static AutarkOsJobStep.BackupPause backupPause(com.fasterxml.jackson.databind.JsonNode value, ObjectMapper mapper) {
+        if (value == null) return null;
+        try {
+            return mapper.convertValue(value, AutarkOsJobStep.BackupPause.class);
+        } catch (IllegalArgumentException unreadable) {
+            // An unknown checkpoint must never cause a restart or prevent startup.
+            return null;
         }
     }
 

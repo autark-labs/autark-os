@@ -8,7 +8,11 @@ import java.util.*;
 import java.util.function.IntSupplier;
 
 import com.autarkos.backups.BackupDestinationService;
+import com.autarkos.backups.RecoveryOperationCoordinator;
+import com.autarkos.backups.RecoveryOperationCoordinator.Operation;
 import com.autarkos.fileops.AtomicAppRestore;
+import com.autarkos.jobs.AutarkOsJobService;
+import com.autarkos.jobs.AutarkOsJobStep.BackupPause;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
@@ -27,15 +31,56 @@ public class ProjectBackups {
     private final ProjectVolumes volumes;
     private final BackupDestinationService destination;
     private final Path root;
+    private final AutarkOsJobService jobs;
 
     public record Copy(String id, String projectId, String name, Instant created, long bytes, boolean scheduled, String setId) {}
     private record Index(Copy copy, String checksum) {}
 
-    ProjectBackups(ComposeProjects projects, ProjectVolumes volumes, RuntimeLayout layout, BackupDestinationService destination) {
+    ProjectBackups(ComposeProjects projects, ProjectVolumes volumes, RuntimeLayout layout, BackupDestinationService destination,
+                   AutarkOsJobService jobs, RecoveryOperationCoordinator recovery) {
         this.projects = projects;
         this.volumes = volumes;
         this.destination = destination;
         root = layout.runtimeRoot().resolve("projects");
+        this.jobs = jobs;
+        jobs.onInterruptedBackup(pause -> recovery.runExclusive(Operation.APP_BACKUP, () -> {
+            recovery.expectCheckpointDowntime(pause.appId());
+            return recover(pause);
+        }));
+    }
+
+    private String recover(BackupPause pause) {
+        String result;
+        try {
+            projects.resumeInterruptedBackup(pause);
+            result = pause.running().isEmpty() ? "No services needed restarting for " + pause.appName() + "."
+                    : "The previously running services for " + pause.appName() + " are running again.";
+        } catch (IOException | RuntimeException unavailable) {
+            result = "Could not confirm a safe restart for " + pause.appName()
+                    + ". Check My Apps. Use Start only if the whole app should run.";
+        }
+        try {
+            require(pause.stagingName().matches("[.]create-[0-9]+"), "Unexpected backup folder.");
+            discardStaging(folder(false).resolve(pause.stagingName()), pause.stagingInode());
+        } catch (IOException | RuntimeException unsafe) {
+            result += " Check the backup drive for an unfinished copy.";
+        }
+        return "Backup interrupted. " + result + " Check Backups before retrying.";
+    }
+
+    private void discardStaging(Path staged, long inode) throws IOException {
+        if (Files.notExists(staged, NOFOLLOW_LINKS)) return; // Already published or cleaned up.
+        require(Files.isDirectory(staged, NOFOLLOW_LINKS)
+                && inode == (long) Files.getAttribute(staged, "unix:ino", NOFOLLOW_LINKS),
+                "The temporary folder changed.");
+        AtomicAppRestore.checkMounts(staged);
+        try (var entries = Files.list(staged)) {
+            var files = entries.toList();
+            require(files.stream().allMatch(file -> Set.of("data.tar", "index.json").contains(file.getFileName().toString())
+                    && Files.isRegularFile(file, NOFOLLOW_LINKS)), "Unexpected files in the temporary folder.");
+            for (var file : files) Files.delete(file);
+        }
+        Files.delete(staged);
     }
 
     Path folder(boolean writing) throws IOException {
@@ -113,7 +158,7 @@ public class ProjectBackups {
     boolean backup(String id, boolean scheduled, String setId) throws IOException {
         Path base = folder(true);
         try (var pause = projects.new Pause(id)) {
-            save(base, pause.stop(), pause, scheduled, setId);
+            save(base, pause.saved, pause, scheduled, setId);
             return pause.wasRunning();
         }
     }
@@ -121,14 +166,20 @@ public class ProjectBackups {
     private void save(Path base, ComposeProjects.Registration saved, ComposeProjects.Pause resumeAfterCopy, boolean scheduled, String setId) throws IOException {
         String id = saved.id();
         var plan = saved.plan();
-        var contents = new ProjectArchive.Contents(id, plan.name(), plan.editableYaml(),
-                Files.readString(root.resolve(id).resolve(".env")), plan.ownerManaged());
-        contents.checkKeys(plan.secrets());
-        var sources = volumes.open(id, plan.volumes(), null);
-        for (Path source : sources.values()) AtomicAppRestore.checkMounts(source);
         String key = UUID.randomUUID().toString().replace("-", "");
         Path staged = Files.createTempDirectory(base, ".create-");
+        long inode = (long) Files.getAttribute(staged, "unix:ino", NOFOLLOW_LINKS);
         try {
+            if (resumeAfterCopy != null) {
+                jobs.recordBackupPause(new BackupPause(id, plan.name(), saved.revision(), resumeAfterCopy.running,
+                        staged.getFileName().toString(), inode));
+                require(saved.revision().equals(resumeAfterCopy.stop().revision()), "App settings changed. Retry the backup.");
+            }
+            var contents = new ProjectArchive.Contents(id, plan.name(), plan.editableYaml(),
+                    Files.readString(root.resolve(id).resolve(".env")), plan.ownerManaged());
+            contents.checkKeys(plan.secrets());
+            var sources = volumes.open(id, plan.volumes(), null);
+            for (Path source : sources.values()) AtomicAppRestore.checkMounts(source);
             Path file = staged.resolve("data.tar");
             String checksum = ProjectArchive.write(file, contents, sources);
             require(saved.revision().equals(projects.stopped(id).revision()), "App settings changed. Retry the backup.");
@@ -149,7 +200,7 @@ public class ProjectBackups {
                 throw new ComposePlan.Invalid("Backup saved, but the app did not restart. Check My Apps.");
             }
         } finally {
-            FileSystemUtils.deleteRecursively(staged);
+            discardStaging(staged, inode);
         }
     }
 

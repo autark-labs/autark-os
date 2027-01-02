@@ -19,6 +19,9 @@ import com.autarkos.apps.ApplicationStateService;
 import com.autarkos.backups.BackupDestinationService;
 import com.autarkos.backups.RecoveryOperationCoordinator;
 import com.autarkos.jobs.AutarkOsJobService;
+import com.autarkos.jobs.AutarkOsJobStep;
+import com.autarkos.jobs.AutarkOsJobStep.BackupPause;
+import com.autarkos.jobs.AutarkOsJobStep.PausedService;
 import com.autarkos.marketplace.runtime.AutarkOsRuntimeProperties;
 import com.autarkos.testsupport.JpaTestRepositories;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -59,6 +62,8 @@ class ProjectBackupTests {
     private final BackupDestinationService destination = mock(BackupDestinationService.class);
     private ComposeProjects projects;
     private ProjectBackups backups;
+    private final AutarkOsJobService jobService = mock(AutarkOsJobService.class);
+    private String project;
     private Path item;
     private Path env;
     private boolean running;
@@ -72,7 +77,7 @@ class ProjectBackupTests {
         when(destination.activeRoot()).thenReturn(root.resolve("backups"));
         var identity = new AutarkOsIdentity("instance", "test", root.toString(), "hash", Instant.now(), 1);
         var owner = new DockerOwnershipService(() -> identity, () -> "test", false);
-        var project = owner.composeProject(ID);
+        project = owner.composeProject(ID);
         var labels = Map.of("com.docker.compose.project", project, "com.docker.compose.service", "app");
         var app = new DockerInventorySnapshot.Container(
                 new HostDockerContainer("app", "example/app", "Up", labels, "", List.of()),
@@ -90,7 +95,7 @@ class ProjectBackupTests {
             return new CommandExecutionResult(running ? 0 : 1, "");
         });
         projects = new ComposeProjects(layout, owner, inventory, docker, commands, null, volumes, RegistryFixture.open(root));
-        backups = new ProjectBackups(projects, volumes, layout, destination);
+        backups = new ProjectBackups(projects, volumes, layout, destination, jobService, new RecoveryOperationCoordinator());
         var plan = ComposePlan.build("Vaultwarden", YAML, Map.of(), null, "192.168.1.44", ignored -> 18080);
         projects.create(ID, plan, "example");
         env = root.resolve("projects/" + ID + "/.env");
@@ -115,6 +120,7 @@ class ProjectBackupTests {
         var layout = new RuntimeLayout(settings);
         var jobs = new AutarkOsJobService(JpaTestRepositories.jobRepository(layout), Runnable::run, false);
         var runner = new ProjectBackupJobs(new RecoveryOperationCoordinator(), jobs, state);
+        backups = new ProjectBackups(projects, volumes, layout, destination, jobs, runner.recovery());
         var complete = new CompleteBackups(backups, projects, JpaTestRepositories.defaultProjectSettings(), runner);
         var schedule = new BackupSchedule(JpaTestRepositories.projectSettingsRepository(layout), backups, destination, runner, complete);
         var controller = new ProjectBackupController(backups, schedule, runner, state, mock(ComposeController.class), complete);
@@ -218,7 +224,7 @@ class ProjectBackupTests {
         var identity = new AutarkOsIdentity("new-server", "new", freshRoot.toString(), "hash", Instant.now(), 1);
         var owner = new DockerOwnershipService(() -> identity, () -> "new", false);
         var freshProjects = new ComposeProjects(freshLayout, owner, inventory, docker, commands, null, volumes, RegistryFixture.open(freshRoot));
-        var freshCopies = new ProjectBackups(freshProjects, volumes, freshLayout, destination);
+        var freshCopies = new ProjectBackups(freshProjects, volumes, freshLayout, destination, runner.jobs(), runner.recovery());
         var freshSettings = mock(com.autarkos.system.ProjectSettingsService.class);
         var freshSets = new CompleteBackups(freshCopies, freshProjects, freshSettings, runner);
         var schedule = mock(BackupSchedule.class);
@@ -416,6 +422,114 @@ class ProjectBackupTests {
         assertThatThrownBy(() -> backups.backup(ID)).hasMessageContaining("Low space");
         assertThat(running).isTrue();
         verifyNoInteractions(docker, commands, volumes);
+    }
+
+    @Test
+    void failureToSaveRestartDetailsPreventsDowntime() {
+        running = true;
+        doThrow(new IllegalStateException("Disk full")).when(jobService).recordBackupPause(any());
+        assertThatThrownBy(() -> backups.backup(ID)).hasMessage("Disk full");
+        assertThat(running).isTrue();
+        verifyNoInteractions(docker, commands, volumes);
+    }
+
+    private DockerInventorySnapshot.Container service(String name, String status, Instant started, DockerResourceOwnership ownership) {
+        var labels = Map.of("com.docker.compose.project", project, "com.docker.compose.service", name);
+        return new DockerInventorySnapshot.Container(
+                new HostDockerContainer("container-" + name, "example/app", status, labels, "", List.of(), started),
+                new DockerResourceClassification(ownership, ID, ID, project));
+    }
+
+    private String reconcile(String step, BackupPause pause) throws Exception {
+        var settings = new AutarkOsRuntimeProperties();
+        settings.setRuntimeRoot(root.toString());
+        var layout = new RuntimeLayout(settings);
+        var repository = JpaTestRepositories.jobRepository(layout);
+        var initial = new AutarkOsJobService(repository, Runnable::run, false);
+        String subject = step.equals("complete-backup") ? AutarkOsJobService.ALL_PROJECTS : ID;
+        var job = initial.start("backup", subject, List.of(AutarkOsJobStep.pending(step, "Copy")), () -> {
+            initial.recordBackupPause(pause);
+            // A due schedule may already be copying when ApplicationReadyEvent is delivered.
+            initial.reconcileInterruptedJobs();
+            assertThat(initial.findById(initial.executingJobId()).orElseThrow().status()).isEqualTo("running");
+            throw new AssertionError("Simulated process exit");
+        });
+        assertThatThrownBy(initial::runQueuedJobsNow).hasMessage("Simulated process exit");
+        var active = initial.findById(job.jobId()).orElseThrow();
+        assertThat(active.steps().getFirst().backupPause()).isEqualTo(pause);
+        assertThat(new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules().writeValueAsString(active))
+                .doesNotContain("backupPause", "container-app", pause.stagingName());
+        var restarted = new AutarkOsJobService(repository, Runnable::run, false);
+        new ProjectBackups(projects, volumes, layout, destination, restarted, new RecoveryOperationCoordinator());
+        restarted.reconcileInterruptedJobs();
+        restarted.reconcileInterruptedJobs();
+        var result = restarted.findById(job.jobId()).orElseThrow();
+        assertThat(result.status()).isEqualTo("failed");
+        assertThat(result.steps().getFirst().backupPause()).isNull();
+        return result.error().message();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"backup", "scheduled-backup", "complete-backup"})
+    void interruptedCopyResumesOnlyPreviouslyRunningContainersAndRemovesOnlyItsOwnFiles(String step) throws Exception {
+        var started = Instant.parse("2026-12-29T12:34:56.123456789Z");
+        var idle = service("worker", "Exited (0)", started, DockerResourceOwnership.OWNED);
+        var up = service("app", "Up", started, DockerResourceOwnership.OWNED);
+        var down = service("app", "Exited (0)", started, DockerResourceOwnership.OWNED);
+        running = true;
+        when(inventory.requireFresh()).thenAnswer(i -> DockerInventorySnapshot.available(Instant.now(), "instance",
+                List.of(running ? up : down, idle)));
+        var pause = projects.new Pause(ID);
+        running = false;
+        var base = backups.folder(true);
+        var staged = Files.createTempDirectory(base, ".create-");
+        Files.writeString(staged.resolve("data.tar"), "partial");
+        var unrelated = Files.writeString(Files.createTempDirectory(base, ".create-").resolve("data.tar"), "other");
+        var saved = new BackupPause(ID, "Vaultwarden", pause.saved.revision(), pause.running, staged.getFileName().toString(),
+                (long) Files.getAttribute(staged, "unix:ino"));
+        assertThat(reconcile(step, saved)).contains("running again");
+        verify(commands).run(eq(List.of("docker", "start", "container-app")), any(), anyString(), anyString());
+        verifyNoMoreInteractions(commands);
+        assertThat(staged).doesNotExist();
+        assertThat(unrelated).hasContent("other");
+        assertThat(backups.list()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"stopped", "restarted", "foreign", "revision", "later-stop", "restore", "missing", "offline"})
+    void startupNeverGuessesWhichServiceToStart(String condition) throws Exception {
+        var started = Instant.parse("2026-12-29T12:34:56Z");
+        String revision = projects.current(ID, null).revision();
+        var entry = service("app", condition.equals("restarted") ? "Up" : "Exited (0)",
+                condition.equals("later-stop") ? started.plusSeconds(60) : started,
+                condition.equals("foreign") ? DockerResourceOwnership.FOREIGN : DockerResourceOwnership.OWNED);
+        when(inventory.requireFresh()).thenReturn(DockerInventorySnapshot.available(Instant.now(), "instance",
+                condition.equals("missing") ? List.of() : List.of(entry)));
+        if (condition.equals("restore")) Files.writeString(env.getParent().resolveSibling("." + ID + ".restore.json"), "{}");
+        if (condition.equals("offline")) when(inventory.requireFresh()).thenThrow(new IllegalStateException("Docker offline"));
+        var runningBefore = List.of(new PausedService("app", "container-app", started.toString()));
+        var pause = new BackupPause(ID, "Vaultwarden", condition.equals("revision") ? "older" : revision,
+                condition.equals("stopped") ? List.of() : runningBefore, ".create-123", 1);
+        String message = reconcile("backup", pause);
+        if (condition.equals("stopped")) assertThat(message).contains("No services");
+        else if (condition.equals("restarted")) assertThat(message).contains("running again");
+        else assertThat(message).contains("Vaultwarden", "My Apps", "Use Start only if the whole app should run");
+        verifyNoInteractions(commands, docker);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"replaced", "link", "unexpected"})
+    void uncertainTemporaryFilesArePreserved(String condition) throws Exception {
+        var staged = Files.createTempDirectory(backups.folder(true), ".create-");
+        var inode = (long) Files.getAttribute(staged, "unix:ino");
+        var original = Files.writeString(staged.resolve("data.tar"), "keep");
+        if (condition.equals("unexpected")) Files.writeString(staged.resolve("other"), "private");
+        if (condition.equals("link")) Files.createSymbolicLink(staged.resolve("index.json"), env);
+        var pause = new BackupPause(ID, "Vaultwarden", projects.current(ID, null).revision(), List.of(), staged.getFileName().toString(),
+                condition.equals("replaced") ? inode + 1 : inode);
+        assertThat(reconcile("scheduled-backup", pause)).contains("Check the backup drive");
+        assertThat(original).hasContent("keep");
+        assertThat(env).exists();
     }
 
     private static void writePair(Path data, Path attachments, String generation) throws Exception {

@@ -42,6 +42,32 @@ public class AutarkOsJobService {
     private final ThreadLocal<String> executingJob = new ThreadLocal<>();
     private volatile Runnable refreshApplications = () -> {};
 
+    private static final String CHECK_BACKUP = "Backup interrupted. Check My Apps. Use Start only if the whole app should run. Check Backups before retrying.";
+    private volatile Function<AutarkOsJobStep.BackupPause, String> recoverBackup = pause -> CHECK_BACKUP;
+
+    public void onInterruptedBackup(Function<AutarkOsJobStep.BackupPause, String> recover) {
+        recoverBackup = recover;
+    }
+
+    // The SQLite commit must finish before Compose is allowed to stop the app.
+    public void recordBackupPause(AutarkOsJobStep.BackupPause pause) {
+        var job = findById(executingJobId()).orElseThrow();
+        if (!copying(job, pause)) throw new IllegalStateException("No running backup for this app.");
+        var step = job.steps().getFirst().withBackupPause(pause);
+        var saved = recordProgress(job.jobId(), List.of(step));
+        if (!copying(saved, pause) || !pause.equals(saved.steps().getFirst().backupPause())) {
+            throw new IllegalStateException("Unable to save backup progress.");
+        }
+    }
+
+    private boolean copying(AutarkOsJob job, AutarkOsJobStep.BackupPause pause) {
+        return pause.appId() != null && pause.appName() != null && !pause.appName().isBlank()
+                && AutarkOsStates.JobType.BACKUP.equals(job.type()) && "running".equals(job.status())
+                && job.steps().size() == 1 && "running".equals(job.steps().getFirst().status())
+                && List.of("backup", "scheduled-backup", "complete-backup").contains(job.steps().getFirst().id())
+                && (ALL_PROJECTS.equals(job.subjectId()) || pause.appId().equals(job.subjectId()));
+    }
+
     public void onApplicationJobFinished(Runnable refresh) {
         refreshApplications = refresh;
     }
@@ -232,9 +258,11 @@ public class AutarkOsJobService {
             return;
         }
         for (var entity : repository.activeJobs()) {
-            if (queuedTasks.containsKey(entity.jobId())) continue;
+            // Requests from this process include both queued and already running jobs.
+            if (activeRequests.containsKey(entity.jobId())) continue;
             var job = toDomain(entity);
             fail(job.jobId(), "job_interrupted", interruptedMessage(job), Map.of("previousStatus", job.status()));
+            if (job.steps().stream().anyMatch(step -> step.backupPause() != null)) refreshApplications.run();
         }
     }
 
@@ -487,7 +515,18 @@ public class AutarkOsJobService {
             case AutarkOsStates.JobType.SAVE_APP_SETTINGS -> "This settings change was interrupted. Check the saved settings and app status in My Apps before retrying.";
             case "pro_module_change" -> "This Autark Pro module operation was interrupted. Its persisted state will be recovered safely.";
             case AutarkOsStates.JobType.BACKUP_RESTORE -> "Restore was interrupted. Check your files before retrying. If needed, look for the safety checkpoint in Backups.";
-            case "backup" -> "This backup was interrupted when Autark-OS stopped. Rerun the backup to create a fresh restore point.";
+            case "backup" -> {
+                var pause = job.steps().isEmpty() ? null : job.steps().getFirst().backupPause();
+                if (job.steps().stream().anyMatch(step -> "delete-backup".equals(step.id()))) {
+                    yield "Backup deletion was interrupted. Review Backups before retrying.";
+                }
+                if (pause == null || !copying(job, pause)) yield CHECK_BACKUP;
+                try {
+                    yield recoverBackup.apply(pause);
+                } catch (RuntimeException unavailable) {
+                    yield CHECK_BACKUP;
+                }
+            }
             default -> "This job was interrupted when Autark-OS stopped. Start it again if it is still needed.";
         };
     }

@@ -9,6 +9,8 @@ import java.util.*;
 
 import com.autarkos.host.DockerInventoryService;
 import com.autarkos.host.HostInventoryException;
+import com.autarkos.jobs.AutarkOsJobStep.BackupPause;
+import com.autarkos.jobs.AutarkOsJobStep.PausedService;
 import com.autarkos.host.DockerInventorySnapshot;
 import com.autarkos.marketplace.install.DockerComposeExecutor;
 import com.autarkos.marketplace.install.AppRuntimeStatusResolver;
@@ -88,24 +90,59 @@ public class ComposeProjects {
                 "Could not confirm that all services stopped. Check My Apps.");
     }
 
+    void resumeInterruptedBackup(BackupPause pause) throws IOException {
+        require(pause.revision() != null && !pause.revision().isBlank(), "Missing backup revision.");
+        var saved = current(pause.appId(), pause.revision());
+        var live = containers(saved.id(), inventory.requireFresh()).stream()
+                .map(DockerInventorySnapshot.Container::runtimeStatus).toList();
+        var names = new ArrayList<String>();
+        for (var expected : pause.running()) {
+            var matches = live.stream().filter(s -> expected.service().equals(s.service())).toList();
+            require(matches.size() == 1, "Check the app’s services in My Apps.");
+            var actual = matches.getFirst();
+            require(actual.name().equals(expected.container()) && actual.name().matches("[a-zA-Z0-9][a-zA-Z0-9_.-]*"),
+                    "The app’s containers changed.");
+            if ("running".equals(actual.state())) continue;
+            // A later start followed by an intentional stop supersedes this job.
+            require("exited".equals(actual.state()) && actual.startedAt() != null
+                    && actual.startedAt().toString().equals(expected.startedAt()), "The service changed after the backup.");
+            names.add(actual.name());
+        }
+        if (!names.isEmpty()) {
+            // Start only the observed containers. Compose may also start stopped dependencies.
+            var command = new ArrayList<>(List.of("docker", "start"));
+            command.addAll(names);
+            require(commands.run(command, SystemCommandRunner.COMPOSE_TIMEOUT, "Restart timed out.", "Restart interrupted.").successful(),
+                    "Check the app’s services in My Apps.");
+            var running = containers(saved.id(), inventory.requireFresh()).stream()
+                    .map(DockerInventorySnapshot.Container::runtimeStatus).filter(s -> "running".equals(s.state()))
+                    .map(s -> s.name()).toList();
+            require(running.containsAll(pause.running().stream().map(PausedService::container).toList()),
+                    "Check the app’s services in My Apps.");
+        }
+    }
+
     // A short local pause keeps the app's private route and avoids a registry pull.
     final class Pause implements AutoCloseable {
         private final String id;
         private final Path compose;
-        private final List<String> running;
+        final Registration saved;
+        final List<PausedService> running;
+        private boolean stopAttempted;
         private boolean resumed;
         private boolean redeploy;
 
         Pause(String id) throws IOException {
             this.id = id;
             compose = root.resolve(id).resolve("compose.yaml");
-            current(id, null);
+            saved = current(id, null);
             var services = containers(id, inventory.requireFresh()).stream()
                     .map(DockerInventorySnapshot.Container::runtimeStatus).toList();
             require(services.stream().allMatch(s -> Set.of("exited", "running").contains(s.state())),
                     "Wait for the app to finish changing state and retry.");
-            running = services.stream().filter(s -> "running".equals(s.state())).map(s -> s.service()).toList();
-            require(running.stream().allMatch(s -> s.matches("[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}")),
+            running = services.stream().filter(s -> "running".equals(s.state()))
+                    .map(s -> new PausedService(s.service(), s.name(), Objects.toString(s.startedAt(), ""))).toList();
+            require(running.stream().allMatch(s -> s.service().matches("[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}")),
                     "Could not identify the running services.");
         }
 
@@ -115,6 +152,7 @@ public class ComposeProjects {
 
         Registration stop() throws IOException {
             if (!running.isEmpty()) {
+                stopAttempted = true;
                 require(docker.stop(compose, owner.composeProject(id)).successful(), "Could not stop the app for copying.");
             }
             if (!redeploy) return stopped(id);
@@ -130,16 +168,17 @@ public class ComposeProjects {
         }
 
         void resume() {
-            if (running.isEmpty() || resumed) return;
+            if (!stopAttempted || resumed) return;
             containers(id, inventory.requireFresh());
             var command = new ArrayList<>(List.of("docker", "compose", "-p", owner.composeProject(id), "-f", compose.toString()));
             if (redeploy) command.addAll(List.of("up", "-d", "--no-deps"));
             else command.add("start");
-            command.addAll(running);
+            var services = running.stream().map(PausedService::service).toList();
+            command.addAll(services);
             var result = commands.run(command, SystemCommandRunner.COMPOSE_TIMEOUT, "Restart timed out.", "Restart interrupted.");
             require(result.successful() && containers(id, inventory.requireFresh()).stream()
                     .map(DockerInventorySnapshot.Container::runtimeStatus)
-                    .filter(s -> "running".equals(s.state())).map(s -> s.service()).toList().containsAll(running),
+                    .filter(s -> "running".equals(s.state())).map(s -> s.service()).toList().containsAll(services),
                     "The app did not restart. Check its services in My Apps.");
             resumed = true;
         }
