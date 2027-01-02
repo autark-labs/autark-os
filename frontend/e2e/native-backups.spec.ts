@@ -284,3 +284,48 @@ test('whole restore previews access and requires a clean installation and confir
   await expect(dialog).toHaveCount(0);
   expect(writes).toEqual(['POST sets/set-1/restore']);
 });
+
+async function checkUnavailableNotice(page: Page, label: string, guidance: RegExp) {
+  const trigger = page.getByRole('button', { name: label });
+  await trigger.press('Enter');
+  const notice = page.locator('[data-slot="popover-content"]');
+  await expect(notice).toContainText(guidance);
+  await notice.evaluate(async element => { await Promise.all(element.getAnimations().map(animation => animation.finished)); });
+  await page.keyboard.press('Escape');
+  await expect(notice).toBeHidden();
+  await expect(trigger).toBeFocused();
+}
+
+test('a damaged copy does not block a healthy restore or inflate coverage on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 830 });
+  const writes = await setup(page);
+  const copy = { id: 'intact', projectId: 'project-1', name: 'Homebox', bytes: 8192, created: new Date().toISOString() };
+  await page.route('**/api/backups', route => route.fulfill({ headers: { 'X-Autark-Unavailable': '2' }, json: [copy] }));
+  await page.goto('/backups');
+  await expect(page.getByText('1 of 4 apps backed up')).toBeVisible();
+  await expect(page.locator('.backup-item').filter({ hasText: 'No backup' })).toHaveCount(3);
+  await checkUnavailableNotice(page, '2 copies unavailable', /Check the backup drive, then/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.locator('.backup-item').filter({ hasText: 'Homebox' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Restore as new app' }).click();
+  await dialog.getByRole('button', { name: 'Restore as new app' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(writes.at(-1)?.url).toEqual('intact/restore');
+});
+
+test('unreadable records are distinct from an empty drive, and a new backup stays possible', async ({ page }) => {
+  await setup(page);
+  const unavailable = { headers: { 'X-Autark-Unavailable': '1' }, json: [] };
+  await page.route('**/api/backups', route => route.fulfill(unavailable));
+  await page.route('**/api/backups/sets', route => route.fulfill(unavailable));
+  await page.goto('/backups');
+  await expect(page.getByText('0 of 4 apps backed up')).toBeVisible();
+  await expect(page.getByRole('button', { name: '1 copy unavailable' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'New backup' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Complete backups' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).not.toContainText('No complete backups on this drive yet');
+  await checkUnavailableNotice(page, '1 set unavailable', /Autark could not read every set/);
+  await expect(dialog.getByRole('button', { name: 'Run complete backup' })).toBeEnabled();
+});

@@ -242,6 +242,17 @@ class ProjectBackupTests {
                 return p;
             })).hasMessage("Port conflict");
             assertThat(freshProjects.registeredIds()).isEmpty();
+            // A same-length change in the last member must block the whole restore before the first write.
+            Path last = backups.folder(false).resolve(saved.members().getLast().copyId()).resolve("data.tar");
+            byte[] intact = Files.readAllBytes(last);
+            byte[] damaged = intact.clone();
+            damaged[damaged.length - 1] ^= 1;
+            Files.write(last, damaged);
+            assertThatThrownBy(() -> freshSets.restore(saved.id(), schedule, p -> p)).hasMessageContaining("damaged");
+            assertThat(freshProjects.registeredIds()).isEmpty();
+            verify(volumes, never()).open(anyString(), anySet(), anyString());
+            verifyNoInteractions(freshSettings, schedule);
+            Files.write(last, intact);
             freshSets.restore(saved.id(), schedule, p -> p);
         }
         var restored = freshProjects.current(ID, null);
@@ -377,6 +388,86 @@ class ProjectBackupTests {
         assertThat(Files.readString(env)).isEqualTo(nextKey);
         assertThat(Files.readString(item.resolveSibling("new"))).isEqualTo("after");
         verifyNoInteractions(docker, commands);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"missing", "short", "link", "index", "blank", "no-date", "no-checksum", "no-project"})
+    void brokenCopyNeverCountsAsCoverageOrHidesAHealthyCopy(String fault) throws Exception {
+        backups.backup(ID);
+        var broken = backups.list().getFirst();
+        Path dir = backups.folder(false).resolve(broken.id());
+        Path archive = dir.resolve("data.tar");
+        Path index = dir.resolve("index.json");
+        switch (fault) {
+            case "missing" -> Files.delete(archive);
+            case "short" -> Files.writeString(archive, "partial");
+            case "link" -> Files.createSymbolicLink(archive, Files.move(archive, dir.resolve("other")));
+            case "index" -> Files.writeString(index, "{");
+            case "blank" -> Files.writeString(index, "null");
+            default -> {
+                var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+                var record = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(index.toFile());
+                if (fault.equals("no-checksum")) record.remove("checksum");
+                else ((com.fasterxml.jackson.databind.node.ObjectNode) record.get("copy"))
+                        .remove(fault.equals("no-date") ? "created" : "projectId");
+                mapper.writeValue(index.toFile(), record);
+            }
+        }
+        assertThat(backups.list()).isEmpty();
+        assertThatThrownBy(() -> backups.restore(broken.id(), ID, true, () -> 0)).isInstanceOf(ComposePlan.Invalid.class);
+        assertThatThrownBy(() -> backups.delete(broken.id())).isInstanceOf(ComposePlan.Invalid.class);
+        assertThat(index).exists();
+        backups.backup(ID);
+        var remaining = backups.list();
+        assertThat(remaining).hasSize(1).doesNotContain(broken);
+        var restored = folders("recovered");
+        when(volumes.open(eq(NEW), eq(restored.keySet()), anyString())).thenReturn(restored);
+        backups.restore(remaining.getFirst().id(), NEW, false, () -> 18083);
+        assertThat(restored.get("data").resolve("photos/item")).hasContent("old data");
+    }
+
+    @Test
+    void partialListingsRetainHealthyCopiesAndSetsWithoutDisclosingBadRecords() throws Exception {
+        var state = mock(ApplicationStateService.class);
+        var runner = new ProjectBackupJobs(new RecoveryOperationCoordinator(), jobService, state);
+        var apps = projects.views(inventory.requireFresh()).stream().map(com.autarkos.testsupport.ProjectFixtures::managedProject).toList();
+        when(state.refreshNowExclusively()).thenReturn(new ApplicationState(apps, Instant.now()));
+        var sets = new CompleteBackups(backups, projects, JpaTestRepositories.defaultProjectSettings(), runner);
+        var mvc = MockMvcBuilders.standaloneSetup(new ProjectBackupController(backups, mock(BackupSchedule.class),
+                runner, state, mock(ComposeController.class), sets)).build();
+        var plan = new BackupSchedule.Plan(true, List.of(), BackupSchedule.Frequency.daily, "02:00", 1,
+                "UTC", BackupSchedule.Retention.count, 2, true);
+        sets.create(plan, true);
+        var healthy = sets.list().getFirst();
+        sets.create(plan, true);
+        var damaged = sets.list().getFirst();
+        Path base = backups.folder(false);
+        Path badCopy = base.resolve(damaged.members().getFirst().copyId());
+        Files.writeString(badCopy.resolve("data.tar"), "partial");
+        Path badIndex = Files.createDirectory(base.resolve("e".repeat(32))).resolve("index.json");
+        Files.writeString(badIndex, "{\"private-value\":");
+        Path badSet = Files.writeString(base.resolve("f".repeat(32) + ".set.json"), "{");
+        Files.writeString(base.resolve("d".repeat(32) + ".set.json"), "null");
+        Files.writeString(base.resolve("c".repeat(32) + ".set.json"), "{\"id\":\"" + "c".repeat(32) + "\",\"settings\":{}}");
+        var copies = mvc.perform(get("/api/backups")).andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(copies.getContentAsString()).contains(healthy.members().getFirst().copyId())
+                .doesNotContain("private-value", damaged.id(), "checksum");
+        assertThat(copies.getHeader("X-Autark-Unavailable")).isEqualTo("2");
+        var response = mvc.perform(get("/api/backups/sets")).andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(response.getContentAsString()).contains(healthy.id(), damaged.id(), "Copy missing")
+                .doesNotContain("private-value", "checksum");
+        assertThat(response.getHeader("X-Autark-Unavailable")).isEqualTo("3");
+        assertThatThrownBy(() -> sets.restore(damaged.id(), mock(BackupSchedule.class), p -> p))
+                .hasMessageContaining("incomplete");
+        sets.create(plan, true);
+        assertThat(sets.list()).filteredOn(CompleteBackups.View::complete).hasSize(2).contains(healthy);
+        assertThat(sets.list()).filteredOn(s -> !s.complete()).extracting(CompleteBackups.View::id).containsExactly(damaged.id());
+        assertThat(badIndex).exists();
+        assertThat(badSet).exists();
+        assertThat(badCopy.resolve("data.tar")).hasContent("partial");
+        when(destination.readableRoot()).thenThrow(new IllegalStateException("Drive offline"));
+        assertThatThrownBy(backups::list).hasMessage("Drive offline");
+        assertThatThrownBy(sets::list).hasMessage("Drive offline");
     }
 
     @Test

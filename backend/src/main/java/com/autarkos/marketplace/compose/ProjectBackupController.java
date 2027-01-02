@@ -34,9 +34,15 @@ class ProjectBackupController {
         this.compose = compose;
     }
 
+    // Preserve the array response for existing clients, including when every entry is unavailable.
+    private static <T> ResponseEntity<List<T>> listing(ProjectBackups.Listing<T> result) {
+        return ResponseEntity.ok().header("X-Autark-Unavailable", Integer.toString(result.unavailable()))
+                .body(result.entries());
+    }
+
     @GetMapping("/sets")
-    List<CompleteBackups.View> sets() throws IOException {
-        return complete.list();
+    ResponseEntity<List<CompleteBackups.View>> sets() throws IOException {
+        return listing(complete.scanSets());
     }
 
     @PostMapping(value = "/sets", consumes = "application/json")
@@ -73,8 +79,8 @@ class ProjectBackupController {
     }
 
     @GetMapping
-    List<ProjectBackups.Copy> list() throws IOException {
-        return backups.list();
+    ResponseEntity<List<ProjectBackups.Copy>> list() throws IOException {
+        return listing(backups.scanCopies(backups.folder(false)));
     }
 
     @PostMapping(value = "/projects/{projectId}", consumes = "application/json")

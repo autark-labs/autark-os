@@ -4,13 +4,19 @@
 
 Open **Backups → New backup**, choose an app and select **Back up now**. You can also use **My Apps → Manage → Backups**. Running services stop while Autark copies their files and restart automatically. An app that was already stopped stays stopped. Large copies can take longer.
 
-Each successful run adds a dated copy to the app’s folder. Keep as many as storage allows. Autark checks the saved data before listing a copy. Check **Activity** for the result and **My Apps** if a service fails to restart.
+Each successful run adds a dated copy to the app’s folder. Keep as many as storage allows. Autark verifies the data when saving a copy and again before restoring it. Check **Activity** for the result and **My Apps** if a service fails to restart.
 
 ### If a backup stops unexpectedly
 
 When Autark-OS starts again, it checks which services were running before the copy. It restarts only those it can still identify and leaves stopped services off. Check **Activity → History** for the result. If Autark-OS could not confirm a safe restart, review the app in **My Apps**. Choose **Start** only if all its services should run.
 
 An interrupted job stays marked as failed, even if the app is running again. Check **Backups** for a saved copy before trying again. Autark-OS removes temporary files only when it can verify they belong to the interrupted copy.
+
+### If copies or sets are unavailable
+
+**Backups** counts a copy only when its record is readable and the archive exists at the expected size. Open the unavailable count to see what to check. Autark-OS leaves the affected files on the drive. Check the drive and make a new backup for any app under **No backup**. You can still open the other copies.
+
+A missing member makes a complete backup **Incomplete**. If the set’s inventory is unreadable, look for individual copies in each app’s folder. A file can also change without changing size. If the full check fails during restore, choose another copy.
 
 ## Schedule backups
 
@@ -20,7 +26,7 @@ Choose hourly, daily or weekly. Set the minute for hourly runs, or a time and, f
 
 Autark processes one app at a time. After downtime it runs one missed round and returns to the normal schedule. Open **Schedule** for recent results or check Activity for an individual job. Turning off **Automatic backups** stops future runs and keeps existing copies.
 
-**Keep all** is the default. You can instead keep the latest number of copies per app or choose how many days to keep them. Only a successful scheduled backup triggers cleanup. App schedules clean up older scheduled copies for each selected app. Complete schedules clean up older scheduled sets and their app copies together. The two limits operate independently. Manual backups and safety copies made before restoring stay until you delete them.
+**Keep all** is the default. You can instead keep the latest number of copies per app or choose how many days to keep them. Only a successful scheduled backup triggers cleanup. App schedules clean up older scheduled copies for each selected app. Complete schedules clean up older scheduled sets and their app copies together. The two limits operate independently. Automatic cleanup skips unavailable copies and incomplete sets, so they can still use space on the drive. Manual backups and safety copies made before restoring stay until you delete them.
 
 ### Change the backup drive
 
@@ -32,7 +38,7 @@ If a drive is missing or full, Autark reports the problem and won’t silently s
 
 Open **Backups → Complete backups → Run complete backup**. Autark saves the server preferences, schedule, app inventory, access choices, ports and running state. It copies one app at a time. Each entry links to the same copy shown in that app’s folder, so data is stored once.
 
-Open a dated set to see the results. **Incomplete** means the set cannot restore the whole installation. Check the app messages, fix the problem and run another complete backup. You can still open an available copy to restore just that app. Deleting an individual member makes the set incomplete. **Delete set** removes its inventory and app copies together after confirmation.
+Open a dated set to see the results. **Incomplete** means the set cannot restore the whole installation. Check the app messages, fix the problem and run another complete backup. You can still open an available copy to restore just that app. Deleting an individual member makes the set incomplete. **Delete set** removes its inventory and available app copies together after confirmation.
 
 ## Restore on a clean installation
 

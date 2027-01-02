@@ -2,9 +2,11 @@ package com.autarkos.marketplace.compose;
 
 import java.io.IOException;
 import java.nio.file.*;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.util.*;
+import java.util.function.Function;
 import java.util.function.IntSupplier;
 
 import com.autarkos.backups.BackupDestinationService;
@@ -14,6 +16,7 @@ import com.autarkos.fileops.AtomicAppRestore;
 import com.autarkos.jobs.AutarkOsJobService;
 import com.autarkos.jobs.AutarkOsJobStep.BackupPause;
 import com.autarkos.marketplace.runtime.RuntimeLayout;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.util.FileSystemUtils;
@@ -25,7 +28,8 @@ import static java.nio.file.StandardCopyOption.ATOMIC_MOVE;
 /** Each committed directory is one independent restore point. No live project is required to list it. */
 @Service
 public class ProjectBackups {
-    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
+    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules()
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     private static final String ID = "[a-f0-9]{32}";
     private final ComposeProjects projects;
     private final ProjectVolumes volumes;
@@ -90,22 +94,45 @@ public class ProjectBackups {
         return path;
     }
 
-    public List<Copy> list() throws IOException {
-        Path base = folder(false);
-        if (Files.notExists(base)) return List.of();
-        var copies = new ArrayList<Copy>();
-        try (var entries = Files.newDirectoryStream(base)) {
-            for (Path path : entries) {
-                if (!path.getFileName().toString().matches(ID)) continue;
+    record Listing<T>(List<T> entries, int unavailable) {}
+
+    // Drive and directory failures still fail the request. Only individual bad records are isolated.
+    static <T> Listing<T> scan(Path folder, String pattern, Function<Path, T> read, Comparator<T> order) throws IOException {
+        if (Files.notExists(folder)) return new Listing<>(List.of(), 0);
+        var entries = new ArrayList<T>();
+        int unavailable = 0;
+        try (var files = Files.newDirectoryStream(folder)) {
+            for (var file : files) {
+                if (!file.getFileName().toString().matches(pattern)) continue;
                 try {
-                    copies.add(index(path).copy());
-                } catch (NoSuchFileException removed) {
-                    if (Files.exists(path, NOFOLLOW_LINKS)) throw removed;
+                    entries.add(read.apply(file));
+                } catch (ComposePlan.Invalid invalid) {
+                    if (!Files.notExists(file, NOFOLLOW_LINKS)) unavailable++;
                 }
             }
         }
-        copies.sort(Comparator.comparing(Copy::created).reversed());
-        return copies;
+        entries.sort(order);
+        return new Listing<>(entries, unavailable);
+    }
+
+    static <T> T readRecord(Path file, Class<T> type) {
+        String message = "Cannot read this backup. Check the backup drive or choose another copy.";
+        require(Files.isRegularFile(file, NOFOLLOW_LINKS), message);
+        try (var input = Files.newInputStream(file, NOFOLLOW_LINKS)) {
+            var record = JSON.readValue(input, type);
+            require(record != null, message);
+            return record;
+        } catch (IOException unreadable) {
+            throw new ComposePlan.Invalid(message);
+        }
+    }
+
+    Listing<Copy> scanCopies(Path folder) throws IOException {
+        return scan(folder, ID, path -> index(path).copy(), Comparator.comparing(Copy::created).reversed());
+    }
+
+    public List<Copy> list() throws IOException {
+        return scanCopies(folder(false)).entries();
     }
 
     private Path path(String id) throws IOException {
@@ -113,13 +140,24 @@ public class ProjectBackups {
         return folder(false).resolve(id);
     }
 
-    private Index index(Path path) throws IOException {
-        Path file = path.resolve("index.json");
-        require(Files.isDirectory(path, NOFOLLOW_LINKS) && Files.isRegularFile(file, NOFOLLOW_LINKS),
-                "Backup not found. Refresh Backups.");
-        var index = JSON.readValue(file.toFile(), Index.class);
-        require(path.getFileName().toString().equals(index.copy().id()) && index.copy().projectId().matches("project-" + ID),
-                "Invalid backup record.");
+    private Index index(Path path) {
+        require(Files.isDirectory(path, NOFOLLOW_LINKS), "Backup not found. Refresh Backups.");
+        var index = readRecord(path.resolve("index.json"), Index.class);
+        var copy = index.copy();
+        require(copy != null && path.getFileName().toString().equals(copy.id())
+                && copy.projectId() != null && copy.projectId().matches("project-" + ID)
+                && copy.name() != null && !copy.name().isBlank() && copy.created() != null && copy.bytes() > 0
+                && (copy.setId() == null || copy.setId().matches(ID))
+                && index.checksum() != null && index.checksum().matches("[a-f0-9]{64}"), "Invalid backup record.");
+
+        // Listing runs on every app refresh. Check the file here and hash the full archive before restore.
+        String message = "Missing or incomplete backup. Choose another copy.";
+        try {
+            var data = Files.readAttributes(path.resolve("data.tar"), BasicFileAttributes.class, NOFOLLOW_LINKS);
+            require(data.isRegularFile() && data.size() == copy.bytes(), message);
+        } catch (IOException unavailable) {
+            throw new ComposePlan.Invalid(message);
+        }
         return index;
     }
 
@@ -210,8 +248,6 @@ public class ProjectBackups {
         Path dir = path(key);
         var index = index(dir);
         Path file = dir.resolve("data.tar");
-        require(Files.isRegularFile(file, NOFOLLOW_LINKS) && Files.size(file) == index.copy().bytes(),
-                "Missing or incomplete backup. Choose another copy.");
         var contents = ProjectArchive.read(file, index.checksum(), null);
         require(contents.projectId().equals(index.copy().projectId()) && contents.name().equals(index.copy().name()),
                 "Backup details changed. Choose another copy.");

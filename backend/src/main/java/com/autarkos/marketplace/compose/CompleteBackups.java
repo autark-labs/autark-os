@@ -77,31 +77,33 @@ class CompleteBackups {
         }
     }
 
-    private Manifest read(Path path) throws IOException {
+    private Manifest read(Path path) {
         var id = path.getFileName().toString().substring(0, 32);
-        require(Files.isRegularFile(path, NOFOLLOW_LINKS), "Complete backup missing. Refresh Backups.");
-        var saved = JSON.readValue(path.toFile(), Manifest.class);
-        require(id.equals(saved.id()) && saved.settings() != null && saved.apps().stream().map(App::id).distinct().count()
-                == saved.apps().size(), "Check the complete backup inventory.");
+        var saved = ProjectBackups.readRecord(path, Manifest.class);
+        require(id.equals(saved.id()) && saved.created() != null && saved.settings() != null
+                && saved.apps() != null && saved.problems() != null
+                && saved.apps().stream().allMatch(app -> app != null && app.id() != null
+                        && app.id().matches("project-[a-f0-9]{32}") && app.name() != null && !app.name().isBlank()
+                        && app.access() != null)
+                && saved.apps().stream().map(App::id).distinct().count() == saved.apps().size(),
+                "Check the complete backup inventory.");
         return saved;
     }
 
-    private Map<String, String> availableCopies(Path folder) throws IOException {
-        var result = new HashMap<String, String>();
-        for (var copy : backups.list()) {
-            if (copy.setId() == null) continue;
-            var data = folder.resolve(copy.id()).resolve("data.tar");
-            if (Files.isRegularFile(data, NOFOLLOW_LINKS) && Files.size(data) == copy.bytes()) {
-                result.put(copy.setId() + ":" + copy.projectId(), copy.id());
-            }
+    private Map<String, ProjectBackups.Copy> availableCopies(Path folder) throws IOException {
+        var result = new HashMap<String, ProjectBackups.Copy>();
+        for (var copy : backups.scanCopies(folder).entries()) {
+            if (copy.setId() != null) result.put(copy.setId() + ":" + copy.projectId(), copy);
         }
         return result;
     }
 
-    private View view(Manifest saved, Map<String, String> copies) {
+    private View view(Manifest saved, Map<String, ProjectBackups.Copy> copies) {
         var members = new ArrayList<Member>();
         for (var app : saved.apps()) {
-            String key = copies.get(saved.id() + ":" + app.id());
+            var copy = copies.get(saved.id() + ":" + app.id());
+            String key = copy != null && copy.scheduled() == saved.scheduled() && copy.name().equals(app.name())
+                    ? copy.id() : null;
             String problem = saved.problems().get(app.id());
             if (key == null && problem == null) problem = saved.finished() ? "Copy missing" : "Copy not finished";
             members.add(new Member(app, key, problem));
@@ -110,19 +112,15 @@ class CompleteBackups {
         return new View(saved.id(), saved.created(), saved.scheduled(), complete, members);
     }
 
-    List<View> list() throws IOException {
+    ProjectBackups.Listing<View> scanSets() throws IOException {
         Path folder = backups.folder(false);
-        if (Files.notExists(folder)) return List.of();
         var copies = availableCopies(folder);
-        var result = new ArrayList<View>();
-        try (var files = Files.newDirectoryStream(folder, "*.set.json")) {
-            for (var file : files) {
-                var name = file.getFileName().toString();
-                if (name.matches("[a-f0-9]{32}[.]set[.]json")) result.add(view(read(file), copies));
-            }
-        }
-        result.sort(Comparator.comparing(View::created).reversed());
-        return result;
+        return ProjectBackups.scan(folder, "[a-f0-9]{32}[.]set[.]json", file -> view(read(file), copies),
+                Comparator.comparing(View::created).reversed());
+    }
+
+    List<View> list() throws IOException {
+        return scanSets().entries();
     }
 
     AutarkOsJob submit(BackupSchedule.Plan plan, Instant due) {
@@ -177,7 +175,7 @@ class CompleteBackups {
     private void prune(BackupSchedule.Plan plan, Instant now) throws IOException {
         int kept = 0;
         for (var set : list()) {
-            if (!set.scheduled()) continue;
+            if (!set.scheduled() || !set.complete()) continue;
             if (plan.retention() == BackupSchedule.Retention.count ? ++kept > plan.limit()
                     : set.created().isBefore(now.minus(Duration.ofDays(plan.limit())))) delete(set.id());
         }

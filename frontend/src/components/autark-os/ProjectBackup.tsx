@@ -17,10 +17,10 @@ export function ProjectBackup({ project, busy }: { project: ProjectView; busy: b
   const [open, setOpen] = useState(false);
   const copies = useAppBackups(open);
   const action = useBackupAction();
-  const count = copies.data?.filter(copy => copy.projectId === project.id).length;
+  const count = copies.data?.entries.filter(copy => copy.projectId === project.id).length;
   return (
     <ProjectDisclosure icon={Archive} title="Backups" onOpenChange={setOpen}>
-      <p>Save settings, keys and data folders on your backup drive. Earlier backups stay available.</p>
+      <p>Save settings, keys and data folders on your backup drive. Each backup saves a separate copy.</p>
       <p className="project-decision">{backupNotice(project)}</p>
       {action.error && <p role="alert" className="text-red-800">{apiErrorMessage(action.error)}</p>}
       <div className="flex flex-wrap gap-2">

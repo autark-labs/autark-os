@@ -4,6 +4,11 @@ import { httpClient } from './httpClient';
 
 const root = '/api/backups';
 
+async function listing<T>(url: string) {
+  const { data, headers } = await httpClient.get<T[]>(url);
+  return { entries: data, unavailable: Number(headers['x-autark-unavailable'] ?? 0) };
+}
+
 export const BackupAPIClient = {
   async schedule() {
     return (await httpClient.get<BackupSchedule>(root + '/schedule')).data;
@@ -11,11 +16,11 @@ export const BackupAPIClient = {
   async saveSchedule(update: { plan: SchedulePlan; changeDriveTo: string | null }) {
     return (await httpClient.put<BackupSchedule>(root + '/schedule', update)).data;
   },
-  async sets() {
-    return (await httpClient.get<BackupSet[]>(root + '/sets')).data;
+  sets() {
+    return listing<BackupSet>(root + '/sets');
   },
-  async list() {
-    return (await httpClient.get<AppBackup[]>(root)).data;
+  list() {
+    return listing<AppBackup>(root);
   },
   async run(action: BackupAction) {
     if (action.kind === 'complete') return (await httpClient.post<AutarkOsJob>(root + '/sets', {})).data;

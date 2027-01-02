@@ -5,6 +5,7 @@ import {
   Plus, RefreshCw, Search, Trash2, X,
 } from 'lucide-react';
 import { apiErrorMessage } from '@/api/httpClient';
+import { ContextChip } from '@/components/autark-os/ContextChip';
 import { DisabledAction } from '@/components/autark-os/DisabledAction';
 import { JobProgress } from '@/components/autark-os/JobProgress';
 import { PageLoadError } from '@/components/autark-os/PageLoadError';
@@ -89,7 +90,9 @@ export default function BackupsPage() {
   const [panel, setPanel] = useState<Panel>();
   const [selected, select] = useState<string>();
   const apps = state.installedProjects;
-  const folders = backupFolders(apps, backups.data ?? []);
+  const copies = backups.data?.entries ?? [];
+  const unavailable = backups.data?.unavailable ?? 0;
+  const folders = backupFolders(apps, copies);
   const missing = folders.filter(folder => !folder.copies.length);
   const location = params.get('app') ?? '';
   const current = folders.find(folder => folder.id === location);
@@ -149,11 +152,12 @@ export default function BackupsPage() {
   const total = files.reduce((bytes, copy) => bytes + copy.bytes, 0);
   const appCount = apps.length - missing.length;
   const panelCopy = panel && 'copy' in panel ? panel.copy : undefined;
+  const displayedCopy = panel?.kind === 'details' ? panel.entry.copy : panelCopy;
+  const copyUnavailable = displayedCopy && !copies.some(copy => copy.id === displayedCopy.id);
   const panelFolder = panelCopy && folders.find(folder => folder.id === panelCopy.projectId);
   const panelApp = panelFolder?.app;
   const scope = panel?.kind === 'create' ? panel.app.id : panelCopy?.projectId;
-  const actionDisabled = busy || active.some(job => job.subjectId === scope)
-    || (panelCopy && !backups.data?.some(copy => copy.id === panelCopy.id));
+  const actionDisabled = busy || copyUnavailable || active.some(job => job.subjectId === scope);
 
   const scheduled = jobs.data?.filter(job => job.steps[0]?.id === 'scheduled-backup') ?? [];
   const scheduleControl = <>
@@ -190,9 +194,15 @@ export default function BackupsPage() {
       <div className="flex items-center gap-4 rounded-2xl border border-white/10 bg-linear-to-r from-sky-900 to-teal-900 p-4 sm:px-6">
         <FolderOpen className="hidden size-14 shrink-0 -rotate-6 fill-cyan-300/40 text-cyan-100 sm:block" />
         <div className="min-w-0 flex-1">
-          <h2 className="font-semibold sm:text-xl">
-            {stale ? 'Refresh to check app status' : apps.length ? appCount + ' of ' + apps.length + (apps.length === 1 ? ' app backed up' : ' apps backed up') : 'Local app backups'}
-          </h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-semibold sm:text-xl">
+              {stale ? 'Refresh to check app status' : apps.length ? appCount + ' of ' + apps.length + (apps.length === 1 ? ' app backed up' : ' apps backed up') : 'Local app backups'}
+            </h2>
+            {unavailable > 0 && <ContextChip label={unavailable === 1 ? '1 copy unavailable' : unavailable + ' copies unavailable'} title="Missing or unreadable backups">
+              <p>Autark skipped copies with missing or unreadable files. It left the remaining files on the drive.</p>
+              <p>Check the backup drive, then make a new backup for any app listed under No backup.</p>
+            </ContextChip>}
+          </div>
           <p className="mt-1 text-[13px] text-cyan-50/90">{next
             ? (Date.parse(next) <= Date.now() ? 'Scheduled backups due' : 'Next backup · ' + new Date(next).toLocaleString()) + ' · ' + drive
             : 'Keep as many copies as space allows. Backups can be lost if this drive fails.'}</p>
@@ -230,7 +240,7 @@ export default function BackupsPage() {
         <div className="backup-panes">
           <nav aria-label="Backup folders" className={cn('backup-folders', !browse && 'hidden md:block')}>
             <h3>Locations</h3>
-            <button aria-pressed={!location} onClick={() => openFolder('')}><HardDrive /><b className="truncate font-medium">{drive}</b><span>{backups.data.length}</span></button>
+            <button aria-pressed={!location} onClick={() => openFolder('')}><HardDrive /><b className="truncate font-medium">{drive}</b><span>{copies.length}</span></button>
             <button aria-pressed={location === 'missing'} onClick={() => openFolder('missing')}><FolderOpen />No backup<span>{missing.length}</span></button>
             <h3>App folders</h3>
             {folders.map(folder => <button key={folder.id} aria-pressed={location === folder.id} onClick={() => openFolder(folder.id)}>
@@ -280,7 +290,7 @@ export default function BackupsPage() {
               <div className="grid justify-items-center gap-1 text-center">
                 {icon(selection.folder, 'mb-1 size-12')}
                 <h2 className="text-lg font-semibold">{selection.folder.name}</h2>
-                <span className={selection.copy ? 'text-xs text-emerald-200' : 'text-xs text-slate-300'}>{selection.copy ? selection.copy.scheduled ? 'Scheduled backup' : 'Local backup' : 'No backup yet'}</span>
+                <span className={selection.copy ? 'text-xs text-emerald-200' : 'text-xs text-slate-300'}>{selection.copy ? selection.copy.scheduled ? 'Scheduled backup' : 'Local backup' : 'No backup available'}</span>
               </div>
               {details(selection)}
             </> : <p>Select a backup or app</p>}
@@ -295,7 +305,7 @@ export default function BackupsPage() {
     {complete && <CompleteBackupsDialog appCount={apps.length + state.blockedRegistrations.length} blocked={!!state.blockedRegistrations.length} drive={drive}
       busy={busy || active.some(job => JOB_FAMILIES.appLifecycle.includes(job.type))}
       close={() => setComplete(false)} inspect={async id => {
-        const source = backups.data.some(c => c.id === id) ? folders : backupFolders(apps, (await backups.refetch()).data ?? []);
+        const source = copies.some(c => c.id === id) ? folders : backupFolders(apps, (await backups.refetch()).data?.entries ?? []);
         const folder = source.find(f => f.copies.some(copy => copy.id === id));
         const copy = folder?.copies.find(c => c.id === id);
         if (folder && copy) {
@@ -330,7 +340,8 @@ export default function BackupsPage() {
             className="justify-start" onClick={() => show({ kind: 'create', app: folder.app! })} disabled={blocked(folder)}>
             {icon(folder, 'size-8')} {folder.name}<span className="ml-auto text-xs">{folder.app.status}</span><ChevronRight />
           </Button>)}
-          {panel.kind === 'details' && <div className="backup-details flex">{details(panel.entry)}</div>}
+          {copyUnavailable && <p role="alert">This copy is no longer available. Check the backup drive or choose another copy.</p>}
+          {!copyUnavailable && panel.kind === 'details' && <div className="backup-details flex">{details(panel.entry)}</div>}
           {panel.kind === 'create' && <>
             <p className="project-decision">{backupNotice(panel.app)}</p><p>This adds a new backup and keeps earlier copies.</p>
           </>}

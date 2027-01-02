@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ChevronRight, Layers, Trash2 } from 'lucide-react';
 import { apiErrorMessage } from '@/api/httpClient';
+import { ContextChip } from '@/components/autark-os/ContextChip';
 import { ProjectDialogBody, ProjectDialogContent } from '@/components/autark-os/ProjectDialogContent';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -16,7 +17,8 @@ export function CompleteBackupsDialog({ appCount, blocked, drive, busy, close, i
   const mutation = useBackupAction();
   const [id, select] = useState<string>();
   const [confirm, setConfirm] = useState<'restoreSet' | 'deleteSet'>();
-  const selected = sets.data?.find(set => set.id === id);
+  const unavailable = sets.data?.unavailable ?? 0;
+  const selected = sets.data?.entries.find(set => set.id === id);
   const disabled = busy || mutation.isPending || sets.isError;
   const run = (action: BackupAction) => mutation.mutate(action, { onSuccess: close });
   function back() {
@@ -43,9 +45,14 @@ export function CompleteBackupsDialog({ appCount, blocked, drive, busy, close, i
               <Layers />Run complete backup
             </Button>
           </div>
-          <h3 className="font-semibold">Saved backups</h3>
-          {sets.isPending ? <p>Reading backups…</p> : !sets.isError && !sets.data.length && <p className="text-sm">No complete backups on this drive yet.</p>}
-          {sets.data?.map(set => {
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-semibold">Saved backups</h3>
+            {unavailable > 0 && <ContextChip label={unavailable === 1 ? '1 set unavailable' : unavailable + ' sets unavailable'} title="Unreadable backup sets">
+              <p>Autark could not read every set. Check the backup drive. You can still restore available copies from each app’s folder.</p>
+            </ContextChip>}
+          </div>
+          {sets.isPending ? <p>Reading backups…</p> : !sets.isError && !unavailable && !sets.data.entries.length && <p className="text-sm">No complete backups on this drive yet.</p>}
+          {sets.data?.entries.map(set => {
             const count = set.members.filter(member => member.copyId).length;
             return <button key={set.id} className="flex items-center justify-between gap-2 rounded-xl border bg-white p-3 text-left text-sm"
               onClick={() => select(set.id)}>
@@ -56,7 +63,7 @@ export function CompleteBackupsDialog({ appCount, blocked, drive, busy, close, i
             </button>;
           })}
         </> : !selected ? <p role="alert">This backup is no longer available. Go back to the list.</p> : <>
-          {confirm === 'deleteSet' ? <p className="rounded-xl bg-red-50 p-4 text-red-900">This permanently deletes the set and its copies from every app folder. Other backups and live apps stay untouched.</p>
+          {confirm === 'deleteSet' ? <p className="rounded-xl bg-red-50 p-4 text-red-900">This permanently deletes the set and its available copies from every app folder. Other backups and live apps stay untouched.</p>
             : confirm === 'restoreSet' ? <div className="project-decision grid gap-2 text-sm">
               <b>Only restore from a drive you trust.</b>
               <p>This replaces Autark preferences and the backup schedule. Your current admin login and drive selection stay in place.</p>
