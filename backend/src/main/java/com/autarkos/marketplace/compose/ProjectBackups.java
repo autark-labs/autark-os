@@ -242,7 +242,9 @@ public class ProjectBackups {
         }
     }
 
-    record Verified(Path file, Index index, ProjectArchive.Contents contents) {}
+    record Verified(Path file, Index index, ProjectArchive.Contents contents) {
+        long bytes() { return index.copy().bytes(); }
+    }
 
     Verified verify(String key) throws IOException {
         Path dir = path(key);
@@ -264,27 +266,25 @@ public class ProjectBackups {
         }
         String name = contents.name().substring(0, Math.min(contents.name().length(), 59)).stripTrailing() + " (restored)";
         var plan = ComposePlan.build(name, contents.yaml(), Map.of(), null, "127.0.0.1", ignored -> port.getAsInt()).ownerYaml();
-        restoreNew(verified, target, plan, null, null);
-    }
-
-    void restoreNew(Verified verified, String target, ComposePlan plan, String template, ProjectRegistry.Preferences restored)
-            throws IOException {
         String token = UUID.randomUUID().toString();
         boolean registered = false;
         try {
-            var targets = volumes.open(target, plan.volumes(), token);
-            extract(verified.file(), verified.index(), targets);
-            projects.register(target, plan, template, verified.contents().env(), restored);
+            restoreVolumes(verified, target, plan, token);
+            projects.register(target, plan, null, verified.contents().env());
             registered = true;
         } finally {
             if (!registered) volumes.discardNew(target, plan.volumes(), token);
         }
     }
 
+    void restoreVolumes(Verified verified, String target, ComposePlan plan, String token) throws IOException {
+        var targets = volumes.open(target, plan.volumes(), token);
+        extract(verified.file(), verified.index(), targets);
+    }
+
     private void extract(Path file, Index index, Map<String, Path> targets) throws IOException {
         if (!targets.isEmpty()) {
-            var store = Files.getFileStore(targets.values().iterator().next());
-            require(store.getUsableSpace() > index.copy().bytes() + (512L << 20), "Free space on the Docker drive before restoring.");
+            ProjectVolumes.checkSpace(targets.values().iterator().next(), index.copy().bytes());
         }
         ProjectArchive.read(file, index.checksum(), targets);
     }

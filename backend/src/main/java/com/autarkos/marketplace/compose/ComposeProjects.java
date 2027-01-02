@@ -76,7 +76,7 @@ public class ComposeProjects {
             RANDOM.nextBytes(value);
             env.append("AUTARK_GENERATED_").append(name).append('=').append(HexFormat.of().formatHex(value)).append('\n');
         }
-        register(id, plan, template, env.toString(), null);
+        register(id, plan, template, env.toString());
     }
 
     Registration stopped(String id) throws IOException {
@@ -192,8 +192,110 @@ public class ComposeProjects {
         }
     }
 
-    void register(String id, ComposePlan plan, String template, String env, ProjectRegistry.Preferences restored)
-            throws IOException {
+    // No app is visible to the inventory or eligible to start until the whole set commits.
+    final class RestoreSet {
+        private final String key;
+        private final Map<String, ComposePlan> plans;
+        private final String token = UUID.randomUUID().toString();
+        private final Map<Registration, ProjectRegistry.Preferences> staged = new LinkedHashMap<>();
+
+        RestoreSet(String setId, Map<String, ComposePlan> plans) throws IOException {
+            this.plans = plans;
+            key = "completeRestore:" + owner.currentIdentity().instanceId() + ":" + setId;
+            Files.createDirectories(root, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+            require(root.toRealPath().equals(root), "Check the project storage directory.");
+            String pending = registry.pendingRestore(key);
+            if (pending != null) discard(pending);
+            var snapshot = inventory.requireFresh();
+            for (var id : plans.keySet()) {
+                require(Files.notExists(root.resolve(id), NOFOLLOW_LINKS) && !RestoreFolders.pending(root.resolve(id))
+                        && containers(id, snapshot).isEmpty(), "Existing app files or containers block this restore. Review My Apps.");
+            }
+        }
+
+        void begin(long projectBytes, long volumeBytes) throws IOException {
+            volumes.requireCapacity(root, projectBytes, volumeBytes);
+            registry.beginRestore(key, token);
+        }
+
+        String token() { return token; }
+
+        private Path temporary(String id, String attempt) {
+            return root.resolve(".restore-" + attempt + "-" + id);
+        }
+
+        void prepare(String id, String template, String env, ProjectRegistry.Preferences preferences) throws IOException {
+            var plan = plans.get(id);
+            access.check(plan, false);
+            var dir = temporary(id, token);
+            var registration = stage(dir, id, plan, template, env);
+            var pending = Files.writeString(dir.resolve(".receipt.part"), registration.checksum(), CREATE_NEW);
+            Files.move(pending, dir.resolve(".restore-" + token), ATOMIC_MOVE);
+            staged.put(registration, preferences);
+        }
+
+        void publish(Runnable settings) throws IOException {
+            for (var entry : staged.keySet()) {
+                Files.move(temporary(entry.id(), token), root.resolve(entry.id()));
+            }
+            registry.finishRestore(key, token, () -> {
+                staged.forEach((app, preferences) ->
+                        registry.commit(app, null, root.resolve(app.id()), owner.composeProject(app.id()), preferences));
+                settings.run();
+            });
+            for (String id : plans.keySet()) {
+                try {
+                    Files.deleteIfExists(root.resolve(id).resolve(".restore-" + token));
+                } catch (IOException ignored) {
+                    // The committed transaction retired the token. A leftover receipt cannot authorize cleanup.
+                }
+            }
+        }
+
+        void rollback() throws IOException {
+            if (token.equals(registry.pendingRestore(key))) discard(token);
+        }
+
+        private void discard(String attempt) throws IOException {
+            require(registry.ids().isEmpty(), "Review existing apps before retrying the restore.");
+            var snapshot = inventory.requireFresh();
+            String receipt = ".restore-" + attempt;
+            for (var entry : plans.entrySet()) {
+                String id = entry.getKey();
+                require(containers(id, snapshot).isEmpty(), "Review existing containers before retrying the restore.");
+                Path dir = root.resolve(id);
+                Path temp = temporary(id, attempt);
+                if (Files.isDirectory(dir, NOFOLLOW_LINKS) && Files.isRegularFile(dir.resolve(receipt), NOFOLLOW_LINKS)) {
+                    checkStaging(dir, receipt);
+                    Files.move(dir, temp);
+                } else if (Files.isDirectory(temp, NOFOLLOW_LINKS)) {
+                    checkStaging(temp, receipt);
+                }
+                if (Files.isDirectory(temp, NOFOLLOW_LINKS)) {
+                    for (String name : List.of(receipt, ".receipt.part", "compose.yaml", ".env")) {
+                        Files.deleteIfExists(temp.resolve(name));
+                    }
+                    Files.delete(temp);
+                }
+                volumes.discardNew(id, entry.getValue().volumes(), attempt);
+            }
+            registry.finishRestore(key, attempt, () -> {});
+        }
+
+        private void checkStaging(Path dir, String receipt) throws IOException {
+            String changed = "Restored files changed. Review app storage before retrying.";
+            com.autarkos.fileops.AtomicAppRestore.checkMounts(dir);
+            boolean complete = Files.exists(dir.resolve(receipt), NOFOLLOW_LINKS);
+            var expected = Set.of(complete ? receipt : ".receipt.part", "compose.yaml", ".env");
+            try (var files = Files.list(dir)) {
+                require(files.allMatch(file -> expected.contains(file.getFileName().toString())
+                        && Files.isRegularFile(file, NOFOLLOW_LINKS)), changed);
+            }
+            if (complete) require(checksum(dir).equals(Files.readString(dir.resolve(receipt))), changed);
+        }
+    }
+
+    void register(String id, ComposePlan plan, String template, String env) throws IOException {
         access.check(plan, false);
         Files.createDirectories(root, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
         require(root.toRealPath().equals(root), "Check the project storage directory.");
@@ -201,7 +303,7 @@ public class ComposeProjects {
         require(id.matches("project-[a-f0-9]{32}"), "Invalid project ID.");
         var registration = stage(dir, id, plan, template, env);
         try {
-            registry.commit(registration, null, dir, owner.composeProject(id), restored);
+            registry.commit(registration, null, dir, owner.composeProject(id), null);
         } catch (RuntimeException failure) {
             Files.delete(dir.resolve("compose.yaml"));
             Files.delete(dir.resolve(".env"));

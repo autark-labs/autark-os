@@ -277,6 +277,108 @@ class ProjectBackupTests {
         assertThat(backups.list()).hasSize(1);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"capacity", "second app", "interruption", "partial receipt", "schedule"})
+    void failedCompleteRestoreLeavesCleanInstallationForRetry(String failure) throws Exception {
+        projects.create(NEW, ComposePlan.build("Second", YAML, Map.of(), null, "127.0.0.1", ignored -> 18082), null);
+        var other = folders("second");
+        Files.writeString(other.get("data").resolve("item"), "second app");
+        when(volumes.open(NEW, other.keySet(), null)).thenReturn(other);
+        var state = mock(ApplicationStateService.class);
+        var runner = new ProjectBackupJobs(new RecoveryOperationCoordinator(), jobService, state);
+        var apps = projects.views(inventory.requireFresh()).stream().map(com.autarkos.testsupport.ProjectFixtures::managedProject).toList();
+        when(state.refreshNowExclusively()).thenReturn(new ApplicationState(apps, Instant.now()));
+        var sets = new CompleteBackups(backups, projects, JpaTestRepositories.defaultProjectSettings(), runner);
+        var plan = new BackupSchedule.Plan(true, List.of(ID), BackupSchedule.Frequency.daily, "02:00", 1,
+                "UTC", BackupSchedule.Retention.all, 1, false);
+        sets.create(plan, false);
+        var set = sets.list().getFirst();
+        var first = set.members().getFirst().app().id();
+        var second = set.members().getLast().app().id();
+        var fresh = Files.createDirectory(root.resolve("clean"));
+        var layout = mock(RuntimeLayout.class);
+        when(layout.runtimeRoot()).thenReturn(fresh);
+        var owner = new DockerOwnershipService(() -> new AutarkOsIdentity("other", "other", fresh.toString(), "hash", Instant.now(), 1), () -> "other", false);
+        when(state.refreshNowExclusively()).thenReturn(new ApplicationState(List.of(), Instant.now()));
+        var settings = mock(com.autarkos.system.ProjectSettingsService.class);
+        var schedule = mock(BackupSchedule.class);
+        var targets = new HashMap<String, Map<String, Path>>();
+        var tokens = new HashMap<String, String>();
+        long total = backups.list().stream().mapToLong(ProjectBackups.Copy::bytes).sum();
+        if (failure.equals("capacity")) {
+            doThrow(new ComposePlan.Invalid("Drive full")).doNothing().when(volumes)
+                    .requireCapacity(eq(fresh.resolve("projects")), longThat(bytes -> bytes > 0), eq(total));
+        }
+        if (failure.equals("schedule")) {
+            doThrow(new IOException("Schedule write failed")).doNothing().when(schedule).restore(any(), any());
+        }
+        var retry = new java.util.concurrent.atomic.AtomicBoolean();
+        when(volumes.open(anyString(), anySet(), anyString())).thenAnswer(call -> {
+            String id = call.getArgument(0);
+            if (!retry.get() && second.equals(id)) {
+                if (failure.equals("second app")) throw new IOException("Write failed");
+                if (failure.equals("interruption") || failure.equals("partial receipt")) throw new AssertionError("Power lost");
+            }
+            assertThat(tokens).doesNotContainKey(id);
+            tokens.put(id, call.getArgument(2));
+            var target = folders("retry-" + retry.get() + "/" + id);
+            targets.put(id, target);
+            return target;
+        });
+        doAnswer(call -> {
+            tokens.remove((String) call.getArgument(0), (String) call.getArgument(2));
+            return null;
+        }).when(volumes).discardNew(anyString(), anySet(), anyString());
+        try (var host = mockStatic(com.autarkos.network.HostAddress.class)) {
+            host.when(com.autarkos.network.HostAddress::lanAddress).thenReturn("192.168.1.88");
+            java.util.function.Supplier<ComposeProjects> reopen = () -> new ComposeProjects(layout, owner, inventory,
+                    docker, commands, null, volumes, RegistryFixture.open(fresh));
+            var clean = reopen.get();
+            var copies = new ProjectBackups(clean, volumes, layout, destination, jobService, runner.recovery());
+            var restore = new CompleteBackups(copies, clean, settings, runner);
+            assertThatThrownBy(() -> restore.restore(set.id(), schedule, port -> port)).hasMessageContaining(switch (failure) {
+                case "capacity" -> "Drive full";
+                case "second app" -> "Write failed";
+                case "interruption", "partial receipt" -> "Power lost";
+                default -> "Schedule write failed";
+            });
+            assertThat(clean.registeredIds()).isEmpty();
+            if (failure.equals("capacity")) verify(volumes, never()).open(anyString(), anySet(), anyString());
+            if (failure.equals("interruption") || failure.equals("partial receipt")) {
+                assertThat(tokens).containsOnlyKeys(first);
+                String receipt = ".restore-" + tokens.get(first);
+                var staged = fresh.resolve("projects").resolve(receipt + "-" + first);
+                if (failure.equals("partial receipt")) {
+                    Files.delete(staged.resolve(receipt));
+                    Files.writeString(staged.resolve(".receipt.part"), "123");
+                } else {
+                    var unrelated = Files.writeString(staged.resolve("keep"), "unrelated data");
+                    assertThatThrownBy(() -> restore.restore(set.id(), schedule, port -> port))
+                            .hasMessageContaining("Restored files changed");
+                    assertThat(unrelated).hasContent("unrelated data");
+                    assertThat(staged.resolve(".env")).isRegularFile();
+                    Files.delete(unrelated);
+                }
+            } else {
+                assertThat(tokens).isEmpty();
+                assertThat(fresh.resolve("projects")).isEmptyDirectory();
+            }
+            if (!failure.equals("schedule")) verifyNoInteractions(schedule, settings);
+            clearInvocations(schedule, settings);
+            retry.set(true);
+            var restarted = reopen.get();
+            var saved = new ProjectBackups(restarted, volumes, layout, destination, jobService, runner.recovery());
+            new CompleteBackups(saved, restarted, settings, runner).restore(set.id(), schedule, port -> port);
+            assertThat(restarted.registeredIds()).containsExactlyInAnyOrder(ID, NEW);
+            assertThat(restarted.current(ID, null).plan().address()).isEqualTo("192.168.1.88");
+            assertThat(restarted.current(NEW, null).plan().address()).isEqualTo("127.0.0.1");
+            verify(schedule).restore(eq(plan), any());
+            verify(settings).update(any());
+        }
+        assertThat(targets.get(ID).get("data").resolve("photos/item")).hasContent("old data");
+        assertThat(targets.get(NEW).get("data").resolve("item")).hasContent("second app");
+    }
+
     @Test
     void failedMemberKeepsTheOtherCopyAndScheduledRetentionPreservesManualSets() throws Exception {
         var state = mock(ApplicationStateService.class);
@@ -751,9 +853,10 @@ class ProjectBackupTests {
                         """.formatted(root)));
         var storage = new ProjectVolumes(commands, owner);
         assertThatThrownBy(() -> storage.open(ID, Set.of("data"), null)).hasMessageContaining("ownership");
-        when(commands.run("docker", "volume", "inspect", "--format", "{{index .Labels \"autark-os.restore\"}}", "test_data"))
-                .thenReturn(new CommandExecutionResult(0, "someone-else"));
+        when(commands.run("docker", "volume", "ls", "-q", "--filter", "label=autark-os.restore=this-attempt"))
+                .thenReturn(new CommandExecutionResult(0, "another_data"), new CommandExecutionResult(0, "test_data"));
         storage.discardNew(ID, Set.of("data"), "this-attempt");
+        assertThatThrownBy(() -> storage.discardNew(ID, Set.of("data"), "this-attempt")).hasMessageContaining("ownership");
         verify(commands, never()).run("docker", "volume", "rm", "test_data");
     }
 }

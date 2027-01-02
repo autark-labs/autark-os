@@ -360,6 +360,21 @@ class AutarkOsJobServiceTests {
     }
 
     @Test
+    void interruptedCompleteRestoreExplainsWhenToRetryTheSameSet() {
+        var properties = new AutarkOsRuntimeProperties();
+        properties.setRuntimeRoot(runtimeRoot.toString());
+        var repository = JpaTestRepositories.jobRepository(new RuntimeLayout(properties));
+        var previousProcess = new AutarkOsJobService(repository, Runnable::run, false);
+        var restore = previousProcess.start("backup_restore", AutarkOsJobService.ALL_PROJECTS,
+                List.of(AutarkOsJobStep.pending("complete-restore", "Restore Autark-OS")),
+                () -> { throw new AssertionError("Must not replay restore"); });
+        var restarted = new AutarkOsJobService(repository, Runnable::run, false);
+        restarted.reconcileInterruptedJobs();
+        assertThat(restarted.findById(restore.jobId()).orElseThrow().error().message())
+                .contains("retry the same set", "My Apps").doesNotContain("checkpoint");
+    }
+
+    @Test
     void marksInterruptedQueuedAndRunningJobsAsFailedOnStartup() {
         AutarkOsRuntimeProperties properties = new AutarkOsRuntimeProperties();
         properties.setRuntimeRoot(runtimeRoot.toString());

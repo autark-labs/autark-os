@@ -7,9 +7,11 @@ import java.util.*;
 
 import javax.sql.DataSource;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.autarkos.marketplace.compose.ComposeProjects.Registration;
@@ -22,8 +24,32 @@ class ProjectRegistry {
     private final TransactionTemplate transaction;
 
     ProjectRegistry(DataSource source) {
+        this(source, new DataSourceTransactionManager(source));
+    }
+
+    @Autowired
+    ProjectRegistry(DataSource source, PlatformTransactionManager transactions) {
         db = new JdbcTemplate(source);
-        transaction = new TransactionTemplate(new DataSourceTransactionManager(source));
+        transaction = new TransactionTemplate(transactions);
+    }
+
+    // A local, installation-scoped token is the only authority to discard an unfinished set.
+    String pendingRestore(String key) {
+        var tokens = db.queryForList("select setting_value from project_settings where setting_key=?", String.class, key);
+        return tokens.isEmpty() ? null : UUID.fromString(tokens.getFirst()).toString();
+    }
+
+    void beginRestore(String key, String token) {
+        db.update("insert into project_settings(setting_key,setting_value,updated_at) values(?,?,?)",
+                key, token, Instant.now().toString());
+    }
+
+    void finishRestore(String key, String token, Runnable publish) {
+        transaction.executeWithoutResult(tx -> {
+            require(ids().isEmpty() && db.update("delete from project_settings where setting_key=? and setting_value=?",
+                    key, token) == 1, "The installation changed. Review My Apps before retrying.");
+            publish.run();
+        });
     }
 
     Set<String> ids() {

@@ -1,6 +1,7 @@
 package com.autarkos.marketplace.compose;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.*;
 import java.time.Duration;
 import java.time.Instant;
@@ -19,6 +20,7 @@ import org.springframework.stereotype.Service;
 
 import static com.autarkos.jobs.AutarkOsJobService.ALL_PROJECTS;
 import static com.autarkos.marketplace.compose.ComposePlan.require;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 /** One small inventory alongside the ordinary app copies. No second archive or database. */
@@ -204,6 +206,9 @@ class CompleteBackups {
                     "The saved schedule refers to an app outside this set.");
         }
         var prepared = new ArrayList<Prepared>();
+        var plans = new LinkedHashMap<String, ComposePlan>();
+        long projectBytes = 0;
+        long volumeBytes = 0;
         var ports = new HashSet<Integer>();
         // Verify all archives, port reservations and private links before writing any app data.
         for (var member : set.members()) {
@@ -221,15 +226,32 @@ class CompleteBackups {
             if (app.access() == Access.privateLink || app.access() == Access.both) plan = projects.access.preview(plan, null);
             if (contents.ownerManaged()) plan = plan.ownerYaml();
             prepared.add(new Prepared(app, verified, plan));
+            plans.put(app.id(), plan);
+            projectBytes = Math.addExact(projectBytes, plan.yaml().getBytes(UTF_8).length + contents.env().getBytes(UTF_8).length);
+            if (!plan.volumes().isEmpty()) volumeBytes = Math.addExact(volumeBytes, verified.bytes());
         }
-        int index = 0;
-        for (var item : prepared) {
-            var app = item.app();
-            progress("complete-restore", "Restore Autark-OS", ++index, prepared.size(), app.name());
-            backups.restoreNew(item.verified(), app.id(), item.plan(), app.template(), app.preferences());
+        var restore = projects.new RestoreSet(id, plans);
+        restore.begin(projectBytes, volumeBytes);
+        try {
+            int index = 0;
+            for (var item : prepared) {
+                var app = item.app();
+                progress("complete-restore", "Restore Autark-OS", ++index, prepared.size(), app.name());
+                backups.restoreVolumes(item.verified(), app.id(), item.plan(), restore.token());
+                restore.prepare(app.id(), app.template(), item.verified().contents().env(), app.preferences());
+            }
+            restore.publish(() -> {
+                settings.update(saved.settings());
+                try {
+                    schedule.restore(saved.schedule(), Instant.now());
+                } catch (IOException failure) {
+                    throw new UncheckedIOException(failure);
+                }
+            });
+        } catch (IOException | RuntimeException failure) {
+            restore.rollback();
+            throw failure;
         }
-        settings.update(saved.settings());
-        schedule.restore(saved.schedule(), Instant.now());
         var failed = new ArrayList<String>();
         for (var item : prepared) {
             if (!item.app().running()) continue;

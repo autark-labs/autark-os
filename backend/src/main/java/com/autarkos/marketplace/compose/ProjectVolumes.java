@@ -28,16 +28,39 @@ class ProjectVolumes {
         return inspect(id, volumes, restoreToken, false);
     }
 
+    private Path volumeRoot() throws IOException {
+        var info = commands.run("docker", "info", "--format", "{{.DockerRootDir}}");
+        require(info.successful() && info.output().strip().startsWith("/"), "Check local Docker storage.");
+        return Path.of(info.output().strip()).resolve("volumes").toRealPath();
+    }
+
+    void requireCapacity(Path projects, long projectBytes, long volumeBytes) throws IOException {
+        if (volumeBytes > 0) {
+            var docker = volumeRoot();
+            if (Files.getFileStore(docker).equals(Files.getFileStore(projects))) {
+                projectBytes = Math.addExact(projectBytes, volumeBytes);
+            } else {
+                checkSpace(docker, volumeBytes);
+            }
+        }
+        checkSpace(projects, projectBytes);
+    }
+
+    static void checkSpace(Path path, long bytes) throws IOException {
+        long free = Files.getFileStore(path).getUsableSpace();
+        long required = Math.addExact(bytes, 512L << 20);
+        require(free >= required, "Free more space on the app drive and retry. Restoring needs "
+                + Math.ceilDiv(required, 1L << 20) + " MiB free including the safety reserve.");
+    }
+
     private Map<String, Path> inspect(String id, Set<String> volumes, String restoreToken, boolean deleting) throws IOException {
         var result = new LinkedHashMap<String, Path>();
         if (volumes.isEmpty()) return result;
-        var info = commands.run("docker", "info", "--format", "{{.DockerRootDir}}");
-        require(info.successful() && info.output().strip().startsWith("/"), "Check local Docker storage.");
-        Path root = Path.of(info.output().strip()).resolve("volumes").toRealPath();
+        Path root = volumeRoot();
         String project = owner.composeProject(id);
         for (String volume : volumes) {
             String name = project + "_" + volume;
-            if (restoreToken != null) {
+            if (restoreToken != null && !deleting) {
                 var create = commands.run("docker", "volume", "create", "--driver", "local",
                         "--label", "com.docker.compose.project=" + project, "--label", "com.docker.compose.volume=" + volume,
                         "--label", "autark-os.restore=" + restoreToken, name);
@@ -58,7 +81,7 @@ class ProjectVolumes {
                     "Cannot confirm ownership of local volume “" + volume + "”.");
             var consumers = commands.run("docker", "ps", deleting ? "-aq" : "-q", "--filter", "volume=" + name);
             require(consumers.successful() && consumers.output().isBlank(), "A saved folder may still be in use.");
-            if (restoreToken != null) {
+            if (restoreToken != null && !deleting) {
                 try (var files = Files.list(path)) {
                     require(files.findAny().isEmpty(), "Restore requires empty new volumes.");
                 }
@@ -86,11 +109,18 @@ class ProjectVolumes {
         }
     }
 
-    void discardNew(String id, Set<String> volumes, String token) {
-        for (String volume : volumes) {
-            String name = owner.composeProject(id) + "_" + volume;
-            var check = commands.run("docker", "volume", "inspect", "--format", "{{index .Labels \"autark-os.restore\"}}", name);
-            if (check.successful() && token.equals(check.output().strip())) commands.run("docker", "volume", "rm", name);
+    void discardNew(String id, Set<String> volumes, String token) throws IOException {
+        if (volumes.isEmpty()) return;
+        var listed = commands.run("docker", "volume", "ls", "-q", "--filter", "label=autark-os.restore=" + token);
+        require(listed.successful(), "Check Docker and retry this restore.");
+        String prefix = owner.composeProject(id) + "_";
+        var owned = new LinkedHashSet<>(volumes);
+        owned.removeIf(volume -> !listed.outputLines().contains(prefix + volume));
+        var folders = inspect(id, owned, token, true);
+        for (Path folder : folders.values()) com.autarkos.fileops.AtomicAppRestore.checkMounts(folder);
+        for (String volume : owned) {
+            require(commands.run("docker", "volume", "rm", prefix + volume).successful(),
+                    "Could not release temporary storage. Check Docker and retry this restore.");
         }
     }
 }

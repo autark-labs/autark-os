@@ -34,6 +34,8 @@ The drive selector in **Schedule** applies to all app backups, including manual 
 
 If a drive is missing or full, Autark reports the problem and won’t silently save to another drive. Reconnect the selected drive or free space. Make a manual backup if you need a copy before the next run.
 
+**Recovery only** means Autark found the backup folder on a mounted drive with less than 512 MiB free. Select it to browse copies, restore a complete set or restore an app as new. Free space before making new backups or replacing an existing app, which needs a safety copy. This also applies to scheduled backups.
+
 ## Back up all of Autark-OS
 
 Open **Backups → Complete backups → Run complete backup**. Autark saves the server preferences, schedule, app inventory, access choices, ports and running state. It copies one app at a time. Each entry links to the same copy shown in that app’s folder, so data is stored once.
@@ -46,10 +48,12 @@ Open a dated set to see the results. **Incomplete** means the set cannot restore
 2. Mount the original backup drive read-write under `/mnt`, `/media` or `/run/media`. Keep the `autark-os-backups` folder at the root of that drive. Make sure the drive will mount again after a reboot. In **Backups → Schedule**, select the drive and save. You can leave automatic backups off for this step.
 3. Make sure the original app ports are free. Connect the local network for LAN apps and set up Tailscale with HTTPS for private apps. The server needs access to the image registries to start apps.
 4. Open **Complete backups**, select a complete set, then choose **Restore Autark-OS**. Review which apps will start and where they will be reachable. Only confirm if you trust the backup drive and its contents.
-5. Autark checks archives and access before restoring files. It restores preferences, the schedule and apps, then starts the apps that were running. Server-only apps stay local. LAN apps use the current server address. Private links use the new server’s Tailscale name.
+5. Autark checks archives, access and space for the whole set before copying files. Leave room for the saved data and a 512 MiB reserve on each destination drive. Autark saves the apps, preferences and schedule together, then starts the apps that were running. Server-only apps stay local. LAN apps use the current server address. Private links use the new server’s Tailscale name.
 6. Check **My Apps** and **Access**, sign in to a restored app and verify a known item. Check the destination, next run and retention in **Backups**. Repeat these checks after rebooting the new server. If startup fails, inspect the app in My Apps before retrying.
 
 Your new administrator login, server identity, drive selection and Tailscale account stay in place. A complete backup covers Autark-managed apps and preferences. It does not image Debian, copy Docker images or migrate host credentials. Keep the entire backup directory together.
+
+If a complete restore stops, check **Activity** and **My Apps**. If My Apps is empty, resolve the reported problem and retry the **same set**. Autark can remove its own unfinished copies and start again. Keep the backup drive connected. If the apps are already listed, the set was saved. Check startup, access and the schedule before using the apps. Keep any folders or volumes Autark could not verify and seek help before deleting them.
 
 ## Restore a version
 

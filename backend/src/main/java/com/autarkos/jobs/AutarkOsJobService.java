@@ -514,7 +514,9 @@ public class AutarkOsJobService {
             case AutarkOsStates.JobType.RECOVER_APP -> "This app recovery was interrupted when Autark-OS stopped. Autark-OS kept the safety checkpoint; review the app before starting recovery again.";
             case AutarkOsStates.JobType.SAVE_APP_SETTINGS -> "This settings change was interrupted. Check the saved settings and app status in My Apps before retrying.";
             case "pro_module_change" -> "This Autark Pro module operation was interrupted. Its persisted state will be recovered safely.";
-            case AutarkOsStates.JobType.BACKUP_RESTORE -> "Restore was interrupted. Check your files before retrying. If needed, look for the safety checkpoint in Backups.";
+            case AutarkOsStates.JobType.BACKUP_RESTORE -> job.steps().stream().anyMatch(step -> "complete-restore".equals(step.id()))
+                    ? "Complete restore was interrupted. If My Apps is empty, retry the same set in Backups. Otherwise check startup and access in My Apps."
+                    : "Restore was interrupted. Check your files before retrying. If needed, look for the safety checkpoint in Backups.";
             case "backup" -> {
                 var pause = job.steps().isEmpty() ? null : job.steps().getFirst().backupPause();
                 if (job.steps().stream().anyMatch(step -> "delete-backup".equals(step.id()))) {
