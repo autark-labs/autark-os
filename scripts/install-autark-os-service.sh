@@ -46,7 +46,7 @@ Options:
   --dry-run          Print actions without changing the host.
   --check           Report current appliance setup state.
   --no-start        Install files and unit, but do not enable/start systemd service.
-  --runtime-dir DIR  Store Autark-OS runtime data, database, apps, and backups in DIR.
+  --runtime-dir DIR  Store CE settings, project files and default backups in DIR. Docker volumes stay in Docker storage.
   --install-dir DIR  Install Autark-OS binaries into DIR.
   --config-dir DIR   Store Autark-OS host config in DIR.
   --log-dir DIR      Store Autark-OS logs in DIR.
@@ -125,7 +125,7 @@ require_absolute_path() {
 require_port() {
   local value="$1"
   [[ "${value}" =~ ^[0-9]+$ ]] || die "--port must be a number: ${value}"
-  (( value >= 1 && value <= 65535 )) || die "--port must be between 1 and 65535: ${value}"
+  [[ "$value" =~ ^[1-9][0-9]{0,4}$ ]] && (( value <= 65535 )) || die "--port must be between 1 and 65535 without leading zeros: ${value}"
 }
 
 env_file_value() {
@@ -580,6 +580,7 @@ ensure_directories() {
 
 install_setup_script() {
   run install -o root -g root -m 0750 "${SCRIPT_PATH}" "${INSTALLED_SETUP_SCRIPT}"
+  run install -o root -g root -m 0644 "${SCRIPT_DIR}/install-requirements.sh" "${INSTALL_DIR}/bin/install-requirements.sh"
   run install -o root -g root -m 0644 "${SCRIPT_DIR}/validate-install-layout.py" "${INSTALL_DIR}/bin/validate-install-layout.py"
   run install -o root -g root -m 0644 "${SCRIPT_DIR}/update-snapshot.py" "${INSTALL_DIR}/bin/update-snapshot.py"
   log "Installed setup script to ${INSTALLED_SETUP_SCRIPT}."
@@ -802,6 +803,13 @@ EOF
   log "Installed systemd unit at ${SERVICE_FILE}."
 }
 
+require_dashboard_port() {
+  inspect_dashboard_port "$SERVER_PORT" "$1"
+  if [[ "${PORT_CHECK[2]}" == blocked ]]; then
+    die "${PORT_CHECK[3]} ${PORT_CHECK[4]}"
+  fi
+}
+
 enable_service() {
   if ! command_exists systemctl; then
     warn "systemctl is not available. The service file was written, but Autark-OS was not enabled or started."
@@ -816,6 +824,8 @@ enable_service() {
     warn "Backend jar is missing; skipping service enable/start."
     return 0
   fi
+  # A new listener may have appeared while the installer copied the runtime.
+  require_dashboard_port "$1"
   run systemctl enable "${SERVICE_NAME}"
   run systemctl restart "${SERVICE_NAME}"
   if [[ "${DRY_RUN}" -eq 1 ]]; then
@@ -841,6 +851,19 @@ main() {
   log "Installing Autark-OS root appliance runtime."
   preflight_host
   preflight_install_collision
+  # shellcheck source=install-requirements.sh
+  source "${SCRIPT_DIR}/install-requirements.sh"
+  require_port "$SERVER_PORT"
+  local existing_pid=""
+  if [[ ! -f "${CONFIG_DIR}/autark-os.env" ]]; then
+    # shellcheck source=supported-host-matrix.env
+    source "${SCRIPT_DIR}/supported-host-matrix.env"
+    inspect_install_requirements "$RUNTIME_DIR" "$SERVER_PORT"
+    require_install_resources || die "Resolve the blocked checks before installing the service."
+  elif [[ "$NO_START" -eq 0 ]]; then
+    existing_pid="$(systemctl show "${SERVICE_NAME}.service" --property=MainPID --value 2>/dev/null || true)"
+    require_dashboard_port "$existing_pid"
+  fi
   ensure_directories
   install_setup_script
   install_cli
@@ -851,7 +874,7 @@ main() {
   install_release_docs
   write_env_file
   write_systemd_unit
-  enable_service
+  enable_service "$existing_pid"
   log "Setup complete. Run 'sudo ${INSTALLED_SETUP_SCRIPT} --check' to verify the host state."
 }
 

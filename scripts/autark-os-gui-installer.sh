@@ -185,8 +185,6 @@ issue_messages = {
     "systemd": "This device cannot run Autark-OS as a background service yet.",
     "sudo": "Autark-OS needs permission to install itself as a background service. Start the installer from an administrator account.",
     "internet": "This device may not be connected to the internet.",
-    "runtime-storage": "The selected storage location may not have enough free space for apps and backups.",
-    "port": "The selected Autark-OS web address is already in use. Choose another port before continuing.",
     "java": "This device needs Java before Autark-OS can run.",
     "docker": "Docker is needed before Discover apps can be installed.",
     "docker-compose": "Docker Compose is needed before Discover apps can be installed.",
@@ -196,7 +194,6 @@ issue_messages = {
 def friendly_issue(check):
     check_id = check.get("id", "")
     message = issue_messages.get(check_id, check.get("message", "Review this item before continuing."))
-    message = message.replace("--port", "another port")
     return {
         "id": check_id,
         "title": check.get("label", "Device check"),
@@ -229,16 +226,17 @@ for index, candidate in enumerate(storage.get("candidates", [])):
         "title": " - ".join(title_parts),
         "path": candidate_path,
         "sizeBytes": candidate.get("sizeBytes", 0),
-        "freeSpaceBytes": None,
+        "freeSpaceBytes": candidate["freeSpaceBytes"],
+        "enabled": candidate["hasRequiredSpace"],
         "filesystem": candidate.get("filesystem", ""),
         "transport": candidate.get("transport", ""),
         "classification": candidate.get("classification", "unknown"),
         "stability": candidate.get("stability", "unknown"),
         "risk": risk,
-        "riskLabel": risk_label(risk, recommended),
+        "riskLabel": risk_label(risk, recommended) if candidate["hasRequiredSpace"] else "Check free space",
         "recommended": recommended,
         "requiresConfirmation": risk in {"medium", "high", "unknown"} or candidate.get("stability") == "unstable",
-        "stores": "Autark-OS will store apps, app data, backups, and restore points here.",
+        "stores": storage["description"],
     })
 
 if not candidate_cards:
@@ -249,6 +247,7 @@ if not candidate_cards:
         "path": plan.get("paths", {}).get("runtimeDir", storage.get("runtimePath", "")),
         "sizeBytes": None,
         "freeSpaceBytes": doctor.get("runtime", {}).get("availableKb", 0) * 1024,
+        "enabled": not any(check["id"] == "runtime-storage" for check in plan["blockers"]),
         "filesystem": "",
         "transport": "",
         "classification": recommendation.get("classification", "default-runtime"),
@@ -257,7 +256,7 @@ if not candidate_cards:
         "riskLabel": risk_label(risk),
         "recommended": False,
         "requiresConfirmation": risk in {"medium", "high", "unknown"},
-        "stores": "Autark-OS will store apps, app data, backups, and restore points here.",
+        "stores": storage["description"],
     })
 
 recommendation_risk = recommendation.get("risk", "unknown")
@@ -351,9 +350,9 @@ contract = {
     "storageChoice": {
         "id": "storage-choice",
         "title": "Choose Storage",
-        "summary": "Choose where Autark-OS keeps apps, app data, backups, and restore points.",
+        "summary": storage["description"],
         "selectedRuntimeDir": plan.get("paths", {}).get("runtimeDir", storage.get("runtimePath", "")),
-        "whatAutarkOsStores": ["apps", "app data", "backups", "restore points"],
+        "whatAutarkOsStores": ["settings", "project files", "default backups"],
         "recommendation": {
             "path": recommendation.get("path", ""),
             "mountPoint": recommendation.get("mountPoint", ""),

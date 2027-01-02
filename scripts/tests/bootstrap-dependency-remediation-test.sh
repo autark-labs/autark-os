@@ -128,7 +128,7 @@ grep -q 'LAN URL:' <<<"${missing_java_output}"
 # isolated state and no package manager or service changes.
 docker_preflight() (
   export AUTARK_OS_HOST_MATRIX_FILE="${repo_root}/scripts/supported-host-matrix.env"
-  source <(sed '$d' "${repo_root}/scripts/bootstrap-autark-os.sh")
+  source "${repo_root}/scripts/bootstrap-autark-os.sh"
   STATE_DIR_OVERRIDE="${tmp_dir}/$1"
   local installed="$2"
   apt_package_installed() { [[ "$1" == "${installed}" ]]; }

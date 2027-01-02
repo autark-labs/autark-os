@@ -53,7 +53,7 @@ require_absolute_path() {
 require_port() {
   local value="$1"
   [[ "${value}" =~ ^[0-9]+$ ]] || die "--port must be a number: ${value}"
-  (( value >= 1 && value <= 65535 )) || die "--port must be between 1 and 65535: ${value}"
+  [[ "$value" =~ ^[1-9][0-9]{0,4}$ ]] && (( value <= 65535 )) || die "--port must be between 1 and 65535 without leading zeros: ${value}"
 }
 
 parse_args() {

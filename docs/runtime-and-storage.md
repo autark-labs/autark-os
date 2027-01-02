@@ -16,8 +16,12 @@ or inherit the backend's root identity; their images retain their native users.
 | --- | --- | --- |
 | Program | `/opt/autark-os` | Checkout and `backend/build/libs` |
 | Runtime, database, instance identity | `/var/lib/autark-os` | `.autark-os-dev/runtime` |
-| App Compose files and data | `<runtime>/apps/<app-id>` | Same layout |
-| Default restore points | `<runtime>/backups` | Same layout |
+| App Compose files and generated settings | `<runtime>/projects/<project-id>` | Same layout |
+| App data | Named volumes in Docker storage | Docker storage |
+| Default app backups | `<runtime>/backups/projects` | Same layout |
+| Separate backup drive | `<mount>/autark-os-backups/projects` | Same layout |
+
+The 10 GiB free-space check applies to the filesystem selected with `--runtime-dir`. This choice leaves Docker storage in place. Check **Storage** for space on the Docker drive. Choose a separate destination in **Backups → Schedule** to keep copies on a different drive. Changing the destination leaves earlier backups where they were.
 | Host configuration | `/etc/autark-os/autark-os.env` | Launcher arguments |
 
 App files retain the UID, GID, and permissions required by their image. Backups and

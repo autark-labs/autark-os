@@ -11,6 +11,9 @@ shared=(
   scripts/tests/release-publish-manifest-contract-test.sh
   scripts/tests/supported-host-matrix-contract-test.sh
   scripts/tests/bootstrap-dependency-remediation-test.sh
+  scripts/tests/bootstrap-preinstall-doctor-test.sh
+  scripts/tests/bootstrap-storage-detection-test.sh
+  scripts/tests/gui-installer-storage-choice-contract-test.sh
   scripts/tests/bootstrap-startup-test.sh
   scripts/tests/autark-os-update-delivery-test.sh
   scripts/tests/autark-os-unified-update-flow-test.sh

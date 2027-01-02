@@ -31,7 +31,7 @@ runtime_dir = os.environ["RUNTIME_DIR"]
 assert storage["id"] == "storage-choice"
 assert storage["selectedRuntimeDir"] == runtime_dir
 assert storage["selectedRuntimeDir"] == contract["plan"]["paths"]["runtimeDir"]
-assert storage["whatAutarkOsStores"] == ["apps", "app data", "backups", "restore points"]
+assert storage["whatAutarkOsStores"] == ["settings", "project files", "default backups"]
 assert storage["supportDetails"]["planJsonIncluded"] is True
 assert storage["recommendation"]["path"] == plan_storage["recommendation"]["path"]
 assert storage["recommendation"]["badge"] in {"Recommended", "Use with care", "Manual choice"}
@@ -47,9 +47,11 @@ for card in storage["cards"]:
     assert card["id"]
     assert card["title"]
     assert card["path"]
-    assert card["riskLabel"] in {"Best choice", "Good choice", "Use with care", "Needs review"}
+    assert card["riskLabel"] in {"Best choice", "Good choice", "Use with care", "Needs review", "Check free space"}
+    assert isinstance(card["enabled"], bool)
     assert isinstance(card["requiresConfirmation"], bool)
-    assert "Autark-OS will store apps, app data, backups, and restore points here." == card["stores"]
+    assert card["stores"] == storage["summary"] == plan_storage["description"]
+    assert "Docker" in card["stores"] and "separate backup drive" in card["stores"]
     if card["risk"] in {"medium", "high", "unknown"}:
         assert card["requiresConfirmation"] is True
 PY

@@ -83,6 +83,7 @@ grep -q 'rollback    Restore the most recent pre-update snapshot' <<<"${update_h
 bundle_dir="${tmp_dir}/bundle"
 architecture="$(dpkg --print-architecture)"
 mkdir -p "${bundle_dir}/scripts" "${bundle_dir}/backend" "${bundle_dir}/runtime/bin"
+cp "${repo_root}/scripts/install-requirements.sh" "${bundle_dir}/scripts/install-requirements.sh"
 cp "${repo_root}/scripts/autark-os" "${bundle_dir}/scripts/autark-os"
 cp "${repo_root}/scripts/bootstrap-autark-os.sh" "${bundle_dir}/scripts/bootstrap-autark-os.sh"
 cp "${repo_root}/scripts/install-autark-os-service.sh" "${bundle_dir}/scripts/install-autark-os-service.sh"
@@ -134,7 +135,7 @@ assert plan["artifact"]["backendJar"].endswith("/backend/autark-os-backend.jar")
 PY
 
 printf 'autark-os-release.env\n' >"${bundle_dir}/SHA256SUMS"
-(cd "${bundle_dir}" && sha256sum backend/autark-os-backend.jar runtime/bin/java scripts/autark-os scripts/bootstrap-autark-os.sh scripts/install-autark-os-service.sh scripts/validate-install-layout.py scripts/update-snapshot.py scripts/supported-host-matrix.env autark-os-release.env autark-os-release.json > SHA256SUMS)
+(cd "${bundle_dir}" && sha256sum backend/autark-os-backend.jar runtime/bin/java scripts/autark-os scripts/bootstrap-autark-os.sh scripts/install-requirements.sh scripts/install-autark-os-service.sh scripts/validate-install-layout.py scripts/update-snapshot.py scripts/supported-host-matrix.env autark-os-release.env autark-os-release.json > SHA256SUMS)
 
 single_command_output="$(PATH="${fake_file_bin}:${PATH}" "${bundle_dir}/scripts/autark-os" install \
   --dry-run \

@@ -1592,10 +1592,10 @@ install_release_bundle_files_only() {
   rm -rf "${UPDATE_INSTALL_DIR}/runtime"
   cp -a "${bundle_dir}/runtime" "${UPDATE_INSTALL_DIR}/runtime" || return 1
   local script_name
-  for script_name in autark-os bootstrap-autark-os.sh install-autark-os-service.sh install-autark-os.sh autark-os-gui-installer.sh supported-host-matrix.env validate-install-layout.py update-snapshot.py; do
+  for script_name in autark-os bootstrap-autark-os.sh install-autark-os-service.sh install-autark-os.sh autark-os-gui-installer.sh supported-host-matrix.env install-requirements.sh validate-install-layout.py update-snapshot.py; do
     [[ -f "${bundle_dir}/scripts/${script_name}" ]] || continue
     cp "${bundle_dir}/scripts/${script_name}" "${UPDATE_INSTALL_DIR}/bin/${script_name}" || return 1
-    if [[ "${script_name}" == "supported-host-matrix.env" ]]; then
+    if [[ "${script_name}" == "supported-host-matrix.env" || "${script_name}" == "install-requirements.sh" ]]; then
       chmod 0644 "${UPDATE_INSTALL_DIR}/bin/${script_name}"
     else
       chmod 0755 "${UPDATE_INSTALL_DIR}/bin/${script_name}"

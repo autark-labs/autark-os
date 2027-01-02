@@ -5,7 +5,7 @@ scripts="$(cd "$(dirname "$0")/.." && pwd)"
 work=$(mktemp -d)
 cd "$work"
 export AUTARK_OS_HOST_MATRIX_FILE="$scripts/supported-host-matrix.env"
-source <(sed '$d' "$scripts/bootstrap-autark-os.sh")
+source "$scripts/bootstrap-autark-os.sh"
 trap 'rm -rf "$work"' EXIT
 
 INSTALL_DIR_OVERRIDE=$work/installed

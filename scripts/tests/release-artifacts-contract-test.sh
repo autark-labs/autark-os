@@ -104,6 +104,8 @@ grep -q '/run/autark-os-package-upgrade-inventory' "${control_dir}/postinst"
 grep -q '/run/autark-os-package-upgrade-service-enabled' "${control_dir}/preinst"
 grep -q '/run/autark-os-package-upgrade-service-enabled' "${control_dir}/postinst"
 grep -q 'expected_architecture="amd64"' "${control_dir}/preinst"
+grep -q 'inspect_install_requirements /var/lib/autark-os 8082' "${control_dir}/preinst"
+grep -q 'require_install_resources || exit 1' "${control_dir}/preinst"
 grep -q 'this package is.*but this host is' "${control_dir}/preinst"
 grep -q 'bundled amd64 Java runtime cannot execute' "${control_dir}/postinst"
 grep -q 'preserved on remove and purge' "${control_dir}/postrm"
@@ -125,6 +127,7 @@ extract_dir="${tmp_dir}/run-extract"
 [[ -x "${extract_dir}/scripts/autark-os" ]]
 [[ -x "${extract_dir}/scripts/bootstrap-autark-os.sh" ]]
 [[ -f "${extract_dir}/scripts/supported-host-matrix.env" ]]
+cmp "${repo_root}/scripts/install-requirements.sh" "${extract_dir}/scripts/install-requirements.sh"
 [[ -f "${extract_dir}/backend/autark-os-backend.jar" ]]
 [[ -x "${extract_dir}/tools/cosign" ]]
 [[ -f "${extract_dir}/docs/GETTING_STARTED.md" ]]

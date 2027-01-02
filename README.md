@@ -27,7 +27,7 @@ The [CE roadmap](docs/roadmap.md) focuses on Docker Compose projects. Contributo
 
 Autark-OS is preparing for a narrow controlled beta; release qualification is still pending. See the [beta scope and release boundary](docs/beta-scope.md) before choosing a test environment or application.
 
-The primary beta qualification target is Debian 12 amd64 with systemd, Docker Engine, Compose v2 and local Linux filesystem storage. The installer accepts additional Linux/ARM64 combinations, but acceptance is not beta certification. The current prerequisite floor is 2 GB memory and 10 GB free disk, before application-specific needs. Run `./scripts/autark-os install --doctor --json` before installing.
+The primary beta qualification target is Debian 12 amd64 with systemd, Docker Engine, Compose v2 and local Linux filesystem storage. The installer accepts additional Linux/ARM64 combinations, but acceptance is not beta certification. Linux must report at least 2,048 MiB of RAM. Allow 3 GiB or more for a VM, 10 GiB free on the Autark-OS drive, additional space for Docker data and backups, and an unused dashboard port (8082 by default). Run `./scripts/autark-os install --doctor --json` before installing.
 
 The primary beta path is the portable `.run` installer. Other packaging paths remain available for development and advanced recovery. After installation, open the printed local address to complete setup in your browser.
 

@@ -281,6 +281,14 @@ esac
 [[ "${arch}" == "${expected_architecture}" ]] || { echo "Autark-OS: this package is ${expected_architecture}, but this host is ${arch}." >&2; exit 1; }
 contains "${versions}" "${VERSION_ID}" && contains "${architectures}" "${arch}" || { echo "Autark-OS: unsupported OS version or architecture. See https://github.com/autark-labs/autark-os/blob/main/docs/technical-installation.md" >&2; exit 1; }
 command -v systemctl >/dev/null || { echo "Autark-OS: systemd is required." >&2; exit 1; }
+# preinst runs before the package files are unpacked.
+if [[ "${1:-}" == install ]]; then
+PREINST
+  cat "${HOST_MATRIX_FILE}" "${SCRIPT_DIR}/install-requirements.sh" >>"${deb_root}/DEBIAN/preinst"
+  cat >>"${deb_root}/DEBIAN/preinst" <<'PREINST'
+  inspect_install_requirements /var/lib/autark-os 8082
+  require_install_resources || exit 1
+fi
 if [[ "${1:-}" == "upgrade" ]] && [[ -d /etc/autark-os || -f /etc/systemd/system/autark-os.service ]]; then
   public_metadata=/opt/autark-os/release-metadata/install.env
   metadata_value() {

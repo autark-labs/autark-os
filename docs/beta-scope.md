@@ -24,7 +24,7 @@ The installer checks [host compatibility](../scripts/supported-host-matrix.env) 
 - Debian 12 amd64, systemd, Docker Engine with Compose v2, local Linux filesystem storage.
 - Portable `.run` installer; browser-based local administrator setup.
 - Core updates through `autark-os update`, with the existing release verification and recovery path.
-- Installer prerequisite floor: 2 GB RAM and 10 GB free disk before app data and backups. Record actual Docker/Compose versions, filesystem, memory, disk and artifact digest in qualification evidence.
+- Fresh installation requires 2,048 MiB of Linux-reported RAM, 10 GiB free on the runtime filesystem and an unused dashboard port. Budget separately for Docker data and backups. Record actual Docker/Compose versions, filesystem, memory, disk and artifact digest in qualification evidence.
 
 The broader installer host matrix remains a compatibility check, not a claim that every accepted host has passed beta qualification. Raspberry Pi/ARM64, other distributions and alternate installation paths are not part of this primary release gate.
 

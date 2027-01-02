@@ -34,7 +34,8 @@ Before you start:
 - Install one of the supported 64-bit releases: Debian 12/13, Ubuntu 24.04/26.04 LTS, or Raspberry Pi OS 12/13. Raspberry Pi OS 13 is recommended for Pi 5. Pi OS 11 is supported only on compatible older Pi hardware.
 - Connect the device to the internet.
 - Sign in with an account that can approve administrator prompts.
-- Attach an SSD if you want app data and backups stored away from the system drive.
+- Check that Linux can use at least 2,048 MiB of memory. For a virtual machine, assign at least 3 GiB because the system reserves some memory.
+- Leave at least 10 GiB free on the Autark-OS drive, plus space for apps and backups. Attach a separate drive if you want backups to survive a drive failure.
 - Decide whether you want private access from your phone or laptop. Autark-OS uses Tailscale for that path.
 
 For best results, avoid removable storage paths that appear only after someone signs into the desktop, such as `/media/<name>/<drive>`. A stable drive mount is better for apps and backups.
@@ -55,9 +56,9 @@ If the installer asks whether to install missing supported dependencies, choose 
 
 ## Choose Storage
 
-Autark-OS stores apps, app data, backups, restore points, and its local database in one runtime storage location.
-
-Choose the recommended drive when the installer marks it as a good choice. Prefer an attached SSD for long-running app data. The system drive is acceptable for a small trial, but it is easier to run out of space.
+- **Autark-OS** keeps its database, settings and app definitions in the runtime folder. By default, it also saves backups there.
+- **Docker** keeps the files your apps use in its own storage. Changing the Autark-OS folder leaves those files in place. Use **Storage** to check how much room the apps have.
+- **Backups** can go on a separate drive. Select the drive in **Backups → Schedule** after setup. Copies on the same drive as the originals cannot protect you if that drive fails.
 
 Avoid temporary desktop mount paths when possible. If the installer warns that a drive may disappear after reboot, choose another location or ask for help setting a stable mount.
 
@@ -114,7 +115,9 @@ If the installer says the device needs attention, start with the message on scre
 - The selected storage path is unstable or low on space.
 - The Autark-OS service did not start.
 
-The portable installer names the failed stage and prints the installer log and state-file paths. It is safe to fix the named issue and rerun the same installer; completed stages are designed to repeat safely. Do not assume installation succeeded unless the final message says the portable installer completed successfully.
+If port 8082 is in use, leave the other service running. Run the portable installer again with an unused port, for example `--port 9090`. Open the address it prints.
+
+If a memory, space or port check blocks a fresh installation, correct the issue and retry. These checks run before the installer creates its log. For later failures, the portable installer names the failed stage and prints the installer log and state-file paths. It is safe to fix the named issue and rerun the same installer; completed stages are designed to repeat safely. Do not assume installation succeeded unless the final message says the portable installer completed successfully.
 
 To save a support report, open **Diagnostics** and choose **Generate support report**. If you are in a terminal, run:
 

@@ -13,7 +13,13 @@ The current beta supports these Linux hosts:
 
 Raspberry Pi OS 11 is not a Pi 5 target. Raspberry Pi OS 13 is the recommended Pi 5 release, with Pi OS 12 retained for existing installations.
 
-The host needs systemd, `sudo`, 2 GB of memory, 10 GB of free disk space, and a supported 64-bit amd64 or ARM64 userspace. Docker Engine and Docker Compose v2 are required before installing apps from **Discover**. Tailscale is optional; it enables private access from trusted devices.
+The host needs systemd, administrator access and a supported 64-bit amd64 or ARM64 userspace. A fresh install checks three requirements before setting up dependencies or the service.
+
+- Linux must report at least 2,048 MiB of RAM in `MemTotal` in `/proc/meminfo`. A VM configured with exactly 2 GiB can report less after reservations. Allocate at least 3 GiB to give the guest headroom.
+- The filesystem containing the runtime directory must have at least 10 GiB free. For a new directory the installer checks its nearest existing parent. Mount the intended drive first. Budget separately for Docker volumes, images and backups.
+- TCP port 8082 must be free on the server, including loopback and IPv6 listeners. If another service uses it, keep that service running and choose an unused port for the portable installer with `--port 9090`, for example. Use the same option when retrying.
+
+Docker Engine and Docker Compose v2 are required before installing apps from **Discover**. Tailscale is optional; it enables private access from trusted devices.
 
 Before installation, run the preflight from an extracted release bundle when one is available:
 
@@ -21,7 +27,7 @@ Before installation, run the preflight from an extracted release bundle when one
 ./scripts/autark-os install --doctor --json
 ```
 
-The result identifies the host as supported, untested, or unsupported before the installer changes it.
+Check the top-level `status` and the individual `checks`. The doctor and `--plan --json` return reports even when installation is blocked. The plan lists resource conflicts in `blockers`. Use the same `--port` and `--runtime-dir` options for the check and the install. Fix any blocked check before retrying.
 
 ## Choose A Release Artifact
 
@@ -108,7 +114,9 @@ The normal installation keeps application data separate from program files:
 | --- | --- |
 | `/opt/autark-os` | Installed helper scripts and program files. |
 | `/etc/autark-os` | Service configuration and version metadata. |
-| `/var/lib/autark-os` | SQLite data, app runtime files, backups, and restore points. |
+| `/var/lib/autark-os` | SQLite database, app definitions, generated settings and default local backups. |
+| Docker named volumes | App data on the Docker drive. Choosing a different runtime directory leaves these volumes in place. |
+| `<mount>/autark-os-backups/projects` | Optional separate backup drive selected in **Backups → Schedule**. |
 | `/var/log/autark-os` | Service logs. |
 | `/etc/systemd/system/autark-os.service` | The systemd service unit. |
 
@@ -127,7 +135,7 @@ autark-os update check
 sudo autark-os admin setup-code
 ```
 
-The success handoff prints both `http://localhost:<port>` and a LAN address. A real installation also writes resumable state to `/var/lib/autark-os/installer/installer-state.json` and an append-only terminal log to `/var/lib/autark-os/installer/installer.log`. Backend output is retained at `/var/log/autark-os/autark-os.log` as well as in the system journal. A failed install names its stage, prints startup diagnostics when service readiness fails, and can be retried with the same installer and options.
+The success handoff prints both `http://localhost:<port>` and a LAN address. After preflight passes, installation writes resumable state to `/var/lib/autark-os/installer/installer-state.json` and an append-only terminal log to `/var/lib/autark-os/installer/installer.log`. Backend output is retained at `/var/log/autark-os/autark-os.log` as well as in the system journal. If a resource check blocks installation, correct the setting and retry. A later failure names its stage and prints startup diagnostics if service readiness fails.
 
 Open the URL printed by `autark-os url`, retrieve the local claim code with `sudo autark-os admin setup-code`, complete [First run](./first-run.md), and use **Discover** to install supported apps. The unauthenticated API never returns the claim code. See [Administrator access and recovery](./security-and-admin-access.md) for the session and root-recovery model.
 

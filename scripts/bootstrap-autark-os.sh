@@ -32,7 +32,10 @@ HOST_MATRIX_FILE="${AUTARK_OS_HOST_MATRIX_FILE:-${SCRIPT_DIR}/supported-host-mat
 [[ -r "${HOST_MATRIX_FILE}" ]] || { printf '[autark-os bootstrap] error: supported host policy is missing: %s\n' "${HOST_MATRIX_FILE}" >&2; exit 1; }
 # shellcheck source=supported-host-matrix.env
 source "${HOST_MATRIX_FILE}"
+# shellcheck source=install-requirements.sh
+source "${SCRIPT_DIR}/install-requirements.sh"
 INSTALL_SCRIPT="${SCRIPT_DIR}/install-autark-os-service.sh"
+STORAGE_GUIDANCE="The runtime directory holds Autark-OS settings, project files and default backups. Docker stores app data in its own volumes. Choose a separate backup drive in Backups after setup."
 
 usage() {
   cat <<USAGE
@@ -52,7 +55,7 @@ Options:
   --auto-install-deps Install supported host dependencies on Debian/Ubuntu/RPi OS.
   --release-bundle DIR Install from a packaged release bundle instead of building this checkout.
   --release-jar FILE   Install this packaged backend jar instead of building this checkout.
-  --runtime-dir DIR  Store Autark-OS runtime data, database, apps, and backups in DIR.
+  --runtime-dir DIR  Store CE settings, project files and default backups in DIR. Docker volumes stay in Docker storage.
   --install-dir DIR  Install Autark-OS binaries into DIR. Default: /opt/autark-os.
   --config-dir DIR   Store Autark-OS host config in DIR. Default: /etc/autark-os.
   --log-dir DIR      Store Autark-OS logs in DIR. Default: /var/log/autark-os.
@@ -184,10 +187,6 @@ host_support_status() {
 enforce_supported_host() {
   [[ "$(host_support_status)" == 'supported' ]] || die "This host is not in the supported release matrix. See ${AUTARK_OS_SUPPORTED_HOST_GUIDE} for supported hosts and manual guidance."
   has_command systemctl || die "This host does not provide required ${AUTARK_OS_REQUIRED_INIT}. See ${AUTARK_OS_SUPPORTED_HOST_GUIDE}."
-  local available_kb; available_kb="$(disk_available_kb "$(runtime_dir)")"
-  [[ "${available_kb:-0}" -ge "${AUTARK_OS_MIN_DISK_KB}" ]] || die "At least ${AUTARK_OS_MIN_DISK_KB} KB free disk is required before installation."
-  local memory_kb; memory_kb="$(awk '/MemTotal:/ {print $2; exit}' /proc/meminfo 2>/dev/null || true)"
-  [[ "${memory_kb:-0}" -ge "$((AUTARK_OS_MIN_MEMORY_MB * 1024))" ]] || die "At least ${AUTARK_OS_MIN_MEMORY_MB} MB memory is required before installation."
 }
 
 run_root() {
@@ -242,7 +241,7 @@ require_absolute_path() {
 require_port() {
   local value="$1"
   [[ "${value}" =~ ^[0-9]+$ ]] || die "--port must be a number: ${value}"
-  (( value >= 1 && value <= 65535 )) || die "--port must be between 1 and 65535: ${value}"
+  [[ "$value" =~ ^[1-9][0-9]{0,4}$ ]] && (( value <= 65535 )) || die "--port must be between 1 and 65535 without leading zeros: ${value}"
 }
 
 require_readable_file() {
@@ -660,29 +659,13 @@ state_dir() {
   printf '%s\n' "${STATE_DIR_OVERRIDE:-$(runtime_dir)/installer}"
 }
 
-path_probe() {
-  local path="$1"
-  local probe="${path}"
-  while [[ ! -e "${probe}" && "${probe}" != "/" ]]; do
-    probe="$(dirname "${probe}")"
-  done
-  printf '%s\n' "${probe}"
-}
-
-disk_available_kb() {
-  local path="$1"
-  local probe
-  probe="$(path_probe "${path}")"
-  df -Pk "${probe}" 2>/dev/null | awk 'NR == 2 {print $4; exit}'
-}
-
 lsblk_output() {
   if [[ -n "${AUTARK_OS_LSBLK_FIXTURE:-}" ]]; then
     cat "${AUTARK_OS_LSBLK_FIXTURE}"
     return 0
   fi
   if has_command lsblk; then
-    lsblk -P -b -o NAME,TYPE,RM,SIZE,MOUNTPOINT,FSTYPE,TRAN,UUID 2>/dev/null || true
+    lsblk -P -b -o NAME,TYPE,RM,SIZE,MOUNTPOINT,FSTYPE,TRAN,UUID,FSAVAIL 2>/dev/null || true
   fi
 }
 
@@ -756,6 +739,12 @@ runtime_mount_line() {
   printf '%s\n' "${best_line}"
 }
 
+candidate_has_space() {
+  local bytes
+  bytes="$(lsblk_value FSAVAIL "$1")"
+  [[ "$bytes" =~ ^[0-9]+$ ]] && has_install_space "$((bytes / 1024))"
+}
+
 json_storage_candidate_from_line() {
   local line="$1"
   local name type removable size mount_point fstype transport uuid stability classification risk
@@ -783,6 +772,11 @@ json_storage_candidate_from_line() {
   printf ',"uuid":'
   json_string "${uuid}"
   printf ',"sizeBytes":%s' "${size:-0}"
+  local available
+  available="$(lsblk_value FSAVAIL "$line")"
+  [[ "$available" =~ ^[0-9]+$ ]] || available=null
+  printf ',"freeSpaceBytes":%s' "$available"
+  printf ',"hasRequiredSpace":%s' "$(candidate_has_space "$line" && printf true || printf false)"
   printf ',"classification":'
   json_string "${classification}"
   printf ',"stability":'
@@ -814,6 +808,7 @@ recommended_storage_line() {
   while IFS= read -r line; do
     mount_point="$(lsblk_value MOUNTPOINT "${line}")"
     [[ -n "${mount_point}" && "${mount_point}" != "/" ]] || continue
+    candidate_has_space "$line" || continue
     removable="$(lsblk_value RM "${line}")"
     transport="$(lsblk_value TRAN "${line}")"
     fstype="$(lsblk_value FSTYPE "${line}")"
@@ -835,7 +830,7 @@ storage_recommendation_json() {
   line="$(recommended_storage_line)"
   if [[ -z "${line}" ]]; then
     printf '{"path":'
-    json_string "$(runtime_dir)"
+    if [[ "${DISK_CHECK[2]}" == ok ]]; then json_string "$(runtime_dir)"; else json_string ""; fi
     printf ',"mountPoint":"","classification":"default-runtime","stability":"unknown","risk":"unknown"}'
     return 0
   fi
@@ -898,7 +893,9 @@ runtime_mount_json() {
 }
 
 storage_report_json() {
-  printf '{"runtimePath":'
+  printf '{"description":'
+  json_string "$STORAGE_GUIDANCE"
+  printf ',"runtimePath":'
   json_string "$(runtime_dir)"
   printf ',"runtimeMount":'
   runtime_mount_json
@@ -913,7 +910,11 @@ storage_recommendation_summary() {
   local line mount_point removable transport fstype classification stability risk
   line="$(recommended_storage_line)"
   if [[ -z "${line}" ]]; then
-    printf 'Use default runtime path %s until a dedicated drive is selected.' "$(runtime_dir)"
+    if [[ "${DISK_CHECK[2]}" == ok ]]; then
+      printf 'Use the selected runtime directory %s.' "$(runtime_dir)"
+    else
+      printf 'Check free space on the selected drive before installing.'
+    fi
     return 0
   fi
   mount_point="$(lsblk_value MOUNTPOINT "${line}")"
@@ -947,15 +948,6 @@ runtime_mount_is_unstable() {
   [[ "$(runtime_mount_json)" == *'"stability":"unstable"'* ]]
 }
 
-port_status() {
-  local port="$1"
-  if has_command ss && ss -ltn "sport = :${port}" 2>/dev/null | awk 'NR > 1 {found=1} END {exit found ? 0 : 1}'; then
-    printf 'busy'
-  else
-    printf 'available'
-  fi
-}
-
 internet_status() {
   if has_command timeout; then
     timeout 2 bash -c '</dev/tcp/download.docker.com/443' >/dev/null 2>&1 && {
@@ -967,11 +959,8 @@ internet_status() {
 }
 
 doctor_checks_json() {
-  local first=1 package_manager runtime_path available_kb port internet
+  local first=1 package_manager internet
   package_manager="$(package_manager_status)"
-  runtime_path="$(runtime_dir)"
-  available_kb="$(disk_available_kb "${runtime_path}")"
-  port="$(server_port)"
   internet="$(internet_status)"
   printf '['
   emit_check() {
@@ -1006,15 +995,7 @@ doctor_checks_json() {
   else
     emit_check "internet" "Internet" "warning" "Internet connectivity could not be confirmed." "Check network access before downloading dependencies or releases."
   fi
-  if [[ -n "${available_kb}" && "${available_kb}" =~ ^[0-9]+$ && "${available_kb}" -gt 1048576 ]]; then
-    emit_check "runtime-storage" "Runtime storage" "ok" "The selected runtime location has more than 1 GB available." ""
-  else
-    emit_check "runtime-storage" "Runtime storage" "warning" "The selected runtime location may not have enough free space." "Choose a larger drive for apps and backups."
-  fi
-  case "$(port_status "${port}")" in
-    busy) emit_check "port" "Service port" "warning" "Port ${port} appears to be in use." "Choose another port with --port." ;;
-    *) emit_check "port" "Service port" "ok" "Port ${port} appears available." "" ;;
-  esac
+  report_install_requirements emit_check
   if bundled_java_available; then
     emit_check "java" "Java" "ok" "A compatible Java runtime is included in this Autark-OS release." ""
   elif has_command java; then
@@ -1067,7 +1048,7 @@ print_doctor_json() {
     status="ready"
   fi
   runtime_path="$(runtime_dir)"
-  available_kb="$(disk_available_kb "${runtime_path}")"
+  available_kb="$INSTALL_DISK_KB"
   port="$(server_port)"
   printf '{'
   printf '"schemaVersion":1'
@@ -1111,6 +1092,9 @@ Host: $(os_field PRETTY_NAME || true) ($(host_architecture))
 Package manager: $(package_manager_status)
 Runtime data: $(runtime_dir)
 Service port: $(server_port)
+
+$(report_install_requirements print_install_check)
+$STORAGE_GUIDANCE
 
 Next action: $(
     case "${status}" in
@@ -1218,7 +1202,7 @@ plan_warnings_json() {
     if [[ "${first}" -eq 0 ]]; then
       printf ','
     fi
-    json_warning "unstable-runtime-mount" "The selected runtime path appears to be on a desktop auto-mount. Use a stable /mnt path mounted by UUID before storing apps and backups there."
+    json_warning "unstable-runtime-mount" "The selected runtime path appears to be on a desktop auto-mount. Use a stable /mnt path mounted by UUID for Autark-OS settings and default backups."
   fi
   printf ']'
 }
@@ -1287,7 +1271,22 @@ print_plan_json() {
   json_string_array "prepare Autark-OS runtime, config, log, and install directories" "install Autark-OS system service" "install autark-os helper command" "configure Docker access when available" "leave optional private access for browser setup" "start autark-os service unless disabled"
   printf ',"warnings":'
   plan_warnings_json
-  printf ',"blockers":[]'
+  printf ',"checks":['
+  json_check "${MEMORY_CHECK[@]}"
+  printf ','
+  json_check "${DISK_CHECK[@]}"
+  printf ','
+  json_check "${PORT_CHECK[@]}"
+  printf '],"blockers":['
+  local first=1
+  emit_blocker() {
+    [[ "$3" == blocked ]] || return 0
+    if (( !first )); then printf ','; fi
+    first=0
+    json_check "$@"
+  }
+  report_install_requirements emit_blocker
+  printf ']'
   printf '}\n'
 }
 
@@ -1314,7 +1313,10 @@ Paths:
   Config: ${config_dir}
   Logs: ${log_dir}
 
+$(report_install_requirements print_install_check)
+
 Storage:
+  $STORAGE_GUIDANCE
   Recommendation: $(storage_recommendation_summary)
   Runtime mount: $(runtime_mount_summary)
 
@@ -1552,6 +1554,8 @@ verify_docker_runtime() {
 
 preflight() {
   log "Running preflight checks."
+  report_install_requirements print_install_check
+  log "$STORAGE_GUIDANCE"
   if [[ "${AUTO_INSTALL_DEPS}" -eq 0 ]]; then
     print_dependency_plan
   fi
@@ -1659,16 +1663,16 @@ build_project() {
 
 install_service() {
   local args=()
-  local env_args=()
+  local env_args=("AUTARK_OS_RUNTIME_DIR=$(runtime_dir)" "AUTARK_OS_SERVER_PORT=$(server_port)")
   local passthrough_name
   if [[ "${NO_START}" -eq 1 ]]; then
     args+=(--no-start)
   fi
-  [[ -n "${RUNTIME_DIR_OVERRIDE}" ]] && args+=(--runtime-dir "${RUNTIME_DIR_OVERRIDE}") && env_args+=("AUTARK_OS_RUNTIME_DIR=${RUNTIME_DIR_OVERRIDE}")
+  [[ -n "${RUNTIME_DIR_OVERRIDE}" ]] && args+=(--runtime-dir "${RUNTIME_DIR_OVERRIDE}")
   [[ -n "${INSTALL_DIR_OVERRIDE}" ]] && args+=(--install-dir "${INSTALL_DIR_OVERRIDE}") && env_args+=("AUTARK_OS_INSTALL_DIR=${INSTALL_DIR_OVERRIDE}")
   [[ -n "${CONFIG_DIR_OVERRIDE}" ]] && args+=(--config-dir "${CONFIG_DIR_OVERRIDE}") && env_args+=("AUTARK_OS_CONFIG_DIR=${CONFIG_DIR_OVERRIDE}")
   [[ -n "${LOG_DIR_OVERRIDE}" ]] && args+=(--log-dir "${LOG_DIR_OVERRIDE}") && env_args+=("AUTARK_OS_LOG_DIR=${LOG_DIR_OVERRIDE}")
-  [[ -n "${SERVER_PORT_OVERRIDE}" ]] && args+=(--port "${SERVER_PORT_OVERRIDE}") && env_args+=("AUTARK_OS_SERVER_PORT=${SERVER_PORT_OVERRIDE}")
+  [[ -n "${SERVER_PORT_OVERRIDE}" ]] && args+=(--port "${SERVER_PORT_OVERRIDE}")
   for passthrough_name in \
     AUTARK_OS_SERVICE_NAME AUTARK_OS_SERVICE_FILE \
     AUTARK_OS_CLI_LINK AUTARK_OS_JAVA_BIN AUTARK_OS_RUNTIME_IMAGE \
@@ -1882,32 +1886,40 @@ open_browser_when_available() {
 main() {
   parse_args "$@"
   verify_release_architecture
+  local resume=0 owner_pid=""
+  if [[ "$RESUME_STARTUP" -eq 1 && -z "$RELEASE_BUNDLE_DIR" ]]; then
+    die "Resuming startup requires the original release bundle."
+  fi
+  # Matching a retry requires reading the installed private configuration.
+  if [[ "$RESUME_STARTUP" -eq 1 ]]; then
+    verify_release_checksum
+    request_administrator_privileges "$@"
+  fi
+  if [[ "$NO_START" -eq 0 ]] && same_service_install; then
+    resume=1
+    owner_pid="$(systemctl show "${AUTARK_OS_SERVICE_NAME:-autark-os}.service" --property=MainPID --value 2>/dev/null || true)"
+  elif [[ "$RESUME_STARTUP" -eq 1 ]]; then
+    die "The installed release or settings differ. Use the original installer and storage and port choices."
+  fi
+  inspect_install_requirements "$(runtime_dir)" "$(server_port)" "$owner_pid"
   if [[ "${DOCTOR_ONLY}" -eq 1 ]]; then
     print_preinstall_doctor
     exit 0
   fi
   if [[ "${PLAN_ONLY}" -eq 1 ]]; then
-    if [[ -n "${STATE_DIR_OVERRIDE}" ]]; then
+    if [[ -n "${STATE_DIR_OVERRIDE}" ]] && ! install_requirements_blocked; then
       write_installer_state "planned" "plan"
     fi
     print_install_plan
     exit 0
   fi
   enforce_supported_host
-  verify_release_checksum
-
-  local resume=0
-  if [[ "$RESUME_STARTUP" -eq 1 && -z "$RELEASE_BUNDLE_DIR" ]]; then
-    die "Resuming startup requires the original release bundle."
-  fi
+  require_install_resources || die "Resolve the blocked checks and retry. No installation changes were made."
+  [[ "$RESUME_STARTUP" -eq 1 ]] || verify_release_checksum
   if [[ -n "${RELEASE_JAR}" ]]; then
     request_administrator_privileges "$@"
-    if [[ "$DRY_RUN" -eq 0 && "$NO_START" -eq 0 ]] && same_service_install; then
-      resume=1
-      LAST_COMPLETED_STAGE=service-install
-    elif [[ "$RESUME_STARTUP" -eq 1 ]]; then
-      die "The installed release or settings differ. Use the original installer and storage and port choices."
-    fi
+    if [[ "$DRY_RUN" -eq 1 ]]; then resume=0; fi
+    if [[ "$resume" -eq 1 ]]; then LAST_COMPLETED_STAGE=service-install; fi
     initialize_install_session
     if [[ "$resume" -eq 0 ]]; then
       begin_install_stage "preflight"
@@ -1956,4 +1968,4 @@ main() {
   open_browser_when_available
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then main "$@"; fi

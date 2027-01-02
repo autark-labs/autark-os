@@ -67,6 +67,7 @@ The bundle layout is:
   tools/cosign-LICENSE
   scripts/bootstrap-autark-os.sh
   scripts/supported-host-matrix.env
+  scripts/install-requirements.sh
   scripts/install-autark-os-service.sh
   scripts/validate-install-layout.py
   scripts/update-snapshot.py
@@ -597,6 +598,8 @@ write_release_json() {
     "tools/cosign",
     "tools/cosign-LICENSE",
     "scripts/bootstrap-autark-os.sh",
+    "scripts/supported-host-matrix.env",
+    "scripts/install-requirements.sh",
     "scripts/install-autark-os-service.sh",
     "scripts/validate-install-layout.py",
     "scripts/update-snapshot.py",
@@ -821,6 +824,7 @@ create_bundle() {
   prepare_cosign
   run_cmd cp "${jar}" "${OUTPUT_DIR}/backend/autark-os-backend.jar"
   run_cmd cp "${SCRIPT_DIR}/bootstrap-autark-os.sh" "${OUTPUT_DIR}/scripts/bootstrap-autark-os.sh"
+  run_cmd cp "${SCRIPT_DIR}/install-requirements.sh" "${OUTPUT_DIR}/scripts/install-requirements.sh"
   run_cmd cp "${SCRIPT_DIR}/supported-host-matrix.env" "${OUTPUT_DIR}/scripts/supported-host-matrix.env"
   run_cmd cp "${SCRIPT_DIR}/install-autark-os-service.sh" "${OUTPUT_DIR}/scripts/install-autark-os-service.sh"
   run_cmd cp "${SCRIPT_DIR}/validate-install-layout.py" "${OUTPUT_DIR}/scripts/validate-install-layout.py"

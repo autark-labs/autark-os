@@ -9,7 +9,7 @@ config_dir="${tmp_dir}/config"
 mkdir -p "${config_dir}"
 cat >"${config_dir}/autark-os.env" <<'ENV'
 AUTARK_OS_RUNTIME_ROOT=/tmp/autark-os-existing-runtime
-SERVER_PORT=8082
+SERVER_PORT=19085
 ENV
 
 if "${repo_root}/scripts/install-autark-os-service.sh" \
@@ -18,7 +18,7 @@ if "${repo_root}/scripts/install-autark-os-service.sh" \
   --runtime-dir /tmp/autark-os-new-runtime \
   --install-dir "${tmp_dir}/install" \
   --log-dir "${tmp_dir}/logs" \
-  --port 8082 >"${tmp_dir}/collision.out" 2>&1; then
+  --port 19085 >"${tmp_dir}/collision.out" 2>&1; then
   echo "expected conflicting runtime root to fail" >&2
   exit 1
 fi
@@ -32,7 +32,7 @@ AUTARK_OS_ALLOW_INSTALL_COLLISION=1 "${repo_root}/scripts/install-autark-os-serv
   --runtime-dir /tmp/autark-os-new-runtime \
   --install-dir "${tmp_dir}/install" \
   --log-dir "${tmp_dir}/logs" \
-  --port 8082 >"${tmp_dir}/override.out"
+  --port 19085 >"${tmp_dir}/override.out"
 
 grep -q "Collision preflight override enabled" "${tmp_dir}/override.out"
 grep -Fq "+ install -d -o root -g root -m 0755 ${tmp_dir}/install/bin" "${tmp_dir}/override.out"
@@ -40,21 +40,25 @@ grep -Fq "+ install -d -o root -g root -m 0755 ${tmp_dir}/install/bin" "${tmp_di
 stale_config_dir="${tmp_dir}/stale-config"
 stale_runtime_dir="${tmp_dir}/stale-runtime"
 mkdir -p "${stale_config_dir}" "${stale_runtime_dir}/config" "${stale_runtime_dir}/apps/vaultwarden"
-printf '{"instanceId":"old-instance"}\n' >"${stale_runtime_dir}/config/identity.json"
 
-if "${repo_root}/scripts/install-autark-os-service.sh" \
-  --dry-run \
-  --config-dir "${stale_config_dir}" \
-  --runtime-dir "${stale_runtime_dir}" \
-  --install-dir "${tmp_dir}/stale-install" \
-  --log-dir "${tmp_dir}/stale-logs" \
-  --port 8082 >"${tmp_dir}/stale-runtime.out" 2>&1; then
-  echo "expected stale runtime data to fail without an existing config" >&2
-  exit 1
-fi
-
-grep -q "Existing Autark-OS runtime data was found" "${tmp_dir}/stale-runtime.out"
+check_stale_runtime() {
+  if "${repo_root}/scripts/install-autark-os-service.sh" \
+    --dry-run \
+    --config-dir "${stale_config_dir}" \
+    --runtime-dir "${stale_runtime_dir}" \
+    --install-dir "${tmp_dir}/stale-install" \
+    --log-dir "${tmp_dir}/stale-logs" \
+    --port 19085 >"${tmp_dir}/stale-runtime.out" 2>&1; then
+    echo "expected stale runtime data to fail without an existing config" >&2
+    exit 1
+  fi
+  grep -q "$1" "${tmp_dir}/stale-runtime.out"
+}
+check_stale_runtime 'Existing Autark-OS runtime data was found'
 grep -q "Recover existing apps" "${tmp_dir}/stale-runtime.out"
+printf '{"instanceId":"old-instance"}\n' >"${stale_runtime_dir}/config/identity.json"
+check_stale_runtime 'Existing installation has no database'
+grep -q 'old-instance' "${stale_runtime_dir}/config/identity.json"
 
 check_runtime="${tmp_dir}/check-runtime"
 check_config="${tmp_dir}/check-config"
