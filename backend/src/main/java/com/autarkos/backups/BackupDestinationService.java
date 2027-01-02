@@ -73,7 +73,7 @@ public class BackupDestinationService {
 
     public Inspection inspectMount(Path mount) throws IOException { return inspector.inspect(mount); }
 
-    public record DriveChoice(String label, String path, String identity, long usableBytes) {}
+    public record DriveChoice(String label, String path, String identity, long usableBytes, boolean restoreOnly) {}
 
     /** Only local data mounts. Never create a backup folder while listing choices. */
     public List<DriveChoice> mountedDrives() {
@@ -97,33 +97,44 @@ public class BackupDestinationService {
     DriveChoice driveChoice(Path mount) {
         if (!Files.isDirectory(mount)) return null;
         var result = inspectExternal(mount.resolve("autark-os-backups"), null, false);
-        if (!result.ready() || !mount.toString().equals(result.mountPoint())) return null;
+        if (!mount.toString().equals(result.mountPoint()) || !selectable(result)) return null;
         return new DriveChoice(mount.getFileName().toString(), result.configuredPath(),
-                result.deviceIdentity(), result.usableBytes());
+                result.deviceIdentity(), result.usableBytes(), !result.ready());
     }
 
-    /** Validates, probes, then persists the new destination. */
+    private boolean selectable(BackupModels.BackupDestination drive) {
+        if (drive.ready()) return true;
+        if (!drive.readable()) return false;
+        Path projects = Path.of(drive.configuredPath()).resolve("projects");
+        return Files.isDirectory(projects, java.nio.file.LinkOption.NOFOLLOW_LINKS) && Files.isReadable(projects);
+    }
+
+    /** Selecting a recovery source must work even when the drive has no room for a write probe. */
     public void selectDrive(String identity) {
         if ("internal".equals(identity)) {
-            configure(internalRoot().toString());
+            configure(internalRoot().toString(), null, true);
             return;
         }
         var drive = mountedDrives().stream().filter(d -> d.identity().equals(identity)).findFirst()
                 .orElseThrow(() -> new InstallationException("Reconnect the selected backup drive and try again."));
-        configure(drive.path(), identity);
+        configure(drive.path(), identity, true);
     }
 
     public BackupModels.BackupDestination configure(String requestedPath) {
         return configure(requestedPath, null);
     }
 
-    public synchronized BackupModels.BackupDestination configure(String requestedPath, String expectedIdentity) {
+    public BackupModels.BackupDestination configure(String requestedPath, String expectedIdentity) {
+        return configure(requestedPath, expectedIdentity, false);
+    }
+
+    private synchronized BackupModels.BackupDestination configure(String requestedPath, String expectedIdentity, boolean allowRecovery) {
         Path requested = parseRequestedPath(requestedPath);
         Path internal = internalRoot();
         BackupModels.BackupDestination candidate = samePath(requested, internal)
                 ? inspectInternal(internal)
                 : inspectExternal(requested, expectedIdentity, true);
-        if (!candidate.ready()) {
+        if (!(allowRecovery ? selectable(candidate) : candidate.ready())) {
             throw new InstallationException(candidate.message());
         }
 
@@ -146,7 +157,7 @@ public class BackupDestinationService {
 
     private Path root(boolean allowLowSpace) {
         var destination = current();
-        if (!destination.ready() && !(allowLowSpace && "insufficient_space".equals(destination.status()))) {
+        if (!(allowLowSpace ? destination.readable() : destination.ready())) {
             throw new InstallationException(destination.message());
         }
         return Path.of(destination.configuredPath()).toAbsolutePath().normalize();
@@ -199,7 +210,7 @@ public class BackupDestinationService {
                 return destination("external", "unsupported_filesystem", requested, baseInspection, false,
                         "This mounted filesystem is not supported for backup archives: " + baseInspection.filesystemType() + ".", "Choose another drive");
             }
-            if (probe) {
+            if (probe && baseInspection.usableBytes() >= MINIMUM_USABLE_SPACE_BYTES) {
                 inspector.createDirectories(requested);
                 rejectSymlinkSegments(requested);
             }
@@ -208,15 +219,15 @@ public class BackupDestinationService {
             if (!sameIdentity(inspection.identity(), baseInspection.identity())) {
                 return unavailable("external", requested, "swapped", "The backup drive changed. Reconnect it and try again.", "Reconnect drive");
             }
-            if (probe) probeWrite(requested);
             if (!inspection.writable()) {
                 return destination("external", "read_only", requested, inspection, false,
                         "The mounted backup drive is read-only for Autark-OS.", "Fix drive permissions");
             }
             if (inspection.usableBytes() < MINIMUM_USABLE_SPACE_BYTES) {
                 return destination("external", "insufficient_space", requested, inspection, false,
-                        "The backup drive needs at least 512 MB of free space before Autark-OS can create backups.", "Free drive space");
+                        "You can restore saved copies. Free at least 512 MB on the backup drive to create new backups or safety copies.", "Free drive space");
             }
+            if (probe) probeWrite(requested);
             String message = inspection.identity().startsWith("uuid:")
                     ? "External backup drive is connected and ready."
                     : "External backup drive is ready. Its filesystem does not expose a UUID, so Autark-OS will verify the mounted device identity instead.";

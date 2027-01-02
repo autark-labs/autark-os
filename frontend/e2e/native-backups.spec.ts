@@ -329,3 +329,38 @@ test('unreadable records are distinct from an empty drive, and a new backup stay
   await checkUnavailableNotice(page, '1 set unavailable', /Autark could not read every set/);
   await expect(dialog.getByRole('button', { name: 'Run complete backup' })).toBeEnabled();
 });
+
+test('a low-space recovery drive offers restores while actions that need a new copy stay blocked', async ({ page }) => {
+  await setup(page);
+  const drive = { identity: 'usb', label: 'Recovery', path: '/mnt/recovery', usableBytes: 500, restoreOnly: true };
+  const warning = 'Free space for new backups or safety copies.';
+  let selected = false;
+  await page.route('**/api/backups/schedule', route => {
+    if (route.request().method() === 'PUT') {
+      expect(route.request().postDataJSON().changeDriveTo).toBe('usb');
+      selected = true;
+    }
+    return route.fulfill({ json: {
+      drive: selected ? drive.path : 'internal', location: selected ? drive.label : 'This server',
+      drives: [drive], plan: null, nextRun: null, warning: selected ? warning : null,
+    } });
+  });
+  await page.goto('/backups?app=project-0');
+  const dialog = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+  await dialog.getByLabel('Drive for all backups').selectOption('usb');
+  await expect(dialog).toContainText('Recovery only');
+  await expect(dialog).toContainText('Restore saved copies now');
+  await dialog.getByRole('checkbox', { name: 'Automatic backups' }).click();
+  await dialog.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByRole('button', { name: 'Back up now' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Restore app', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Restore as new app' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Complete backups' }).click();
+  await expect(dialog.getByRole('button', { name: 'Run complete backup' })).toBeDisabled();
+  await expect(dialog).toContainText(warning);
+  await page.goto('/apps?focus=managed:project-0');
+  await dialog.getByText('Backups', { exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Back up now' })).toBeDisabled();
+  await expect(dialog).toContainText(warning);
+});

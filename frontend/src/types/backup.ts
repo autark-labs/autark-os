@@ -46,5 +46,5 @@ export type BackupSchedule = {
   drive: string;
   location: string;
   warning: string | null;
-  drives: { identity: string; label: string; path: string; usableBytes: number }[];
+  drives: { identity: string; label: string; path: string; usableBytes: number; restoreOnly?: boolean }[];
 };

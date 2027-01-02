@@ -44,8 +44,8 @@ function fullDate(copy: AppBackup) {
   return new Date(copy.created).toLocaleString();
 }
 
-function BackupDetails({ entry: { folder, copy }, onAction, show, disabled, drive }: {
-  entry: Entry; onAction: (action: BackupAction) => void; show: (panel: Panel) => void; disabled: boolean; drive: string;
+function BackupDetails({ entry: { folder, copy }, onAction, show, disabled, drive, writeWarning }: {
+  entry: Entry; onAction: (action: BackupAction) => void; show: (panel: Panel) => void; disabled: boolean; drive: string; writeWarning?: string | null;
 }) {
   const { app } = folder;
   return <>
@@ -56,15 +56,16 @@ function BackupDetails({ entry: { folder, copy }, onAction, show, disabled, driv
         <div><dt>Size</dt><dd>{size(copy.bytes)}</dd></div>
         <div><dt>Location</dt><dd>{drive}</dd></div>
       </dl>
-      {app && <Primary disabled={disabled} onClick={() => show({ kind: 'replace', copy })}><History />Restore app</Primary>}
+      {app && writeWarning && <p className="text-sm">Replacing an app needs room for a safety copy. Check the backup drive.</p>}
+      {app && <Primary disabled={disabled || !!writeWarning} onClick={() => show({ kind: 'replace', copy })}><History />Restore app</Primary>}
       <Button className={app ? '' : 'project-primary'} variant={app ? 'outline' : 'default'}
         disabled={disabled} onClick={() => show({ kind: 'restore', copy })}>Restore as new app</Button>
       <button disabled={disabled} className="flex items-center justify-center gap-2 py-2 text-sm font-medium text-rose-300 disabled:opacity-50"
         onClick={() => show({ kind: 'delete', copy })}><Trash2 className="size-4" />Delete backup</button>
     </> : app && <>
       <p className="text-sm">Save this app’s settings, keys and data folders on the backup drive.</p>
-      <p className="rounded-xl bg-sky-400/10 p-3 text-[13px]">{backupNotice(app)}</p>
-      <Primary disabled={disabled} onClick={() => onAction({ kind: 'create', projectId: app.id })}><Plus />Back up {app.name}</Primary>
+      <p className="rounded-xl bg-sky-400/10 p-3 text-[13px]">{writeWarning || backupNotice(app)}</p>
+      <Primary disabled={disabled || !!writeWarning} onClick={() => onAction({ kind: 'create', projectId: app.id })}><Plus />Back up {app.name}</Primary>
     </>}
     {app && <Link to={applicationDeepLinkForManagedApp(app.id)} className="text-center text-sm font-semibold text-cyan-200">Manage app</Link>}
   </>;
@@ -76,6 +77,7 @@ export default function BackupsPage() {
   const schedule = useBackupSchedule();
   const [complete, setComplete] = useState(false);
   const [scheduling, setScheduling] = useState(false);
+  const writeWarning = schedule.data?.warning;
   const drive = schedule.data?.location ?? 'This server';
   const catalog = useProjectCatalog();
   const jobs = useAutarkOsJobsQuery();
@@ -147,7 +149,7 @@ export default function BackupsPage() {
   }
 
   const failed = mutation.error && <p role="alert" className="text-sm">{apiErrorMessage(mutation.error)}</p>;
-  const details = (entry: Entry) => <BackupDetails entry={entry} show={show} drive={drive} onAction={execute} disabled={blocked(entry.folder)} />;
+  const details = (entry: Entry) => <BackupDetails entry={entry} show={show} drive={drive} writeWarning={writeWarning} onAction={execute} disabled={blocked(entry.folder)} />;
   const files = entries.flatMap(row => row.copy ?? []);
   const total = files.reduce((bytes, copy) => bytes + copy.bytes, 0);
   const appCount = apps.length - missing.length;
@@ -157,7 +159,7 @@ export default function BackupsPage() {
   const panelFolder = panelCopy && folders.find(folder => folder.id === panelCopy.projectId);
   const panelApp = panelFolder?.app;
   const scope = panel?.kind === 'create' ? panel.app.id : panelCopy?.projectId;
-  const actionDisabled = busy || copyUnavailable || active.some(job => job.subjectId === scope);
+  const actionDisabled = busy || copyUnavailable || (!!writeWarning && (panel?.kind === 'replace' || panel?.kind === 'create')) || active.some(job => job.subjectId === scope);
 
   const scheduled = jobs.data?.filter(job => job.steps[0]?.id === 'scheduled-backup') ?? [];
   const scheduleControl = <>
@@ -185,8 +187,8 @@ export default function BackupsPage() {
           <Button variant="outline" onClick={() => setComplete(true)}><Layers />Complete backups</Button>
           {scheduleControl}
         </div>
-        <DisabledAction disabled={busy || !apps.length} reason={stale ? 'Refresh app status first.' : !apps.length ? 'Install an app to back it up.' : 'Waiting for the current operation to finish.'}>
-          <Primary size="lg" disabled={busy || !apps.length} onClick={() => show(current?.app ? { kind: 'create', app: current.app } : { kind: 'choose' })}>
+        <DisabledAction disabled={busy || !!writeWarning || !apps.length} reason={writeWarning || (stale ? 'Refresh app status first.' : !apps.length ? 'Install an app to back it up.' : 'Waiting for the current operation to finish.')}>
+          <Primary size="lg" disabled={busy || !!writeWarning || !apps.length} onClick={() => show(current?.app ? { kind: 'create', app: current.app } : { kind: 'choose' })}>
             <Plus />{current?.app ? 'Back up now' : 'New backup'}
           </Primary>
         </DisabledAction>
@@ -302,7 +304,7 @@ export default function BackupsPage() {
         </div>
       </section>
     </ExtensionActionTarget>
-    {complete && <CompleteBackupsDialog appCount={apps.length + state.blockedRegistrations.length} blocked={!!state.blockedRegistrations.length} drive={drive}
+    {complete && <CompleteBackupsDialog appCount={apps.length + state.blockedRegistrations.length} blocked={!!state.blockedRegistrations.length} drive={drive} writeWarning={writeWarning}
       busy={busy || active.some(job => JOB_FAMILIES.appLifecycle.includes(job.type))}
       close={() => setComplete(false)} inspect={async id => {
         const source = copies.some(c => c.id === id) ? folders : backupFolders(apps, (await backups.refetch()).data?.entries ?? []);
@@ -340,6 +342,7 @@ export default function BackupsPage() {
             className="justify-start" onClick={() => show({ kind: 'create', app: folder.app! })} disabled={blocked(folder)}>
             {icon(folder, 'size-8')} {folder.name}<span className="ml-auto text-xs">{folder.app.status}</span><ChevronRight />
           </Button>)}
+          {writeWarning && (panel.kind === 'replace' || panel.kind === 'create') && <p role="alert">{writeWarning}</p>}
           {copyUnavailable && <p role="alert">This copy is no longer available. Check the backup drive or choose another copy.</p>}
           {!copyUnavailable && panel.kind === 'details' && <div className="backup-details flex">{details(panel.entry)}</div>}
           {panel.kind === 'create' && <>

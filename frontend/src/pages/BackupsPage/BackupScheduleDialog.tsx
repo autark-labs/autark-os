@@ -20,6 +20,7 @@ export function BackupScheduleDialog({ schedule, folders, recent, close }: {
   const save = useSaveBackupSchedule();
   const apps = folders.filter(folder => folder.app);
   const [drive, setDrive] = useState('');
+  const recoveryDrive = schedule.drives.some(d => d.identity === drive && d.restoreOnly);
   const [plan, setPlan] = useState<SchedulePlan>(() => schedule.plan ? {
     ...schedule.plan, projectIds: schedule.plan.projectIds.filter(id => apps.some(app => app.id === id)),
   } : {
@@ -108,10 +109,12 @@ export function BackupScheduleDialog({ schedule, folders, recent, close }: {
             <option value="">{schedule.location} (current)</option>
             {schedule.drive !== 'internal' && <option value="internal">This server</option>}
             {schedule.drives.filter(d => d.path !== schedule.drive).map(d =>
-              <option key={d.identity} value={d.identity}>{d.label} · {formatStorageBytes(d.usableBytes)} free</option>)}
+              <option key={d.identity} value={d.identity}>{d.label} · {formatStorageBytes(d.usableBytes)} free{d.restoreOnly && ' · Recovery only'}</option>)}
           </select>
         </label>
-        {!!drive && <p className="project-decision text-sm">All new backups will use this drive. Previous copies stay on the original drive. Switch back to see them. Backups contain unencrypted app secrets.</p>}
+        {!!drive && <p className="project-decision text-sm">{recoveryDrive
+          ? 'Restore saved copies now. New backups on this drive need at least 512 MB free.'
+          : 'All new backups will use this drive.'} Previous copies stay on the original drive. Switch back to see them. Backups contain unencrypted app secrets.</p>}
         {schedule.warning && !drive && <p role="alert" className="text-sm text-red-800">{schedule.warning}</p>}
         {!!recent.length && <section className="grid gap-2 text-sm">
           <h3 className="font-semibold">Recent scheduled backups</h3>

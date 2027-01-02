@@ -21,6 +21,10 @@ public final class BackupModels {
             String message,
             String actionLabel,
             Instant checkedAt) {
+        public boolean readable() {
+            return ready() || available && writable && "insufficient_space".equals(status);
+        }
+
         public boolean ready() {
             return available && writable && "ready".equals(status);
         }

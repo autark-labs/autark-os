@@ -41,8 +41,8 @@ const scheduleOptions = queryOptions({
   refetchInterval: 30_000,
 });
 
-export function useBackupSchedule() {
-  return useQuery(scheduleOptions);
+export function useBackupSchedule(enabled = true) {
+  return useQuery({ ...scheduleOptions, enabled });
 }
 
 export function useSaveBackupSchedule() {

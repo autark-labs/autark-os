@@ -70,7 +70,7 @@ public class OnboardingService {
                         : "later"),
                 BetaScope.CURRENT.apps().stream().filter(BetaScope.App::starter).toList(),
                 appDrive(), backupDestinationService == null || SetupCompletionState.isComplete(values)
-                        ? List.of() : backupDestinationService.mountedDrives());
+                        ? List.of() : backupDestinationService.mountedDrives().stream().filter(d -> !d.restoreOnly()).toList());
     }
 
     private String appDrive() {

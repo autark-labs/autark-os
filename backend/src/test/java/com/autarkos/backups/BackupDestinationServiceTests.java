@@ -68,6 +68,28 @@ class BackupDestinationServiceTests {
     }
 
     @Test
+    void aFullDriveWithSavedProjectsCanBeSelectedForRecoveryWithoutEnablingNewBackups() throws IOException {
+        var settings = new HashMap<String, String>();
+        var mount = Files.createDirectories(externalRoot());
+        var folder = mount.resolve("autark-os-backups");
+        var service = org.mockito.Mockito.spy(service(settings, mount, 0));
+        assertThat(service.driveChoice(mount)).isNull();
+        assertThat(folder).doesNotExist();
+        Files.createDirectories(folder.resolve("projects"));
+        var choice = service.driveChoice(mount);
+        assertThat(choice.restoreOnly()).isTrue();
+        org.mockito.Mockito.doReturn(List.of(choice)).when(service).mountedDrives();
+        assertThatThrownBy(() -> service.configure(choice.path(), choice.identity())).hasMessageContaining("512 MB");
+        assertThat(settings).isEmpty();
+        service.selectDrive(choice.identity());
+        assertThat(service.readableRoot()).isEqualTo(folder);
+        assertThatThrownBy(service::activeRoot).hasMessageContaining("512 MB");
+        assertThat(service(settings, mount).activeRoot()).isEqualTo(folder);
+        settings.put(BackupDestinationService.DESTINATION_IDENTITY, "other-disk");
+        assertThatThrownBy(service::readableRoot).hasMessageContaining("different backup drive");
+    }
+
+    @Test
     void configuresAnExternalDestinationAndPersistsItsMountIdentity() throws Exception {
         Map<String, String> settings = new HashMap<>();
         Path external = Files.createDirectories(externalRoot().resolve("backups"));
@@ -143,6 +165,10 @@ class BackupDestinationServiceTests {
     }
 
     private BackupDestinationService service(Map<String, String> settings, Path externalRoot) {
+        return service(settings, externalRoot, 2L << 30);
+    }
+
+    private BackupDestinationService service(Map<String, String> settings, Path externalRoot, long usable) {
         ProjectSettingsRepository repository = mock(ProjectSettingsRepository.class);
         when(repository.readAll()).thenAnswer(invocation -> new HashMap<>(settings));
         doAnswer(invocation -> {
@@ -155,7 +181,7 @@ class BackupDestinationServiceTests {
         AutarkOsRuntimeProperties properties = new AutarkOsRuntimeProperties();
         properties.setRuntimeRoot(tempDir.resolve("runtime").toString());
         RuntimeLayout runtimeLayout = new RuntimeLayout(properties);
-        return new BackupDestinationService(runtimeLayout, repository, new TestInspector(runtimeLayout.runtimeRoot(), externalRoot));
+        return new BackupDestinationService(runtimeLayout, repository, new TestInspector(runtimeLayout.runtimeRoot(), externalRoot, usable));
     }
 
     private Path externalRoot() {
@@ -169,7 +195,10 @@ class BackupDestinationServiceTests {
         private final Path runtimeRoot;
         private final Path externalRoot;
 
-        private TestInspector(Path runtimeRoot, Path externalRoot) {
+        private final long usable;
+
+        private TestInspector(Path runtimeRoot, Path externalRoot, long usable) {
+            this.usable = usable;
             this.runtimeRoot = runtimeRoot;
             this.externalRoot = externalRoot;
         }
@@ -188,7 +217,7 @@ class BackupDestinationServiceTests {
                     external ? "external-drive" : "runtime-drive",
                     "ext4",
                     true,
-                    2L * 1024L * 1024L * 1024L);
+                    external ? usable : 2L << 30);
         }
     }
 }
