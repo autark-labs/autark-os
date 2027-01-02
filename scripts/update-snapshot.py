@@ -69,8 +69,30 @@ def compatible(runtime):
     with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
         version = db.execute("SELECT max(cast(version AS integer)) FROM flyway_schema_history WHERE success=1").fetchone()[0]
         require(version and version >= 38, guidance)
+        require_idle(db)
         require(not db.execute("SELECT 1 FROM installed_apps WHERE compose_source IS NULL OR revision IS NULL LIMIT 1").fetchone(),
                 guidance)
+
+
+def require_idle(db):
+    require(not db.execute("SELECT 1 FROM autark_os_jobs WHERE status IS NULL OR "
+                           "status NOT IN ('succeeded','failed','cancelled','canceled') LIMIT 1").fetchone(),
+            "An operation is unfinished. Review Activity and wait for it to finish before retrying.")
+
+
+def compare_registrations(root, runtime):
+    # Repeat after stopping. A job may have finished between the API check and shutdown.
+    def registrations(path, sealed=False):
+        uri = path.as_uri() + "?mode=ro" + ("&immutable=1" if sealed else "")
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            require_idle(db)
+            return db.execute("SELECT app_id, revision, app_instance_id, autark_os_instance_id, "
+                              "compose_project, compose_checksum, ownership_status, installed_at "
+                              "FROM installed_apps ORDER BY app_id").fetchall()
+
+    require(digest(runtime / "config/identity.json") == digest(root / "identity.json")
+            and registrations(runtime / "autark-os.db") == registrations(root / "database/autark-os.db", True),
+            "Apps or ownership changed since the update. Keep this release and back up your current apps.")
 
 
 def check_sidecars(runtime):
@@ -177,7 +199,9 @@ def main(action, snapshot, runtime, install, config, service, cli, *args):
         create(root, files, *args)
     else:
         verify(root)
-        if action == "restore":
+        if action == "compare":
+            compare_registrations(root, runtime)
+        elif action == "restore":
             check_sidecars(runtime)
             restore(root, files)
         else:

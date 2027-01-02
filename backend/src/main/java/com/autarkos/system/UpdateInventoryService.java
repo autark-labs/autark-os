@@ -72,7 +72,11 @@ public class UpdateInventoryService {
         List<Violation> violations = new ArrayList<>();
         verifyInstallationIdentity(before, after, violations);
         for (ManagedApp previous : before.managedApps()) {
-            verifyApp(previous, currentById.get(previous.appId()), violations);
+            verifyApp(previous, currentById.remove(previous.appId()), violations);
+        }
+        for (String added : currentById.keySet()) {
+            violations.add(new Violation(added, "registration_added", "absent", "managed",
+                    "A managed app was added since the checkpoint."));
         }
 
         boolean safe = violations.isEmpty();

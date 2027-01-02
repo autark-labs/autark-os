@@ -68,6 +68,8 @@ performs a bounded health check, and restores the snapshot if verification
 fails. Storage-directory and port changes remain separate migration/settings
 operations and are rejected as installer update arguments.
 
+A manual portable rollback restores the previous program, configuration and database. Use it immediately after an update, before making other changes. It requires the running service, its latest verified checkpoint and unchanged app registrations and ownership. If blocked, keep the current release, review Activity and back up current data. Older checkpoints without an integrity manifest cannot be used with this command.
+
 ### Debian Package (Advanced)
 
 ```bash

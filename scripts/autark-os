@@ -1426,6 +1426,10 @@ restore_update_snapshot() {
   update_checkpoint verify "${snapshot_dir}" || return 1
   log "Restoring Autark-OS from ${snapshot_dir}."
   stop_for_checkpoint || return 1
+  if [[ "${2:-}" == manual ]] && ! update_checkpoint compare "${snapshot_dir}"; then
+    systemctl start "${SERVICE_NAME}.service" || return 1
+    die "Rollback cancelled. The current installation was kept. Review Activity before retrying."
+  fi
   update_checkpoint restore "${snapshot_dir}" || return 1
   if has_command systemctl; then
     systemctl daemon-reload || return 1
@@ -1443,7 +1447,7 @@ restore_update_snapshot() {
 
 restore_and_verify_update_snapshot() {
   local snapshot_dir="$1"
-  restore_update_snapshot "${snapshot_dir}" || return 1
+  restore_update_snapshot "${snapshot_dir}" "${2:-}" || return 1
   wait_for_update_health || return 1
   verify_restored_update_inventory "${snapshot_dir}"
 }
@@ -1657,7 +1661,7 @@ apply_release_bundle_update() {
       write_update_state "rolled_back" "complete" "${target_version}" "${snapshot_dir}" "The update failed and the previous release and managed-app inventory were restored."
       die "The update could not be installed. Autark-OS restored the previous release and verified its managed apps."
     fi
-    write_update_state "rollback_failed" "inventory-verification" "${target_version}" "${snapshot_dir}" "Rollback could not be completed or verified and its managed-app inventory could not be verified."
+    write_update_state "rollback_failed" "inventory-verification" "${target_version}" "${snapshot_dir}" "Could not verify the rollback and its managed apps."
     die "The update failed and the restored managed-app inventory needs attention. Run 'autark-os logs' and 'autark-os support-bundle'."
   fi
   ensure_cli_command_access
@@ -1844,10 +1848,17 @@ update_rollback() {
   [[ -n "${snapshot_dir}" ]] || snapshot_dir="$(configured_value AUTARK_OS_PRE_UPDATE_SNAPSHOT_DIR)"
   [[ -n "${snapshot_dir}" ]] || die "No previous update snapshot is recorded."
   acquire_update_lock
-  if ! restore_and_verify_update_snapshot "${snapshot_dir}"; then
-    print_update_health_diagnostics "manually restored release"
-    write_update_state "rollback_failed" "manual-rollback" "" "${snapshot_dir}" "Rollback could not be completed or verified and managed-app continuity could not be verified."
-    die "Rollback could not be completed or verified and its managed apps could not be verified. Run 'autark-os logs'."
+  [[ "${snapshot_dir}" == "$(configured_value AUTARK_OS_PRE_UPDATE_SNAPSHOT_DIR)" ]] \
+    || die "Select the checkpoint recorded for this update. Older checkpoints can discard newer settings."
+  update_checkpoint compare "${snapshot_dir}" || die "Rollback blocked. The current installation was kept."
+  local report="${UPDATE_RUNTIME_DIR}/updates/rollback-inventory-report.json"
+  if ! verify_update_inventory "${snapshot_dir}/managed-app-inventory.json" "${report}"; then
+    die "Rollback blocked. Check the running service and app ownership in My Apps. Keep this release if your apps have changed."
+  fi
+  if ! restore_and_verify_update_snapshot "${snapshot_dir}" manual; then
+    print_update_health_diagnostics "manual rollback"
+    write_update_state "rollback_failed" "manual-rollback" "" "${snapshot_dir}" "Could not complete and verify the rollback."
+    die "Could not complete and verify the rollback. Run 'autark-os logs'."
   fi
   write_update_state "rolled_back" "manual-rollback" "" "${snapshot_dir}" "The recorded pre-update snapshot and managed-app inventory were restored and verified."
   log "Restored the pre-update Autark-OS snapshot and verified its managed apps."
@@ -1925,7 +1936,7 @@ Options:
   --force                 Reapply a release with the installed version number.
   --json                  Machine-readable check or plan output.
   --skip-service-restart  Advanced: replace files without starting/validating the service.
-  --snapshot DIR          Snapshot to restore with rollback.
+  --snapshot DIR          Recorded checkpoint for this update.
   -h, --help              Show this help.
 
 Compatibility:

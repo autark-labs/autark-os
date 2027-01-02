@@ -59,6 +59,17 @@ class UpdateInventoryServiceTests {
     }
 
     @Test
+    void evenAnEmptyCheckpointCannotReplaceAnAppInstalledLater() throws Exception {
+        var added = attestation("homepage", "homepage", "autarkos_current_homepage");
+        when(registry.findAllApps()).thenReturn(List.of()).thenReturn(List.of(added));
+        when(docker.requireFresh()).thenReturn(inventory());
+        var service = service();
+        var result = service.verify(service.capture());
+        assertThat(result.safe()).isFalse();
+        assertThat(result.violations()).extracting(v -> v.code()).containsExactly("registration_added");
+    }
+
+    @Test
     void normalUpdateRetainsCompleteAttestationsAndContainerOwnership() throws Exception {
         var vaultwarden = attestation("vaultwarden", "vaultwarden", "autarkos_current_vaultwarden");
         var homepage = attestation("homepage", "homepage", "autarkos_current_homepage");
