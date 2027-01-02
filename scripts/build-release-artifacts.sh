@@ -408,37 +408,40 @@ if [[ "\${1:-configure}" == "configure" ]]; then
   [[ -n "\${config_dir}" ]] || config_dir=/etc/autark-os
   [[ -n "\${log_dir}" ]] || log_dir=/var/log/autark-os
   [[ -n "\${server_port}" ]] || server_port=8082
+  installed=1
   if ! /usr/lib/autark-os/release/runtime/bin/java -version >/dev/null 2>&1; then
     echo "Autark-OS: the bundled ${ARCHITECTURE} Java runtime cannot execute on this host." >&2
-    exit 1
+    installed=0
   fi
-  installed=1
-  AUTARK_OS_BACKEND_JAR=/usr/lib/autark-os/release/backend/autark-os-backend.jar \\
-  AUTARK_OS_RUNTIME_DIR="\${runtime_dir}" \\
-  AUTARK_OS_INSTALL_DIR="\${install_dir}" \\
-  AUTARK_OS_CONFIG_DIR="\${config_dir}" \\
-  AUTARK_OS_LOG_DIR="\${log_dir}" \\
-  AUTARK_OS_SERVER_PORT="\${server_port}" \\
-  AUTARK_OS_VERSION=${VERSION} \\
-  AUTARK_OS_BUILD_SHA=$(build_sha) \\
-  AUTARK_OS_BUILD_DATE=$(build_date) \\
-  AUTARK_OS_UPDATE_CHANNEL=${CHANNEL} \\
-  AUTARK_OS_INSTALL_METHOD=package \\
-  AUTARK_OS_UPDATE_REPOSITORY=autark-labs/autark-os \\
-  AUTARK_OS_JAVA_BIN=/usr/lib/autark-os/release/runtime/bin/java \\
-    /usr/lib/autark-os/release/scripts/install-autark-os-service.sh || installed=0
+  if [[ "\${installed}" -eq 1 ]]; then
+    AUTARK_OS_BACKEND_JAR=/usr/lib/autark-os/release/backend/autark-os-backend.jar \\
+    AUTARK_OS_RUNTIME_DIR="\${runtime_dir}" \\
+    AUTARK_OS_INSTALL_DIR="\${install_dir}" \\
+    AUTARK_OS_CONFIG_DIR="\${config_dir}" \\
+    AUTARK_OS_LOG_DIR="\${log_dir}" \\
+    AUTARK_OS_SERVER_PORT="\${server_port}" \\
+    AUTARK_OS_VERSION=${VERSION} \\
+    AUTARK_OS_BUILD_SHA=$(build_sha) \\
+    AUTARK_OS_BUILD_DATE=$(build_date) \\
+    AUTARK_OS_UPDATE_CHANNEL=${CHANNEL} \\
+    AUTARK_OS_INSTALL_METHOD=package \\
+    AUTARK_OS_UPDATE_REPOSITORY=autark-labs/autark-os \\
+    AUTARK_OS_JAVA_BIN=/usr/lib/autark-os/release/runtime/bin/java \\
+      /usr/lib/autark-os/release/scripts/install-autark-os-service.sh || installed=0
+  fi
   ready=0
   for _attempt in \$(seq 1 60); do
     [[ "\${installed}" -eq 1 ]] || break
-    if curl --fail --silent "http://127.0.0.1:\${server_port}/api/health" >/dev/null 2>&1; then
+    # The interactive doctor can prompt for a password on apt's private terminal.
+    if systemctl is-active --quiet autark-os.service \\
+        && curl --fail --silent --max-time 3 "http://127.0.0.1:\${server_port}/api/health" >/dev/null \\
+        && curl --fail --silent --max-time 3 "http://127.0.0.1:\${server_port}/api/system/version" \\
+          | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin).get("version") != sys.argv[1])' "${VERSION}" 2>/dev/null; then
       ready=1
       break
     fi
     sleep 2
   done
-  if [[ "\${ready}" -eq 1 ]] && ! "\${install_dir}/bin/autark-os" doctor >/dev/null 2>&1; then
-    ready=0
-  fi
   inventory_file=/run/autark-os-package-upgrade-inventory
   service_enabled_file=/run/autark-os-package-upgrade-service-enabled
   if [[ -r "\${inventory_file}" ]]; then
@@ -486,7 +489,7 @@ if [[ "\${1:-configure}" == "configure" ]]; then
         systemctl start autark-os.service >/dev/null 2>&1 || true
         rollback_verified=0
         for _attempt in \$(seq 1 60); do
-          if curl --fail --silent "http://127.0.0.1:\${server_port}/api/health" >/dev/null 2>&1; then
+          if curl --fail --silent --max-time 3 "http://127.0.0.1:\${server_port}/api/health" >/dev/null 2>&1; then
             break
           fi
           sleep 2
