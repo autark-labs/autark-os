@@ -5,6 +5,7 @@ import java.nio.file.*;
 import java.time.Instant;
 import java.util.*;
 
+import com.autarkos.fileops.AtomicAppRestore;
 import com.autarkos.host.DockerInventoryService;
 import com.autarkos.host.DockerInventorySnapshot;
 import com.autarkos.marketplace.install.DockerComposeExecutor;
@@ -30,6 +31,8 @@ import com.autarkos.marketplace.install.models.RuntimeModels.DockerResourceClass
 import com.autarkos.marketplace.install.models.RuntimeModels.DockerComposeResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.*;
@@ -413,6 +416,105 @@ class ProjectBackupTests {
         assertThatThrownBy(() -> backups.backup(ID)).hasMessageContaining("Low space");
         assertThat(running).isTrue();
         verifyNoInteractions(docker, commands, volumes);
+    }
+
+    private static void writePair(Path data, Path attachments, String generation) throws Exception {
+        try (var db = java.sql.DriverManager.getConnection("jdbc:sqlite:" + data.resolve("records.db"));
+                var statement = db.prepareStatement("create table entries(attachment text)")) {
+            statement.execute();
+            try (var add = db.prepareStatement("insert into entries values (?)")) {
+                add.setString(1, generation);
+                add.executeUpdate();
+            }
+        }
+        Files.writeString(attachments.resolve("photo"), generation);
+    }
+
+    // Leave the intent and both generations on disk as a terminated process would.
+    // Deliberately use identical Compose and .env bytes across the two revisions.
+    private void interruptRestore(int boundary) throws Exception {
+        var saved = projects.current(ID, null);
+        var original = folders("original");
+        writePair(original.get("data"), original.get("settings"), "before");
+        var change = new RestoreFolders(projects, env.getParent());
+        var data = Files.createDirectory(change.stage("data", original.get("data")));
+        var settings = Files.createDirectory(change.stage("settings", original.get("settings")));
+        writePair(data, settings, "after");
+        var next = projects.stage(change.stageProject(), ID, saved.plan(), saved.template(), Files.readString(env));
+        assertThat(next.checksum()).isEqualTo(saved.checksum());
+        if (boundary <= 3) {
+            var count = new java.util.concurrent.atomic.AtomicInteger();
+            try (var ignored = mockStatic(AtomicAppRestore.class, invocation -> {
+                var result = invocation.callRealMethod();
+                if (invocation.getMethod().getName().equals("exchange") && count.incrementAndGet() == boundary) {
+                    throw new IOException("simulated interruption");
+                }
+                return result;
+            })) {
+                assertThatThrownBy(() -> change.publish(saved.revision(), next.revision()))
+                        .hasMessage("simulated interruption");
+            }
+        } else {
+            change.publish(saved.revision(), next.revision());
+            projects.commit(next, saved.revision());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 3, 4})
+    void startupResolvesEveryExchangeAndTheSqlCommitTogether(int boundary) throws Exception {
+        var before = projects.current(ID, null);
+        interruptRestore(boundary);
+        assertThatThrownBy(() -> projects.apply(ID, "start")).hasMessageContaining("interrupted restore");
+        projects.recoverInterruptedEdits();
+        projects.recoverInterruptedEdits();
+        var current = projects.current(ID, null);
+        assertThat(current.revision().equals(before.revision())).isEqualTo(boundary <= 3);
+        String expected = boundary <= 3 ? "before" : "after";
+        try (var db = java.sql.DriverManager.getConnection("jdbc:sqlite:" + root.resolve("original/data/records.db"));
+                var statement = db.createStatement();
+                var result = statement.executeQuery("select attachment from entries")) {
+            assertThat(result.getString(1)).isEqualTo(expected);
+        }
+        assertThat(Files.readString(root.resolve("original/settings/photo"))).isEqualTo(expected);
+        assertThat(RestoreFolders.pending(env.getParent())).isFalse();
+    }
+
+    @Test
+    void unrecognizedFolderOrActiveConsumerKeepsBothCopiesBlockedUntilSafe() throws Exception {
+        interruptRestore(1);
+        running = true;
+        projects.recoverInterruptedEdits();
+        assertThatThrownBy(() -> projects.repair(ID, false)).hasMessageContaining("interrupted restore");
+        running = false;
+        Path settings = root.resolve("original/settings");
+        Files.move(settings, root.resolve("saved"));
+        Files.createDirectory(settings);
+        projects.recoverInterruptedEdits();
+        assertThatThrownBy(() -> projects.apply(ID, "start")).hasMessageContaining("interrupted restore");
+        assertThatThrownBy(() -> projects.verifiedRevision(ID)).hasMessageContaining("interrupted restore");
+        assertThat(projects.views(inventory.requireFresh())).isEmpty();
+        assertThat(RestoreFolders.pending(env.getParent())).isTrue();
+        verifyNoInteractions(commands, docker);
+        Files.delete(settings);
+        Files.move(root.resolve("saved"), settings);
+        projects.recoverInterruptedEdits();
+        assertThat(projects.current(ID, null).id()).isEqualTo(ID);
+        assertThat(Files.readString(settings.resolve("photo"))).isEqualTo("before");
+    }
+
+    @Test
+    void alwaysRestartCannotBringUpHalfRestoredVolumesDuringReboot() throws Exception {
+        backups.backup(ID);
+        var point = backups.list().getFirst().id();
+        projects.delete(ID, projects.current(ID, null).revision());
+        var plan = ComposePlan.build("App", YAML.replace("image: example/app", "image: example/app\n    restart: always"),
+                Map.of(), null, "127.0.0.1", ignored -> 18080);
+        projects.create(ID, plan, "example");
+        running = true;
+        assertThatThrownBy(() -> backups.restore(point, ID, true, () -> 0)).hasMessageContaining("Restore as a new app");
+        assertThat(running).isTrue();
+        verify(docker, never()).stop(any(), any());
     }
 
     @Test

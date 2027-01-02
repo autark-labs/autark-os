@@ -202,6 +202,11 @@ public class ProjectBackups {
         ProjectArchive.read(file, index.checksum(), targets);
     }
 
+    private boolean restartsOnBoot(ComposePlan plan) {
+        var services = ComposePlan.mapping(ComposePlan.parse(plan.yaml()).get("services"));
+        return services.values().stream().anyMatch(service -> "always".equals(ComposePlan.mapping(service).get("restart")));
+    }
+
     private void replace(Path file, Index index, ProjectArchive.Contents contents) throws IOException {
         String id = contents.projectId();
         var saved = projects.current(id, null);
@@ -211,18 +216,20 @@ public class ProjectBackups {
         if (contents.ownerManaged()) plan = plan.ownerYaml();
         require(current.volumes().equals(plan.volumes()) && current.web().equals(plan.web()),
                 "Storage or the web service changed. Restore as a new app instead.");
+        require(!restartsOnBoot(current) && !restartsOnBoot(plan),
+                "Docker can restart this app during recovery. Restore as a new app instead.");
         Path base = folder(true);
-        try (var pause = projects.new Pause(id); var change = new RestoreFolders()) {
+        Path project = root.resolve(id);
+        try (var pause = projects.new Pause(id); var change = new RestoreFolders(projects, project)) {
             require(saved.revision().equals(pause.stop().revision()), "App settings changed. Review the restore again.");
             var live = volumes.open(id, plan.volumes(), null);
             var targets = new LinkedHashMap<String, Path>();
-            for (var entry : live.entrySet()) targets.put(entry.getKey(), Files.createDirectory(change.stage(entry.getValue())));
+            for (var entry : live.entrySet()) targets.put(entry.getKey(), Files.createDirectory(change.stage(entry.getKey(), entry.getValue())));
             extract(file, index, targets);
-            Path project = root.resolve(id);
-            Path staged = change.stage(project);
+            Path staged = change.stageProject();
             var next = projects.stage(staged, id, plan, saved.template(), contents.env());
             save(base, saved, null, false, null);
-            change.publish();
+            change.publish(saved.revision(), next.revision());
             projects.commit(next, saved.revision());
             try {
                 pause.resumeRestored();
@@ -231,7 +238,7 @@ public class ProjectBackups {
                     pause.stop();
                 } catch (IOException | RuntimeException stillActive) {
                     // Never switch folders underneath a service that may still be writing.
-                    change.commit();
+                    change.leaveForReview();
                     pause.leaveForReview();
                     throw new ComposePlan.Invalid("Could not stop the restored app to roll back. Check My Apps. The previous version is saved in Backups.");
                 }

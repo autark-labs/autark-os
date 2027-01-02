@@ -43,8 +43,10 @@ Your new administrator login, server identity, drive selection and Tailscale acc
 
 Open the app’s folder in **Backups**. Select a copy by date and size.
 
-- **Restore app** replaces the current settings, generated keys and data after confirmation. Autark saves the current version first, keeps the app’s current network access, and resumes services that were running. If the web service or storage layout has changed, use a separate app.
+- **Restore app** replaces the current settings, generated keys and data after confirmation. Autark saves the current version first, keeps the app’s current network access, and resumes services that were running. Use a separate app if the web service or storage layout changed, or if the app uses Docker’s `restart: always` policy. That policy can start the app during recovery.
 - **Restore as new app** creates a separate, stopped app with server-only access. The original stays untouched. Check the settings in **My Apps**, then start the restored app. Review access before sharing it. This option also works after deleting the original app.
+
+After an interrupted replacement, Autark-OS checks the saved folders and project settings together at startup. It keeps the version recorded in the database. If a folder is missing, in use or cannot be verified, the app stays blocked. Keep both copies. Check the drives and Docker, then restart Autark-OS. Check My Apps before starting a stopped app. If the app remains blocked, seek help before moving or deleting any files.
 
 Check a known item and sign in with an existing account before relying on a restore. If a restore fails, check Activity and the app’s status before retrying.
 

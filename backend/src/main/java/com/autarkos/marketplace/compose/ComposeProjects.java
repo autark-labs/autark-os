@@ -79,9 +79,13 @@ public class ComposeProjects {
 
     Registration stopped(String id) throws IOException {
         var saved = current(id, null);
+        requireStopped(id);
+        return saved;
+    }
+
+    private void requireStopped(String id) {
         require(containers(id, inventory.requireFresh()).stream().allMatch(c -> "exited".equals(c.runtimeStatus().state())),
                 "Could not confirm that all services stopped. Check My Apps.");
-        return saved;
     }
 
     // A short local pause keeps the app's private route and avoids a registry pull.
@@ -113,7 +117,11 @@ public class ComposeProjects {
             if (!running.isEmpty()) {
                 require(docker.stop(compose, owner.composeProject(id)).successful(), "Could not stop the app for copying.");
             }
-            return stopped(id);
+            if (!redeploy) return stopped(id);
+            requireStopped(id);
+            var restored = read(id);
+            verifyFiles(restored);
+            return restored;
         }
 
         void resumeRestored() {
@@ -141,7 +149,7 @@ public class ComposeProjects {
         }
 
         @Override public void close() {
-            resume();
+            if (!RestoreFolders.pending(root.resolve(id))) resume();
         }
     }
 
@@ -363,6 +371,14 @@ public class ComposeProjects {
         if (!Files.isDirectory(root, NOFOLLOW_LINKS)) return;
         try (var dirs = Files.list(root)) {
             for (Path dir : dirs.toList()) {
+                if (dir.getFileName().toString().matches("project-[a-f0-9]{32}") && RestoreFolders.pending(dir)) {
+                    try {
+                        recoverRestore(dir.getFileName().toString());
+                    } catch (IOException | RuntimeException unsafe) {
+                        // Retain both generations. current() keeps this app blocked, including automatic repair.
+                    }
+                    continue;
+                }
                 Path previous = dir.resolve("previous.yaml");
                 if (!Files.isDirectory(dir, NOFOLLOW_LINKS) || !Files.isRegularFile(previous, NOFOLLOW_LINKS)) continue;
                 try {
@@ -384,9 +400,22 @@ public class ComposeProjects {
         return current(id, null).revision();
     }
 
+    void recoverRestore(String id) throws IOException {
+        var saved = read(id);
+        requireStopped(id);
+        RestoreFolders.recover(root.resolve(id), saved, volumes.open(id, saved.plan().volumes(), null), this);
+    }
+
+    void verifyFiles(Registration saved) throws IOException {
+        Path directory = root.resolve(saved.id());
+        require(directory.toRealPath().equals(directory) && saved.checksum().equals(checksum(directory)),
+                "Project files changed. Restore the original files before retrying.");
+    }
+
     Registration current(String id, String revision) throws IOException {
         var saved = read(id);
-        require(root.resolve(id).toRealPath().equals(root.resolve(id)) && saved.checksum().equals(checksum(root.resolve(id))), "Project files changed. Restore the original files before retrying.");
+        require(!RestoreFolders.pending(root.resolve(id)), "An interrupted restore needs attention. Check storage and restart Autark-OS.");
+        verifyFiles(saved);
         require(revision == null || saved.revision().equals(revision), "Settings changed. Reopen the app and review your changes again.");
         return saved;
     }
