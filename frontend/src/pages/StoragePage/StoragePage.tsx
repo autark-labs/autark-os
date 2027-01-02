@@ -192,14 +192,14 @@ function CleanupDialog({ confirmation, blockedReason, job, loading, statusUnavai
         <div className="project-scroll">
           <DialogHeader>
             <DialogTitle>Clean up unused app data</DialogTitle>
-            <DialogDescription className="text-slate-600">Autark will archive this unused folder’s app data and then remove the folder.</DialogDescription>
+            <DialogDescription className="text-slate-600">Autark archives the app’s declared data, then deletes this unused folder and its contents.</DialogDescription>
           </DialogHeader>
           {target && (
             <div className="grid gap-3">
               <CleanupFact label="Folder" value={target.name} />
               <CleanupFact label="Path" value={target.path} />
               <CleanupFact label="Space to recover" value={formatStorageBytes(target.usedBytes)} />
-              <div className="rounded-lg border border-orange-400/45 bg-orange-50 p-3 text-sm text-orange-900">The ZIP in storage-cleanup requires manual recovery. Installed app folders stay untouched.</div>
+              <div className="rounded-lg border border-orange-400/45 bg-orange-50 p-3 text-sm text-orange-900">The ZIP in storage-cleanup requires manual recovery. It is not a Backups restore point. Installed app folders stay untouched.</div>
               {job ? <div className="rounded-xl bg-slate-900 p-3 text-white"><JobProgress job={job} subjectLabel={target.name} /></div> : <>
                 <label className="text-sm font-semibold text-slate-800" htmlFor="cleanup-confirmation">Type `{target.name}` to confirm</label>
                 <Input disabled={loading} id="cleanup-confirmation" onChange={(event) => onChange(event.target.value)} value={confirmation} />
